@@ -105,6 +105,14 @@ class TestPrep(unittest.TestCase):
         text, _, _ = cv2.QRCodeDetector().detectAndDecode(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR))
         self.assertEqual(qr_cards.parse_card_payload(text), cards[0])
 
+    def test_card_preview_qr_matches_payload(self) -> None:
+        c = qr_cards.Card("B7", "Csop-B", "hotpad", "t1", "K2", "2027-02-01")
+        svg = qr_cards.card_svg(c)
+        n = len(qr_cards.qr_matrix(qr_cards.card_payload(c)))
+        dark = sum(sum(row) for row in qr_cards.qr_matrix(qr_cards.card_payload(c)))
+        self.assertEqual(svg.count("<rect ") - 1, dark)  # one white background + one rect per dark module
+        self.assertGreater(n, 20)
+
     def test_empty_cards_rejected(self) -> None:
         with self.assertRaises(ValueError):
             qr_cards.id_cards_pdf([])
@@ -172,6 +180,12 @@ class TestApi(unittest.TestCase):
         self.assertEqual(r.json()["filename"], "K2_letra_t0_X1_p1.MOV")
         self.assertEqual(self.client.get("/api/templates/animals.csv").status_code, 200)
         self.assertEqual(self.client.get("/").status_code, 200)
+        svg = self.client.get("/api/prep/card-preview.svg", params={"animal": "X1", "group": "X", "test": "letra", "timepoint": "t0"})
+        self.assertEqual(svg.headers["content-type"], "image/svg+xml")
+        self.assertIn(">X1<", svg.text)
+        self.assertEqual(self.client.get("/api/prep/aruco-preview.svg", params={"marker_id": 3}).status_code, 200)
+        self.assertEqual(self.client.get("/api/prep/aruco-preview.svg", params={"marker_id": 99}).status_code, 400)
+        self.assertEqual(self.client.get("/static/fonts/fonts.css").status_code, 200)
 
 
 if __name__ == "__main__":

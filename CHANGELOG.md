@@ -2,6 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.1.1
+- New interface: workflow rail with the six steps and their state, page headers, quiet sections
+- Live previews: the ID card and the ArUco markers exactly as generated
+- Animal table as an editable grid (add / remove rows, include / exclude), paste from a spreadsheet
+- Clear empty states and inline messages; bundled IBM Plex fonts (works offline); responsive down to phone width
+
 ## v0.1.0
 - Local FastAPI backend (127.0.0.1 only) and browser UI with module tabs
 - Projekt: create / open a project folder, edit and validate the animal table

@@ -55,3 +55,5 @@ ruff check --select E9,F,B --ignore B008 .
 ## Changelog
 
 See [`CHANGELOG.md`](CHANGELOG.md).
+
+Fonts: IBM Plex Sans / Mono (SIL Open Font License, `mousekinetics/static/fonts`) and DejaVu Sans for PDFs (`mousekinetics/assets/fonts`).

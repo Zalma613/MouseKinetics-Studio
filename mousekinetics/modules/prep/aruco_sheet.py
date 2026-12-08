@@ -128,3 +128,17 @@ def aruco_sheet_pdf(ids: list[int], dictionary: str = "DICT_4X4_50", size_mm: fl
     cv.showPage()
     cv.save()
     return buf.getvalue()
+
+
+def marker_svg(dictionary: str, marker_id: int, quiet_cells: int = 1) -> str:
+    bits = marker_bits(dictionary, marker_id)
+    n = bits.shape[0]
+    size = n + 2 * quiet_cells
+    rects = "".join(
+        f'<rect x="{c + quiet_cells}" y="{r + quiet_cells}" width="1.02" height="1.02"/>'
+        for r in range(n) for c in range(n) if bits[r, c]
+    )
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" shape-rendering="crispEdges" role="img" '
+        f'aria-label="ArUco marker {marker_id}"><rect width="{size}" height="{size}" fill="#fff"/><g fill="#000">{rects}</g></svg>'
+    )

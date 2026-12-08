@@ -108,3 +108,35 @@ def id_cards_pdf(cards: list[Card], title: str = "") -> bytes:
     cv.showPage()
     cv.save()
     return buf.getvalue()
+
+
+def _esc(t: str) -> str:
+    return (t or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def card_svg(c: Card) -> str:
+    """On-screen preview of one card (same layout and QR content as the PDF), 92 x 62 units = mm."""
+    m = qr_matrix(card_payload(c))
+    n = len(m)
+    pad, qsize = 5.0, 52.0
+    cell = qsize / (n + 4)
+    qx, qy = 92 - pad - qsize, pad
+    rects = "".join(
+        f'<rect x="{qx + (cc + 2) * cell:.3f}" y="{qy + (r + 2) * cell:.3f}" width="{cell + 0.02:.3f}" height="{cell + 0.02:.3f}"/>'
+        for r, row in enumerate(m) for cc, dark in enumerate(row) if dark
+    )
+    meta1 = " · ".join(p for p in (c.test, c.time) if p)
+    meta2 = " · ".join(p for p in (c.round, c.date) if p)
+    id_size = 14 if len(c.animal) <= 4 else max(7, 14 - (len(c.animal) - 4) * 1.6)
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 62" role="img" '
+        f'aria-label="ID-kártya: {_esc(c.animal)}">'
+        '<rect width="92" height="62" rx="1.5" fill="#fff"/>'
+        f'<g fill="#000">{rects}</g>'
+        f'<text x="{pad}" y="{pad + id_size * 0.8:.2f}" font-family="IBM Plex Sans, sans-serif" font-weight="600" '
+        f'font-size="{id_size:.2f}" fill="#000">{_esc(c.animal)}</text>'
+        f'<text x="{pad}" y="44" font-family="IBM Plex Sans, sans-serif" font-weight="600" font-size="3.6" fill="#000">{_esc(c.group)}</text>'
+        f'<text x="{pad}" y="49.5" font-family="IBM Plex Sans, sans-serif" font-size="3.4" fill="#222">{_esc(meta1)}</text>'
+        f'<text x="{pad}" y="55" font-family="IBM Plex Sans, sans-serif" font-size="3.0" fill="#444">{_esc(meta2)}</text>'
+        "</svg>"
+    )

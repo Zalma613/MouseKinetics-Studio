@@ -18,8 +18,8 @@ from .core.animals import TEMPLATE_COLUMNS, included, parse_animals, template_ro
 from .core.device import detect_device
 from .core.naming import RecordingName, clean_part, parse_filename
 from .core.project import ANIMALS_FILE, Project, create_project, open_project
-from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf
-from .modules.prep.qr_cards import Card, id_cards_pdf
+from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
+from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -197,3 +197,23 @@ def prep_filename(req: NameReq) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"filename": name, "parsed": parse_filename(name).__dict__}
+
+
+@app.get("/api/prep/card-preview.svg")
+def prep_card_preview(animal: str = "A1", group: str = "", test: str = "", timepoint: str = "", date: str = "") -> Response:
+    p = _STATE.get("project")
+    rnd = p.round_code if p else ""
+    svg = card_svg(Card(animal=animal[:24] or "A1", group=group[:40], test=clean_part(test), time=clean_part(timepoint),
+                        round=rnd, date=date[:20] or dt.date.today().isoformat()))
+    return Response(content=svg, media_type="image/svg+xml")
+
+
+@app.get("/api/prep/aruco-preview.svg")
+def prep_aruco_preview(marker_id: int = 0, dictionary: str = "DICT_4X4_50") -> Response:
+    if dictionary not in DICTIONARIES:
+        raise HTTPException(status_code=400, detail="ismeretlen szótár")
+    try:
+        svg = marker_svg(dictionary, marker_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(content=svg, media_type="image/svg+xml")
