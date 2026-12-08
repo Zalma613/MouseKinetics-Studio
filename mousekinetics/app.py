@@ -492,7 +492,7 @@ class CameraReq(BaseModel):
     fps: float = Field(default=30.0, ge=1, le=240)
     stop_on_same_card: bool = True
     max_seconds: float = Field(default=600.0, ge=5, le=7200)
-    auto: bool = True
+    watch: bool = False  # card search starts only when the assistant starts it
 
 
 @app.post("/api/record/camera")
@@ -503,7 +503,7 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
     settings = rec.RecSettings(project_code=p.code, folder=folder, stop_on_same_card=req.stop_on_same_card,
                                max_seconds=req.max_seconds)
     r = rec.Recorder(settings, lambda key: folder / REC_DIR / key)
-    r.armed_auto = req.auto
+    r.watching = req.watch
     try:
         r.start(_make_source(req.index, req.width, req.height, req.fps))
     except RuntimeError as exc:
@@ -521,7 +521,6 @@ def record_camera_stop() -> dict[str, Any]:
 
 
 class RecSettingsReq(BaseModel):
-    auto: bool = True
     stop_on_same_card: bool = True
     max_seconds: float = Field(default=600.0, ge=5, le=7200)
 
@@ -529,10 +528,20 @@ class RecSettingsReq(BaseModel):
 @app.post("/api/record/settings")
 def record_settings(req: RecSettingsReq) -> dict[str, Any]:
     r = _recorder()
-    r.set_auto(req.auto)
     with r.lock:
         r.settings.stop_on_same_card = req.stop_on_same_card
         r.settings.max_seconds = req.max_seconds
+    return r.status()
+
+
+class WatchReq(BaseModel):
+    on: bool
+
+
+@app.post("/api/record/watch")
+def record_watch(req: WatchReq) -> dict[str, Any]:
+    r = _recorder()
+    r.set_watch(req.on)
     return r.status()
 
 

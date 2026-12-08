@@ -351,6 +351,7 @@ class TestRecording(unittest.TestCase):
         r = self.rec.Recorder(self.rec.RecSettings("EXP3", self.tmp, min_seconds=2.0, card_absent_s=1.0),
                               lambda s: self.tmp / "felvetelek" / s)
         r.latest = np.zeros((120, 160, 3), np.uint8)
+        r.watching = True
         return r
 
     def test_state_machine(self) -> None:
@@ -387,7 +388,7 @@ class TestRecording(unittest.TestCase):
 
     def test_manual_and_auto_off(self) -> None:
         r = self._recorder()
-        r.set_auto(False)
+        r.set_watch(False)
         r.on_card(self.pA, 0.0)
         r.on_card(self.pA, 0.1)
         self.assertIsNone(r.active)
@@ -404,6 +405,8 @@ class TestRecording(unittest.TestCase):
         r = self.rec.Recorder(self.rec.RecSettings("EXP3", self.tmp, min_seconds=1.5, card_absent_s=1.0),
                               lambda s: self.tmp / "felvetelek" / s)
         r.start(src)
+        self.assertEqual(r.state, "preview")  # no card search until the assistant starts it
+        r.set_watch(True)
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline and not r.history:
             time.sleep(0.1)
@@ -431,9 +434,9 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(client.post("/api/record/stop").status_code, 409)
         src = self.rec.SyntheticSource(rate=25.0)
         with mock.patch.object(app_mod, "_make_source", return_value=src):
-            st = client.post("/api/record/camera", json={"index": 0, "auto": False}).json()
+            st = client.post("/api/record/camera", json={"index": 0}).json()
         try:
-            self.assertEqual(st["state"], "armed")
+            self.assertEqual(st["state"], "preview")
             deadline = time.monotonic() + 3
             while client.get("/api/record/preview.jpg").status_code != 200 and time.monotonic() < deadline:
                 time.sleep(0.05)
@@ -443,8 +446,9 @@ class TestRecording(unittest.TestCase):
             time.sleep(0.4)
             st = client.post("/api/record/stop").json()
             self.assertEqual(st["history"][0]["file"], str(Path("felvetelek/t0/EXP3_letra_t0_A1_p1.mp4")))
-            st = client.post("/api/record/settings", json={"auto": True, "stop_on_same_card": False, "max_seconds": 60}).json()
-            self.assertTrue(st["auto"])
+            st = client.post("/api/record/watch", json={"on": True}).json()
+            self.assertEqual((st["state"], st["watching"]), ("armed", True))
+            st = client.post("/api/record/settings", json={"stop_on_same_card": False, "max_seconds": 60}).json()
             self.assertFalse(st["settings"]["stop_on_same_card"])
         finally:
             self.assertEqual(client.delete("/api/record/camera").json()["state"], "off")

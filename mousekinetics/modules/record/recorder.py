@@ -1,6 +1,7 @@
 """Camera recording that starts when an ID card is shown.
 
-States: ``off`` (no camera) -> ``armed`` (preview, waiting for a card) -> ``recording`` -> ``armed`` ...
+States: ``off`` (no camera) -> ``preview`` (live view only, no card search) -> ``armed`` (watching for ID cards,
+started by the assistant) -> ``recording`` -> ``armed`` ...
 
 - A valid card of this project, seen in two consecutive checks, starts a recording named after the card
   (``<project>_<test>_<session>_<animal>_p<next trial>.mp4``). The card is still in view for a moment, so
@@ -60,18 +61,34 @@ class CameraSource:
         return self._fps
 
 
+def _thumb_data_url(frame: np.ndarray, width: int = 360) -> str:
+    import base64  # noqa: PLC0415
+
+    f = width / frame.shape[1]
+    small = cv2.resize(frame, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode() if ok else ""
+
+
 def list_cameras(max_index: int = 6) -> list[dict[str, Any]]:
-    """Probe camera indexes; opening a camera may show the OS permission prompt the first time."""
+    """Probe camera indexes, with a still picture of each so the user sees which camera is which.
+
+    Opening a camera may show the OS permission prompt the first time."""
     out = []
     for i in range(max_index):
         cap = cv2.VideoCapture(i)
         try:
             if not cap.isOpened():
                 continue
-            ok, frame = cap.read()
-            if not ok or frame is None:
+            frame = None
+            for _ in range(8):  # the first frames of many cameras are dark while exposure settles
+                ok, f = cap.read()
+                if ok and f is not None:
+                    frame = f
+            if frame is None:
                 continue
-            out.append({"index": i, "label": f"Kamera {i + 1}", "width": int(frame.shape[1]), "height": int(frame.shape[0])})
+            out.append({"index": i, "label": f"Kamera {i + 1}", "width": int(frame.shape[1]), "height": int(frame.shape[0]),
+                        "thumb": _thumb_data_url(frame)})
         finally:
             cap.release()
     return out
@@ -118,7 +135,7 @@ class Recorder:
         self.lock = threading.Lock()
         self.source: Optional[FrameSource] = None
         self.state = "off"
-        self.armed_auto = True
+        self.watching = False  # card search runs only after the assistant starts it
         self.message = "A kamera nincs elindítva."
         self.latest: Optional[np.ndarray] = None
         self.latest_t = 0.0
@@ -144,12 +161,18 @@ class Recorder:
         self.fps = max(1.0, min(120.0, float(getattr(source, "fps", 30.0) or 30.0)))
         self._fps_probe = []
         self._stop_evt.clear()
-        self.state = "armed"
-        self.message = "Kártyára vár." if self.armed_auto else "Kézi indításra vár."
+        self._set_idle()
         self._threads = [threading.Thread(target=self._capture_loop, daemon=True),
                          threading.Thread(target=self._detect_loop, daemon=True)]
         for t in self._threads:
             t.start()
+
+    def _set_idle(self, prefix: str = "") -> None:
+        if self.watching:
+            self.state, text = "armed", "Figyeli az ID-kártyákat: mutass fel egyet a felvétel indításához."
+        else:
+            self.state, text = "preview", "Előnézet. A program még nem keres ID-kártyát."
+        self.message = prefix + text
 
     def stop_camera(self) -> None:
         self._stop_evt.set()
@@ -196,8 +219,8 @@ class Recorder:
         while not self._stop_evt.is_set():
             time.sleep(0.05)
             with self.lock:
-                frame, t = self.latest, self.latest_t
-            if frame is None or t == last_t:
+                frame, t, watching = self.latest, self.latest_t, self.watching
+            if not watching or frame is None or t == last_t:
                 continue
             last_t = t
             payload = self._decode(frame)
@@ -247,7 +270,7 @@ class Recorder:
         if card.round and card.round.upper() != self.settings.project_code.upper():
             self._warn(f"A kártya egy másik projekthez tartozik ({card.round}), nem indítok felvételt.", now)
             return
-        if not self.armed_auto or (a is not None and payload == a.card_payload):
+        if not self.watching or (a is not None and payload == a.card_payload):
             return
         if self._pending_payload != payload:  # require two consecutive sightings
             self._pending_payload = payload
@@ -302,8 +325,7 @@ class Recorder:
         self._append_log(a.rec)
         self.active = None
         if self.source is not None:
-            self.state = "armed"
-            self.message = f"Mentve: {Path(a.rec.file).name} ({reason}). " + ("Kártyára vár." if self.armed_auto else "")
+            self._set_idle(f"Mentve: {Path(a.rec.file).name} ({reason}). ")
 
     def _append_log(self, rec: Recording) -> None:
         log = self.settings.folder / LOG_FILE
@@ -327,17 +349,18 @@ class Recorder:
         with self.lock:
             self._finish("kézi leállítás")
 
-    def set_auto(self, on: bool) -> None:
+    def set_watch(self, on: bool) -> None:
         with self.lock:
-            self.armed_auto = on
-            if self.state == "armed":
-                self.message = "Kártyára vár." if on else "Kézi indításra vár."
+            self.watching = on
+            self._pending_payload = None
+            if self.source is not None and self.active is None:
+                self._set_idle()
 
     def status(self) -> dict[str, Any]:
         with self.lock:
             a = self.active
             return {
-                "state": self.state, "message": self.message, "warning": self.warning, "auto": self.armed_auto,
+                "state": self.state, "message": self.message, "warning": self.warning, "watching": self.watching,
                 "fps": round(self.fps, 2),
                 "recording": None if a is None else {**a.rec.__dict__, "seconds": round(a.rec.seconds, 1)},
                 "last_card": None if self.last_card is None else self.last_card.__dict__,

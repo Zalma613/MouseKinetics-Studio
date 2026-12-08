@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.3.2
+- Felvétel: camera search shows a picture of every camera; clicking one opens its live preview
+- ID-card search starts only when the assistant starts it ("Kártyafigyelés indítása") and can be stopped again; preview alone never records
+
 ## v0.3.1
 - Recording: clearer message when the camera cannot be opened (camera permission); steadier synthetic camera in the tests
 

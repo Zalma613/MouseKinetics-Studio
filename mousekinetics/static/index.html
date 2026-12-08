@@ -289,15 +289,12 @@
         <div class="section">
           <div>
             <h2>Kamera</h2>
-            <p class="lead">Válaszd ki a kamerát. macOS-en az első indításkor a rendszer engedélyt kér a kamerához.</p>
+            <p class="lead">Keresd meg a kamerákat, és kattints arra, amelyikkel felveszel: élőképben látod, mit lát. Ilyenkor a program még nem keres ID-kártyát. macOS-en az első kereséskor a rendszer engedélyt kér a kamerához.</p>
+            <div class="actions" style="margin-top: 0">
+              <button class="btn" type="button" id="btnFindCameras">Kamerák keresése</button>
+            </div>
+            <div class="cam-grid" id="camGrid" role="radiogroup" aria-label="Kamera"></div>
             <div class="fields">
-              <div class="field span-2">
-                <label for="selCamera">Kamera</label>
-                <div class="path-row">
-                  <select id="selCamera"><option value="0">Kamera 1</option></select>
-                  <button class="btn" type="button" id="btnFindCameras">Kamerák keresése</button>
-                </div>
-              </div>
               <div class="field">
                 <label for="selCamSize">Felbontás</label>
                 <select id="selCamSize">
@@ -312,17 +309,15 @@
               </div>
             </div>
             <div class="actions">
-              <button class="btn btn-primary" type="button" id="btnCamStart">Kamera indítása</button>
-              <button class="btn hidden" type="button" id="btnCamStop">Kamera leállítása</button>
+              <button class="btn btn-quiet hidden" type="button" id="btnCamStop">Kamera kikapcsolása</button>
             </div>
             <p class="status" id="stCamera" role="status"></p>
           </div>
           <div>
             <h2>Indítás és leállítás</h2>
             <fieldset class="checks">
-              <legend>Automatikus vezérlés</legend>
-              <label><input type="checkbox" id="chkRecAuto" checked> Felvétel indítása, ha a kamera meglát egy ID-kártyát</label>
-              <label><input type="checkbox" id="chkRecSameStop" checked> Leállítás, ha ugyanaz a kártya újra megjelenik</label>
+              <legend>Leállítás</legend>
+              <label><input type="checkbox" id="chkRecSameStop" checked> Ha ugyanaz a kártya újra megjelenik</label>
             </fieldset>
             <div class="fields" style="margin-top: var(--s4)">
               <div class="field">
@@ -330,7 +325,7 @@
                 <input type="number" id="inpRecMax" min="1" max="120" step="1" value="10">
               </div>
             </div>
-            <p class="lead" style="margin-top: var(--s3)">Másik állat kártyája lezárja a futó felvételt, és azonnal indítja a következőt.</p>
+            <p class="lead" style="margin-top: var(--s3)">A felvételt az ID-kártya indítja, miután elindítottad a kártyafigyelést. Másik állat kártyája lezárja a futó felvételt, és azonnal indítja a következőt.</p>
           </div>
         </div>
 
@@ -344,7 +339,8 @@
             </figure>
             <dl class="facts hidden" id="recFacts"></dl>
             <div class="actions">
-              <button class="btn btn-primary" type="button" id="btnRecStop" disabled>Felvétel leállítása</button>
+              <button class="btn btn-primary" type="button" id="btnWatch">Kártyafigyelés indítása</button>
+              <button class="btn" type="button" id="btnRecStop" disabled>Felvétel leállítása</button>
             </div>
           </div>
         </div>

@@ -101,7 +101,8 @@ function updateGates() {
     if (STEP_INFO[step].planned) st.textContent = "Tervezett";
     else if (why) st.textContent = state.project ? "Állat kell hozzá" : "Projekt kell hozzá";
     else if (step === "felvetel" && rc.status && rc.status.state === "recording") st.textContent = "Felvétel folyamatban";
-    else if (step === "felvetel" && rc.status && rc.status.state === "armed") st.textContent = "Kamera bekapcsolva";
+    else if (step === "felvetel" && rc.status && rc.status.state === "armed") st.textContent = "Kártyát figyel";
+    else if (step === "felvetel" && rc.status && rc.status.state === "preview") st.textContent = "Előnézet";
     else if (step === "kalibracio" && cal.saved.length) st.textContent = `${cal.saved.length} mentett kalibráció`;
     else st.textContent = STEP_INFO[step].ready;
   }
@@ -704,7 +705,7 @@ async function loadHealth() {
 
 
 /* ---------------------------------------------------------------- recording */
-const rc = { status: null, timer: null, liveOn: false };
+const rc = { status: null, timer: null, liveOn: false, camIndex: null };
 
 function fillRecAnimals() {
   const ids = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r)).map((r) => r.Egyed_ID.trim());
@@ -719,9 +720,13 @@ function fmtDuration(s) {
 function renderRec(st) {
   rc.status = st;
   const on = st.state !== "off";
-  $("btnCamStart").classList.toggle("hidden", on);
+  const recording = st.state === "recording";
   $("btnCamStop").classList.toggle("hidden", !on);
-  for (const id of ["selCamera", "btnFindCameras", "selCamSize", "selCamFps"]) $(id).disabled = on;
+  for (const id of ["btnFindCameras", "selCamSize", "selCamFps"]) $(id).disabled = recording;
+  for (const c of document.querySelectorAll(".cam-card")) {
+    c.disabled = recording;
+    c.setAttribute("aria-checked", String(on && Number(c.dataset.index) === rc.camIndex));
+  }
   for (const id of ["secLive", "secManual"]) $(id).classList.toggle("hidden", !on);
   if (on && !rc.liveOn) {
     $("imgLive").src = `/api/record/stream.mjpg?t=${Date.now()}`;
@@ -733,7 +738,10 @@ function renderRec(st) {
   $("recState").dataset.state = st.state;
   $("recMessage").textContent = st.message || "";
   $("recWarning").textContent = st.warning || "";
-  $("btnRecStop").disabled = st.state !== "recording";
+  $("btnWatch").textContent = st.watching ? "Kártyafigyelés leállítása" : "Kártyafigyelés indítása";
+  $("btnWatch").classList.toggle("btn-primary", !st.watching);
+  $("btnRecStop").disabled = !recording;
+  $("btnRecStop").classList.toggle("btn-primary", recording);
   const r = st.recording;
   $("recFacts").classList.toggle("hidden", !r);
   if (r) {
@@ -764,35 +772,66 @@ async function pollRec() {
 
 function recSettingsBody() {
   return {
-    auto: $("chkRecAuto").checked,
     stop_on_same_card: $("chkRecSameStop").checked,
     max_seconds: Math.max(1, Number($("inpRecMax").value) || 10) * 60,
   };
+}
+
+// Opens the chosen camera as a live preview; the card search waits for the assistant.
+async function startPreview(index) {
+  const [w, h] = $("selCamSize").value.split("x").map(Number);
+  rc.camIndex = index;
+  setStatus("stCamera", "Kamera megnyitása…");
+  try {
+    const body = { index, width: w, height: h, fps: Number($("selCamFps").value), watch: false, ...recSettingsBody() };
+    rc.liveOn = false; // a new camera needs a new stream
+    renderRec(await (await api("/api/record/camera", { method: "POST", body: JSON.stringify(body) })).json());
+    setStatus("stCamera", "");
+    pollRec();
+  } catch (err) {
+    setStatus("stCamera", err.message, "error");
+    pollRec();
+  }
+}
+
+function renderCameras(cameras) {
+  const grid = $("camGrid");
+  grid.innerHTML = "";
+  for (const c of cameras) {
+    const card = el("button", { type: "button", className: "cam-card" });
+    card.dataset.index = String(c.index);
+    card.setAttribute("role", "radio");
+    card.setAttribute("aria-checked", "false");
+    const img = el("img", { src: c.thumb, alt: `${c.label} képe a kereséskor` });
+    const label = el("span", { textContent: c.label });
+    const size = el("small", { textContent: `${c.width} × ${c.height}` });
+    card.append(img, label, size);
+    card.addEventListener("click", () => startPreview(c.index));
+    grid.appendChild(card);
+  }
 }
 
 function bindRecording() {
   $("btnFindCameras").addEventListener("click", async () => {
     setStatus("stCamera", "Kamerák keresése…");
     try {
+      if (rc.status && rc.status.state !== "off") {
+        await api("/api/record/camera", { method: "DELETE" }); // a camera in use cannot be probed
+        await pollRec();
+      }
       const { cameras } = await (await api("/api/record/cameras")).json();
-      fillSelect($("selCamera"), cameras.map((c) => ({ value: String(c.index), label: `${c.label} (${c.width} × ${c.height})` })));
-      setStatus("stCamera", cameras.length ? `${cameras.length} kamera található.` : "Nem található kamera. Csatlakoztasd, és engedélyezd a kamerahozzáférést.", cameras.length ? "ok" : "error");
+      renderCameras(cameras);
+      setStatus("stCamera", cameras.length ? "Kattints arra a kamerára, amelyikkel felveszel." : "Nem található kamera. Csatlakoztasd, és engedélyezd a kamerahozzáférést.", cameras.length ? "" : "error");
+      if (cameras.length === 1) startPreview(cameras[0].index);
     } catch (err) {
       setStatus("stCamera", err.message, "error");
     }
   });
-  $("btnCamStart").addEventListener("click", async () => {
-    const [w, h] = $("selCamSize").value.split("x").map(Number);
-    setStatus("stCamera", "Kamera indítása…");
-    try {
-      const body = { index: Number($("selCamera").value) || 0, width: w, height: h, fps: Number($("selCamFps").value), ...recSettingsBody() };
-      renderRec(await (await api("/api/record/camera", { method: "POST", body: JSON.stringify(body) })).json());
-      setStatus("stCamera", "");
-      pollRec();
-    } catch (err) {
-      setStatus("stCamera", err.message, "error");
-    }
-  });
+  for (const id of ["selCamSize", "selCamFps"]) {
+    $(id).addEventListener("change", () => {
+      if (rc.status && rc.status.state !== "off" && rc.camIndex !== null) startPreview(rc.camIndex);
+    });
+  }
   $("btnCamStop").addEventListener("click", async () => {
     try {
       await api("/api/record/camera", { method: "DELETE" });
@@ -801,7 +840,7 @@ function bindRecording() {
     }
     pollRec();
   });
-  for (const id of ["chkRecAuto", "chkRecSameStop", "inpRecMax"]) {
+  for (const id of ["chkRecSameStop", "inpRecMax"]) {
     $(id).addEventListener("change", async () => {
       if (!rc.status || rc.status.state === "off") return;
       try {
@@ -811,6 +850,13 @@ function bindRecording() {
       }
     });
   }
+  $("btnWatch").addEventListener("click", async () => {
+    try {
+      renderRec(await (await api("/api/record/watch", { method: "POST", body: JSON.stringify({ on: !rc.status.watching }) })).json());
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
   $("btnRecStop").addEventListener("click", async () => {
     try {
       renderRec(await (await api("/api/record/stop", { method: "POST" })).json());

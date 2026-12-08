@@ -13,7 +13,7 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 |---|---|---|
 | Projekt | ✅ | open / create a project (one experiment), measurement sessions, animal table with spreadsheet-style entry (`allatok.csv`) |
 | Előkészítés | ✅ | ID cards with a QR code (PDF), ArUco marker sheet at exact size (PDF), recording file-name scheme |
-| Felvétel | ✅ | records from a connected camera; starts when an ID card is shown, names the file from the card, stops on the same card again, the next animal's card, a button or a maximum length |
+| Felvétel | ✅ | records from a connected camera (pick it by its picture, live preview); once card watching is started, recording starts when an ID card is shown, names the file from the card, stops on the same card again, the next animal's card, a button or a maximum length |
 | Kalibráció | optional | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection; without markers the analysis finds the ladder from its rungs as before |
 | Elemzés | planned | batch ladder / hot-plate analysis on the GPU |
 | Átnézés | planned | digital-twin replay and slip review |

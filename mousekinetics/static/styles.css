@@ -1046,3 +1046,58 @@ h1[tabindex="-1"]:focus {
   height: 100%;
   object-fit: contain;
 }
+
+.cam-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+}
+
+.cam-grid:empty {
+  display: none;
+}
+
+.cam-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cam-card:hover {
+  border-color: var(--accent);
+}
+
+.cam-card[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.cam-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #000;
+  border-radius: var(--r-sm);
+}
+
+.cam-card span {
+  font-size: var(--fs-sm);
+}
+
+.cam-card small {
+  color: var(--text-dim);
+}
+
+.rec-state[data-state="preview"] .rec-dot {
+  background: var(--warn);
+}
