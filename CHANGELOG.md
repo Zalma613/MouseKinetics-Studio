@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.5.0
+- New step Átnézés: every analysed animal with the events the engine found (ladder slips per run, hot-plate behaviours) and how many are still unchecked
+- Video player with event list, timeline of runs and events, playback speed, jump to the next / previous event (plays it with 1.5 s around it)
+- Confirm or reject each event (J / N), add missed ones at the current time (S); decisions saved automatically next to the results (`atnezes.json`)
+- `atnezes_osszesito.csv` per session: engine count, confirmed, rejected, added and final count per animal and run, for the statistics
+- Ladder strip with the slip positions where the engine gives them (moving camera); browser preview (H.264) made once for formats the browser cannot play (e.g. .MTS)
+
 ## v0.4.0
 - New step Elemzés: batch analysis with the MouseAnalyzer engine on the computer's GPU (ladder with a static or a moving camera, hot plate)
 - Video list from the Felvétel step and any added folders; animal, test, session and trial from the file name, or from the ID card at the start of the recording (read once, remembered in `elemzes.json`)

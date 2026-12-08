@@ -1,0 +1,298 @@
+"""Review of the analysis: the events the engine found, confirmed or rejected by a person, plus the ones it missed.
+
+Events come from the engine's per-animal output:
+
+- ladder, moving camera: ``*_letra_hibak.csv`` (START / HIBA / CEL rows with video time, rung and position in mm);
+- ladder, static camera: ``*_meresi_adatok.csv`` (runs with entry / exit times, dips as ``15.73s[NOSE], 16.60s[PAW]``);
+- hot plate: ``*_hotpad_esemenyek.csv`` (events with start / end in video time) and ``*_hotpad_osszesito.csv`` (t0, t_end).
+
+Decisions are kept next to the results in ``atnezes.json``; every save also rewrites ``atnezes_osszesito.csv`` of the
+session folder, one row per animal and run, for the statistics.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Optional
+
+from ...core.project import Project
+from ..analysis.inventory import RESULTS_DIR, STAGING_DIR
+
+REVIEW_FILE = "atnezes.json"
+SUMMARY_FILE = "atnezes_osszesito.csv"
+PREVIEW_FILE = "_elonezet.mp4"
+BROWSER_EXTS = {".mp4", ".m4v", ".mov", ".webm"}
+_DIP_RE = re.compile(r"([0-9]+(?:[.,][0-9]+)?)s\[([A-Za-z_]+)\]")
+
+CODE_LABELS = {
+    "PAW": "Mancs (lábhiba)", "FOREPAW": "Mellső láb (lábhiba)", "HINDPAW": "Hátsó láb (lábhiba)", "NOSE": "Orr lenézés",
+    "TAIL": "Farok", "SLIP": "Megcsúszás", "DEEP": "Mély lelépés", "REARING": "Ágaskodás", "LICKING": "Lábnyalogatás",
+    "JUMP": "Ugrás / rángás", "KÉZI": "Kézzel hozzáadva",
+}
+
+
+def _num(v: Any) -> Optional[float]:
+    try:
+        return float(str(v).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+def _read_csv(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8-sig", newline="") as fh:
+        sample = fh.read(4096)
+        fh.seek(0)
+        delim = ";" if sample.count(";") >= sample.count(",") else ","
+        return list(csv.DictReader(fh, delimiter=delim))
+
+
+def _one(folder: Path, suffix: str) -> Optional[Path]:
+    hits = sorted(folder.glob(f"*{suffix}"))
+    return hits[0] if hits else None
+
+
+def subject_kind(folder: Path) -> str:
+    return "hotpad" if folder.name.endswith("_hotpad") else "letra"
+
+
+def subject_stem(folder: Path) -> str:
+    n = folder.name[len("Egyed_"):]
+    for suf in ("_eredmenyek", "_hotpad"):
+        if n.endswith(suf):
+            return n[: -len(suf)]
+    return n
+
+
+def event_id(run: int, t: float, code: str) -> str:
+    return f"{run}-{t:.2f}-{code}"
+
+
+def load_events(folder: Path) -> dict[str, Any]:
+    """Runs and events of one animal's result folder."""
+    runs: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    video_name = ""
+    if subject_kind(folder) == "hotpad":
+        summ = _one(folder, "_hotpad_osszesito.csv")
+        if summ:
+            rows = _read_csv(summ)
+            if rows:
+                r = rows[0]
+                video_name = r.get("Video_Fajl", "")
+                t0, t1 = _num(r.get("Kezdes_t0_mp")), _num(r.get("Veg_t_end_mp"))
+                if t0 is not None and t1 is not None:
+                    runs.append({"run": 1, "start": t0, "end": t1, "label": "Mérés a lapon"})
+        ev = _one(folder, "_hotpad_esemenyek.csv")
+        if ev:
+            for r in _read_csv(ev):
+                t = _num(r.get("Kezdet_Video_mp"))
+                if t is None:
+                    continue
+                code = (r.get("Tipus_Kod") or "").upper()
+                video_name = video_name or r.get("Video_Fajl", "")
+                events.append({"id": event_id(1, t, code), "run": 1, "t": t, "end": _num(r.get("Veg_Video_mp")), "code": code,
+                               "label": r.get("Tipus") or CODE_LABELS.get(code, code), "conf": _num(r.get("Megbizhatosag")),
+                               "rung": None, "pos_mm": None})
+        return {"kind": "hotpad", "video_name": video_name, "runs": runs, "events": events}
+
+    hib = _one(folder, "_letra_hibak.csv")
+    if hib:
+        starts: dict[int, float] = {}
+        for r in _read_csv(hib):
+            run = int(_num(r.get("Futas")) or 0)
+            t = _num(r.get("Video_Ido_mp"))
+            video_name = video_name or r.get("Video_Fajl", "")
+            kind = (r.get("Esemeny") or "").upper()
+            if t is None:
+                continue
+            if kind == "START":
+                starts[run] = t
+            elif kind == "CEL":
+                runs.append({"run": run, "start": starts.get(run, t), "end": t, "label": f"{run}. futás"})
+            elif kind == "HIBA":
+                code = (r.get("Tipus_Kod") or "").upper()
+                rung = _num(r.get("Letrafok_ID"))
+                events.append({"id": event_id(run, t, code), "run": run, "t": t, "end": None, "code": code,
+                               "label": r.get("Tipus") or CODE_LABELS.get(code, code), "conf": None,
+                               "rung": int(rung) if rung is not None else None, "pos_mm": _num(r.get("Pozicio_mm"))})
+        for run, t in starts.items():
+            if not any(x["run"] == run for x in runs):
+                runs.append({"run": run, "start": t, "end": t, "label": f"{run}. futás"})
+    else:
+        meas = _one(folder, "_meresi_adatok.csv")
+        for r in _read_csv(meas) if meas else []:
+            run = int(_num(r.get("Futas_Sorszam")) or 0)
+            video_name = video_name or r.get("Video_Fajl", "")
+            a, b = _num(r.get("Belepesi_Ido_mp")), _num(r.get("Kilepesi_Ido_mp"))
+            if a is not None and b is not None:
+                runs.append({"run": run, "start": a, "end": b, "label": f"{run}. futás"})
+            for m in _DIP_RE.finditer(r.get("Melynyulasok_Idopontjai_mp") or ""):
+                t = float(m.group(1).replace(",", "."))
+                code = m.group(2).upper()
+                events.append({"id": event_id(run, t, code), "run": run, "t": t, "end": None, "code": code,
+                               "label": CODE_LABELS.get(code, code), "conf": None, "rung": None, "pos_mm": None})
+    runs.sort(key=lambda x: x["run"])
+    events.sort(key=lambda e: e["t"])
+    return {"kind": "letra", "video_name": video_name, "runs": runs, "events": events}
+
+
+def load_decisions(folder: Path) -> dict[str, Any]:
+    try:
+        d = json.loads((folder / REVIEW_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    d.setdefault("decisions", {})
+    d.setdefault("added", [])
+    return d
+
+
+def _resolve(folder: Path, p: Path) -> Path:
+    f = folder.resolve()
+    root = (p.folder / RESULTS_DIR).resolve()
+    if root not in f.parents or not f.name.startswith("Egyed_") or not f.is_dir():
+        raise ValueError("Ismeretlen eredménymappa")
+    return f
+
+
+def subject_folder(p: Project, folder: str) -> Path:
+    return _resolve(Path(folder), p)
+
+
+def find_video(folder: Path, video_name: str = "") -> Optional[Path]:
+    """The recording the engine analysed: its link in the session's staging folder, followed to the original."""
+    stage = folder.parent / STAGING_DIR
+    stem = subject_stem(folder)
+    candidates = []
+    if stage.is_dir():
+        candidates += sorted(x for x in stage.iterdir() if x.stem == stem)
+        if video_name:
+            candidates.append(stage / video_name)
+    if video_name:
+        candidates.append(folder.parent / video_name)
+    for c in candidates:
+        if c.exists():
+            return c.resolve()
+    return None
+
+
+def summarize(ev: dict[str, Any], dec: dict[str, Any]) -> dict[str, Any]:
+    d = dec["decisions"]
+    ids = [e["id"] for e in ev["events"]]
+    ok = sum(1 for i in ids if d.get(i) == "ok")
+    no = sum(1 for i in ids if d.get(i) == "no")
+    return {"found": len(ids), "confirmed": ok, "rejected": no, "added": len(dec["added"]), "open": len(ids) - ok - no}
+
+
+def subjects(p: Project) -> list[dict[str, Any]]:
+    base = p.folder / RESULTS_DIR
+    out = []
+    if not base.is_dir():
+        return out
+    for test_dir in sorted(x for x in base.iterdir() if x.is_dir()):
+        for sess_dir in sorted(x for x in test_dir.iterdir() if x.is_dir()):
+            for f in sorted(x for x in sess_dir.iterdir() if x.is_dir() and x.name.startswith("Egyed_")):
+                ev = load_events(f)
+                s = summarize(ev, load_decisions(f))
+                out.append({"folder": str(f), "animal": subject_stem(f), "test": test_dir.name, "session": sess_dir.name,
+                            "kind": ev["kind"], "runs": len(ev["runs"]), **s})
+    return out
+
+
+def subject_detail(p: Project, folder: str) -> dict[str, Any]:
+    f = subject_folder(p, folder)
+    ev = load_events(f)
+    dec = load_decisions(f)
+    video = find_video(f, ev["video_name"])
+    preview = f / PREVIEW_FILE
+    playable = video is not None and video.suffix.lower() in BROWSER_EXTS
+    reg = _one(f, "_ladder_registration.json")
+    ladder = None
+    if reg:
+        try:
+            r = json.loads(reg.read_text(encoding="utf-8"))
+            ladder = {"length_mm": r.get("length_mm"), "start_mm": r.get("start_gate_x_mm"), "end_mm": r.get("end_gate_x_mm"),
+                      "rungs": r.get("total_rungs")}
+        except (OSError, ValueError):
+            ladder = None
+    return {"folder": str(f), "animal": subject_stem(f), "test": f.parent.parent.name, "session": f.parent.name, **ev,
+            "decisions": dec["decisions"], "added": dec["added"], "reviewer": dec.get("reviewer", ""),
+            "updated": dec.get("updated", ""), "summary": summarize(ev, dec),
+            "video": str(video) if video else None, "video_playable": playable, "preview_ready": preview.is_file(),
+            "ladder": ladder}
+
+
+def save_decisions(p: Project, folder: str, decisions: dict[str, str], added: list[dict[str, Any]], reviewer: str) -> dict[str, Any]:
+    f = subject_folder(p, folder)
+    ev = load_events(f)
+    known = {e["id"] for e in ev["events"]}
+    clean = {k: v for k, v in decisions.items() if k in known and v in ("ok", "no")}
+    adds = []
+    for a in added:
+        t = _num(a.get("t"))
+        if t is None:
+            continue
+        adds.append({"t": round(t, 3), "run": int(_num(a.get("run")) or 0), "code": str(a.get("code") or "KÉZI")[:20],
+                     "note": str(a.get("note") or "")[:200]})
+    adds.sort(key=lambda x: x["t"])
+    data = {"decisions": clean, "added": adds, "reviewer": reviewer[:80],
+            "updated": dt.datetime.now().isoformat(timespec="seconds")}
+    (f / REVIEW_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_session_summary(f.parent)
+    return subject_detail(p, str(f))
+
+
+def write_session_summary(session_dir: Path) -> Path:
+    """One row per animal and run: what the engine found and what the review made of it."""
+    rows = []
+    for f in sorted(x for x in session_dir.iterdir() if x.is_dir() and x.name.startswith("Egyed_")):
+        ev = load_events(f)
+        dec = load_decisions(f)
+        reviewed = (f / REVIEW_FILE).is_file()
+        run_ids = sorted({r["run"] for r in ev["runs"]} | {e["run"] for e in ev["events"]} | {a["run"] for a in dec["added"]})
+        for run in run_ids or [0]:
+            evs = [e for e in ev["events"] if e["run"] == run]
+            ok = sum(1 for e in evs if dec["decisions"].get(e["id"]) == "ok")
+            no = sum(1 for e in evs if dec["decisions"].get(e["id"]) == "no")
+            add = sum(1 for a in dec["added"] if a["run"] == run)
+            rows.append([subject_stem(f), run, len(evs), ok, no, add, len(evs) - ok - no, len(evs) - no + add,
+                         "igen" if reviewed else "nem", dec.get("reviewer", "")])
+    out = session_dir / SUMMARY_FILE
+    with out.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh, delimiter=";")
+        w.writerow(["Egyed_ID", "Futas", "Talalt_Db", "Megerositett_Db", "Elvetett_Db", "Hozzaadott_Db", "Ellenorizetlen_Db",
+                    "Vegleges_Db", "Atnezve", "Atnezte"])
+        w.writerows(rows)
+    return out
+
+
+def ffmpeg_exe() -> Optional[str]:
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg  # noqa: PLC0415
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001 - optional dependency
+        return None
+
+
+def make_preview(src: Path, dst: Path) -> None:
+    """H.264 copy the browser can play (e.g. from .MTS), at most 1280 px wide."""
+    exe = ffmpeg_exe()
+    if exe is None:
+        raise RuntimeError("Nincs FFmpeg ezen a gépen (pip install imageio-ffmpeg)")
+    tmp = dst.with_suffix(".tmp.mp4")
+    cmd = [exe, "-y", "-loglevel", "error", "-i", str(src), "-vf", "scale='min(1280,iw)':-2", "-c:v", "libx264",
+           "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", str(tmp)]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0 or not tmp.is_file():
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("Az előnézet nem készült el: " + (res.stderr.strip().splitlines() or ["ismeretlen hiba"])[-1])
+    tmp.replace(dst)

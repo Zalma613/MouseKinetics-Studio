@@ -586,3 +586,107 @@ class TestAnalysis(unittest.TestCase):
             self.client.post("/api/analysis/cancel", json={})
             st = self._wait_jobs()
         self.assertEqual(st["jobs"][0]["state"], "leállítva")
+
+
+HIBAK_CSV = """﻿Egyed_ID;Video_Fajl;Futas;Esemeny;Sorszam;Tipus_Kod;Tipus;Video_Ido_mp;Starttol_mp;Letrafok_ID;Pozicio_mm
+A1;A1.mp4;1;START;;;Orr átlépi a startvonalat;1.000;0.000;;
+A1;A1.mp4;1;HIBA;1;FOREPAW;MELLSŐ LÁB (Lábhiba);1.500;0.500;3;60.5
+A1;A1.mp4;1;CEL;;;Orr átlépi a célvonalat;2.200;1.200;;
+A1;A1.mp4;2;START;;;Orr átlépi a startvonalat;3.000;0.000;;
+A1;A1.mp4;2;HIBA;1;HINDPAW;HÁTSÓ LÁB (Lábhiba);3.400;0.400;7;140.0
+A1;A1.mp4;2;CEL;;;Orr átlépi a célvonalat;3.900;0.900;;
+"""
+MERES_CSV = """﻿Egyed_ID;Video_Fajl;Futas_Sorszam;Irany;Belepesi_Ido_mp;Kilepesi_Ido_mp;Melynyulasok_Idopontjai_mp
+A2;A2.avi;1;FORWARD;0.50;2.00;0.80s[NOSE], 1.60s[PAW]
+A2;A2.avi;2;FORWARD;2.50;3.80;
+"""
+HOTPAD_SUM = """﻿Egyed_ID;Video_Fajl;Kezdes_t0_mp;Veg_t_end_mp
+B1;B1.mp4;0.40;3.50
+"""
+HOTPAD_EV = """﻿Egyed_ID;Video_Fajl;Esemeny_Sorszam;Tipus;Tipus_Kod;Kezdet_Video_mp;Veg_Video_mp;Megbizhatosag
+B1;B1.mp4;1;Ágaskodás;REARING;1.10;1.40;0.8
+"""
+
+
+class TestReview(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_rev_"))
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+        self.client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "P", "code": "EXP3",
+                                                      "tests": ["letra", "hotpad"], "sessions": [{"name": "t0"}]})
+        res = self.tmp / "p" / "eredmenyek"
+        lt = res / "letra" / "t0"
+        (lt / "Egyed_A1_eredmenyek").mkdir(parents=True)
+        (lt / "Egyed_A1_eredmenyek" / "egyed_A1_letra_hibak.csv").write_text(HIBAK_CSV, encoding="utf-8")
+        (lt / "Egyed_A1_eredmenyek" / "egyed_A1_ladder_registration.json").write_text(
+            '{"length_mm": 530, "start_gate_x_mm": 0, "end_gate_x_mm": 529.8, "total_rungs": 30}', encoding="utf-8")
+        (lt / "Egyed_A2_eredmenyek").mkdir()
+        (lt / "Egyed_A2_eredmenyek" / "egyed_A2_meresi_adatok.csv").write_text(MERES_CSV, encoding="utf-8")
+        hp = res / "hotpad" / "t0" / "Egyed_B1_hotpad"
+        hp.mkdir(parents=True)
+        (hp / "egyed_B1_hotpad_osszesito.csv").write_text(HOTPAD_SUM, encoding="utf-8")
+        (hp / "egyed_B1_hotpad_esemenyek.csv").write_text(HOTPAD_EV, encoding="utf-8")
+        # the staged recordings: A1 plays in the browser, A2 (.avi) needs a preview
+        stage = lt / "_bemenet"
+        stage.mkdir()
+        (stage / "A1.mp4").write_bytes(b"0123456789" * 100)
+        w = cv2.VideoWriter(str(stage / "A2.avi"), cv2.VideoWriter_fourcc(*"MJPG"), 10, (160, 120))
+        for i in range(20):
+            w.write(np.full((120, 160, 3), i * 10, np.uint8))
+        w.release()
+        self.lt = lt
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_subjects_events_and_decisions(self) -> None:
+        subs = {s["animal"]: s for s in self.client.get("/api/review/subjects").json()["subjects"]}
+        self.assertEqual(set(subs), {"A1", "A2", "B1"})
+        self.assertEqual((subs["A1"]["found"], subs["A1"]["runs"], subs["A2"]["found"], subs["B1"]["found"]), (2, 2, 2, 1))
+        a1 = self.client.get("/api/review/subject", params={"folder": subs["A1"]["folder"]}).json()
+        self.assertEqual([e["code"] for e in a1["events"]], ["FOREPAW", "HINDPAW"])
+        self.assertEqual((a1["events"][0]["rung"], a1["events"][0]["pos_mm"], a1["ladder"]["rungs"]), (3, 60.5, 30))
+        self.assertTrue(a1["video_playable"])
+        a2 = self.client.get("/api/review/subject", params={"folder": subs["A2"]["folder"]}).json()
+        self.assertEqual([(e["run"], e["code"]) for e in a2["events"]], [(1, "NOSE"), (1, "PAW")])
+        self.assertFalse(a2["video_playable"])
+        b1 = self.client.get("/api/review/subject", params={"folder": subs["B1"]["folder"]}).json()
+        self.assertEqual((b1["kind"], b1["runs"][0]["start"], b1["events"][0]["end"]), ("hotpad", 0.4, 1.4))
+
+        ids = [e["id"] for e in a1["events"]]
+        r = self.client.put("/api/review/subject", json={
+            "folder": subs["A1"]["folder"], "decisions": {ids[0]: "ok", ids[1]: "no", "bogus": "ok"},
+            "added": [{"t": 1.8, "run": 1}], "reviewer": "ZM"}).json()
+        self.assertEqual(r["summary"], {"found": 2, "confirmed": 1, "rejected": 1, "added": 1, "open": 0})
+        self.assertNotIn("bogus", r["decisions"])
+        rows = (self.lt / "atnezes_osszesito.csv").read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual(rows[0].split(";")[:8], ["Egyed_ID", "Futas", "Talalt_Db", "Megerositett_Db", "Elvetett_Db",
+                                                   "Hozzaadott_Db", "Ellenorizetlen_Db", "Vegleges_Db"])
+        self.assertIn("A1;1;1;1;0;1;0;2;igen;ZM", rows)  # confirmed + added
+        self.assertIn("A1;2;1;0;1;0;0;0;igen;ZM", rows)  # rejected
+        self.assertIn("A2;1;2;0;0;0;2;2;nem;", rows)  # not reviewed: engine count stays
+        bad = self.client.get("/api/review/subject", params={"folder": str(self.tmp)})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_video_and_preview(self) -> None:
+        subs = {s["animal"]: s for s in self.client.get("/api/review/subjects").json()["subjects"]}
+        r = self.client.get("/api/review/video", params={"folder": subs["A1"]["folder"]}, headers={"Range": "bytes=0-9"})
+        self.assertEqual((r.status_code, r.content), (206, b"0123456789"))
+        from mousekinetics.modules.review import review  # noqa: PLC0415
+
+        if review.ffmpeg_exe() is None:
+            self.skipTest("nincs FFmpeg")
+        d = self.client.post("/api/review/preview", json={"folder": subs["A2"]["folder"]}).json()
+        deadline = time.monotonic() + 60
+        while not d["preview_ready"] and time.monotonic() < deadline:
+            self.assertNotIn("nem készült", d["preview_state"])
+            time.sleep(0.3)
+            d = self.client.get("/api/review/subject", params={"folder": subs["A2"]["folder"]}).json()
+        self.assertTrue(d["preview_ready"], d["preview_state"])
+        r = self.client.get("/api/review/video", params={"folder": subs["A2"]["folder"], "preview": True})
+        self.assertEqual(r.headers["content-type"], "video/mp4")

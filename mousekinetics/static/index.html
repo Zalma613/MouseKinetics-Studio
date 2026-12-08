@@ -31,7 +31,7 @@
           <li><button class="step" type="button" data-page="felvetel"><span class="step-no">3</span><span class="step-text"><span class="step-name">Felvétel</span><span class="step-state">Kamera, QR-indítás</span></span></button></li>
           <li><button class="step" type="button" data-page="kalibracio"><span class="step-no">4</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Nem kötelező</span></span></button></li>
           <li><button class="step" type="button" data-page="elemzes"><span class="step-no">5</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Kötegelt, GPU</span></span></button></li>
-          <li><button class="step" type="button" data-page="atnezes" data-state="planned"><span class="step-no">6</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Tervezett</span></span></button></li>
+          <li><button class="step" type="button" data-page="atnezes"><span class="step-no">6</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Események ellenőrzése</span></span></button></li>
           <li><button class="step" type="button" data-page="statisztika" data-state="planned"><span class="step-no">7</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Tervezett</span></span></button></li>
         </ol>
       </nav>
@@ -628,10 +628,92 @@
         </nav>
       </section>
       <section class="page hidden" id="page-atnezes" aria-labelledby="h-atnezes">
-        <header class="page-head"><div><h1 id="h-atnezes">Átnézés</h1><p>A program által talált események ellenőrzése.</p></div></header>
-        <div class="planned"><p>Ez a lépés a következő kiadásokban érkezik:</p>
-          <ul><li>videó és digitális iker egymás alatt;</li><li>félrelépések megerősítése vagy elvetése;</li><li>futások kiválasztása és exportálás.</li></ul></div>
-      
+        <header class="page-head">
+          <div>
+            <h1 id="h-atnezes">Átnézés</h1>
+            <p>Az elemzés által talált események ellenőrzése a videón: megerősítheted vagy elvetheted őket, és felveheted, amit a program nem vett észre. A döntések az eredmények mellé kerülnek, és a statisztika ezeket használja.</p>
+          </div>
+        </header>
+
+        <div class="section wide">
+          <div>
+            <h2>Állatok</h2>
+            <div class="fields filters">
+              <div class="field">
+                <label for="selRevTest">Teszt</label>
+                <select id="selRevTest"></select>
+              </div>
+              <div class="field">
+                <label for="selRevSession">Mérési alkalom</label>
+                <select id="selRevSession"></select>
+              </div>
+              <div class="field">
+                <label for="selRevState">Állapot</label>
+                <select id="selRevState">
+                  <option value="">Mind</option>
+                  <option value="open">Van ellenőrizetlen esemény</option>
+                  <option value="done">Kész</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="grid-table clickable" id="tblRevSubjects">
+                <thead><tr><th scope="col">Állat</th><th scope="col">Teszt</th><th scope="col">Alkalom</th><th scope="col">Futások</th>
+                  <th scope="col">Talált</th><th scope="col">Ellenőrizetlen</th><th scope="col">Megerősítve</th><th scope="col">Elvetve</th><th scope="col">Hozzáadva</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="empty hidden" id="revEmpty">Még nincs elemzett felvétel. Futtass elemzést az Elemzés lépésben.</p>
+          </div>
+        </div>
+
+        <div class="section wide hidden" id="secReview">
+          <div>
+            <h2 id="hRevSubject">Ellenőrzés</h2>
+            <p class="summary-line" id="revSummary"></p>
+            <div class="review-grid">
+              <div class="review-player">
+                <figure class="frame-view video-view">
+                  <video id="vidReview" preload="metadata" playsinline></video>
+                </figure>
+                <div class="notice hidden" id="revNoVideo">
+                  <p id="revNoVideoText"></p>
+                  <button class="btn" type="button" id="btnPreview">Előnézet készítése</button>
+                </div>
+                <div class="player-bar">
+                  <button class="btn" type="button" id="btnPlay">Lejátszás</button>
+                  <button class="btn btn-quiet" type="button" id="btnPrevEv">Előző esemény</button>
+                  <button class="btn btn-quiet" type="button" id="btnNextEv">Következő esemény</button>
+                  <div class="speed" role="group" aria-label="Lejátszási sebesség">
+                    <button type="button" data-speed="0.25">0,25×</button>
+                    <button type="button" data-speed="0.5" aria-pressed="true">0,5×</button>
+                    <button type="button" data-speed="1">1×</button>
+                  </div>
+                  <output id="outRevTime">0,00 s</output>
+                </div>
+                <div class="timeline" id="revTimeline" aria-label="Idővonal: futások és események"><div class="playhead" id="revPlayhead"></div></div>
+                <svg class="ladder-strip hidden" id="revLadder" role="img" aria-label="A létra a félrelépések helyével"></svg>
+                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · Szóköz: lejátszás · S: kimaradt esemény az aktuális időpontnál</p>
+              </div>
+              <div class="review-side">
+                <div class="table-wrap">
+                  <table class="grid-table clickable" id="tblRevEvents">
+                    <thead><tr><th scope="col">Futás</th><th scope="col">Idő</th><th scope="col">Típus</th><th scope="col">Döntés</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+                <h3 class="side-h">Hozzáadott események</h3>
+                <ul class="added-list" id="lstAdded"></ul>
+                <div class="field">
+                  <label for="inpReviewer">Ki nézte át</label>
+                  <input type="text" id="inpReviewer" placeholder="név vagy monogram" autocomplete="off">
+                </div>
+                <p class="status" id="stReview" role="status"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <nav class="page-foot" aria-label="Lépések">
           <button class="btn btn-quiet" type="button" data-goto="elemzes">Vissza: Elemzés</button>
           <button class="btn btn-primary btn-next" type="button" data-goto="statisztika">Tovább: Statisztika</button>

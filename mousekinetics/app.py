@@ -42,6 +42,7 @@ from .modules.calib import calibrate as calib
 from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
+from .modules.review import review
 
 PKG_DIR = Path(__file__).resolve().parent
 STATIC_DIR = PKG_DIR / "static"
@@ -748,3 +749,93 @@ def analysis_open(req: FolderReq) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="A mappa nem létezik")
     ana_engine.open_folder(f)
     return {"opened": str(f)}
+
+
+# ------------------------------------------------------------------------------------- review
+_PREVIEWS: dict[str, str] = {}  # result folder -> "fut" / error message
+
+
+@app.get("/api/review/subjects")
+def review_subjects() -> dict[str, Any]:
+    return {"subjects": review.subjects(_project())}
+
+
+def _review_detail(p: Project, folder: str) -> dict[str, Any]:
+    try:
+        d = review.subject_detail(p, folder)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    d["preview_state"] = _PREVIEWS.get(d["folder"], "")
+    return d
+
+
+@app.get("/api/review/subject")
+def review_subject(folder: str) -> dict[str, Any]:
+    return _review_detail(_project(), folder)
+
+
+class AddedEvent(BaseModel):
+    t: float
+    run: int = 0
+    code: str = "KÉZI"
+    note: str = ""
+
+
+class ReviewSave(BaseModel):
+    folder: str
+    decisions: dict[str, str] = Field(default_factory=dict)
+    added: list[AddedEvent] = Field(default_factory=list, max_length=500)
+    reviewer: str = ""
+
+
+@app.put("/api/review/subject")
+def review_save(req: ReviewSave) -> dict[str, Any]:
+    p = _project()
+    try:
+        review.save_decisions(p, req.folder, req.decisions, [a.model_dump() for a in req.added], req.reviewer)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return _review_detail(p, req.folder)
+
+
+@app.get("/api/review/video")
+def review_video(folder: str, preview: bool = False) -> FileResponse:
+    p = _project()
+    d = _review_detail(p, folder)
+    if preview:
+        f = Path(d["folder"]) / review.PREVIEW_FILE
+        if not f.is_file():
+            raise HTTPException(status_code=404, detail="Még nincs előnézet")
+        return FileResponse(f, media_type="video/mp4")
+    if not d["video"]:
+        raise HTTPException(status_code=404, detail="A videó nem található")
+    v = Path(d["video"])
+    media = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}.get(v.suffix.lower(),
+                                                                                                          "application/octet-stream")
+    return FileResponse(v, media_type=media)
+
+
+class FolderOnly(BaseModel):
+    folder: str
+
+
+@app.post("/api/review/preview")
+def review_preview(req: FolderOnly) -> dict[str, Any]:
+    p = _project()
+    d = _review_detail(p, req.folder)
+    if not d["video"]:
+        raise HTTPException(status_code=404, detail="A videó nem található")
+    key = d["folder"]
+    if _PREVIEWS.get(key) == "fut":
+        return d
+
+    def work() -> None:
+        try:
+            review.make_preview(Path(d["video"]), Path(key) / review.PREVIEW_FILE)
+            _PREVIEWS.pop(key, None)
+        except RuntimeError as exc:
+            _PREVIEWS[key] = str(exc)
+
+    _PREVIEWS[key] = "fut"
+    threading.Thread(target=work, daemon=True).start()
+    return _review_detail(p, req.folder)

@@ -16,7 +16,7 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 | Felvétel | ✅ | records from a connected camera (pick it by its picture, live preview); once card watching is started, recording starts when an ID card is shown, names the file from the card, stops on the same card again, the next animal's card, a button or a maximum length |
 | Kalibráció | optional | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection; without markers the analysis finds the ladder from its rungs as before |
 | Elemzés | ✅ | batch ladder (static / moving camera) and hot-plate analysis with the MouseAnalyzer engine on the GPU; recordings identified by file name or by the ID card at their start; jobs with live log |
-| Átnézés | planned | digital-twin replay and slip review |
+| Átnézés | ✅ | review of the events found: video with timeline, confirm / reject / add missed events with the keyboard, per-session summary for the statistics |
 | Statisztika | planned | mixed models, Kaplan–Meier, FDR, figures and PDF report |
 
 ## Run from source
@@ -45,7 +45,8 @@ same Python (its requirements must be installed). The folder is found automatica
   felvetelek/<session>/        recordings from the Felvétel step (<project id>_<test>_<session>_<animal>_p<trial>.mp4)
   felvetelek.csv               one line per recording: file, animal, test, session, start, length, trigger, stop reason
   elemzes.json                 extra video folders, recordings identified from their ID card
-  eredmenyek/<test>/<session>/ analysis results (Egyed_<animal>_… folders, summary tables, run logs)
+  eredmenyek/<test>/<session>/ analysis results (Egyed_<animal>_… folders, summary tables, run logs);
+                               atnezes.json per animal and atnezes_osszesito.csv per session after the review
   kalibracio/<video>.json      saved calibrations: homography image <-> ladder plane (mm), accuracy, camera check
 ```
 

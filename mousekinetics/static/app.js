@@ -76,7 +76,7 @@ const STEP_INFO = {
   felvetel: { label: "Felvétel", ready: "Kamera, QR-indítás" },
   kalibracio: { label: "Kalibráció", ready: "Nem kötelező" },
   elemzes: { label: "Elemzés", ready: "Kötegelt, GPU" },
-  atnezes: { label: "Átnézés", planned: true },
+  atnezes: { label: "Átnézés", ready: "Események ellenőrzése" },
   statisztika: { label: "Statisztika", planned: true },
 };
 
@@ -162,6 +162,7 @@ function showPage(name) {
   for (const page of document.querySelectorAll(".page")) page.classList.toggle("hidden", page.id !== `page-${name}`);
   window.scrollTo(0, 0);
   if (name === "elemzes") loadAnalysis();
+  if (name === "atnezes" && state.project) loadReviewSubjects();
   const h = document.querySelector(`#page-${name} h1`);
   if (h) {
     h.tabIndex = -1;
@@ -1195,6 +1196,361 @@ function bindAnalysis() {
   });
 }
 
+/* ---------------------------------------------------------------- review */
+const rv = { subjects: [], cur: null, decisions: {}, added: [], idx: -1, stopAt: null, duration: 0, src: "" };
+
+const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
+
+async function loadReviewSubjects() {
+  try {
+    const { subjects } = await (await api("/api/review/subjects")).json();
+    rv.subjects = subjects;
+    if (rv.cur && !subjects.some((x) => x.folder === rv.cur.folder)) {
+      rv.cur = null;
+      $("secReview").classList.add("hidden");
+    }
+    const tests = [...new Set(subjects.map((s) => s.test))];
+    const sessions = [...new Set(subjects.map((s) => s.session))];
+    fillSelect($("selRevTest"), [{ value: "", label: "Mind" }, ...tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }))]);
+    fillSelect($("selRevSession"), [{ value: "", label: "Mind" }, ...sessions.map((k) => ({ value: k, label: sessionLabel(k) }))]);
+    renderReviewSubjects();
+  } catch (err) {
+    setStatus("stReview", err.message, "error");
+  }
+}
+
+function renderReviewSubjects() {
+  const t = $("selRevTest").value;
+  const s = $("selRevSession").value;
+  const st = $("selRevState").value;
+  const rows = rv.subjects.filter((x) => (!t || x.test === t) && (!s || x.session === s)
+    && (!st || (st === "open" ? x.open > 0 : x.open === 0)));
+  const body = $("tblRevSubjects").tBodies[0];
+  body.innerHTML = "";
+  for (const x of rows) {
+    const tr = el("tr", { tabIndex: 0 });
+    if (rv.cur && rv.cur.folder === x.folder) tr.className = "current";
+    for (const v of [x.animal, TEST_LABELS[x.test] || x.test, sessionLabel(x.session), x.runs, x.found, x.open, x.confirmed, x.rejected, x.added]) {
+      tr.appendChild(el("td", { textContent: String(v) }));
+    }
+    if (x.open) tr.children[5].className = "state-unknown";
+    const open = () => openReview(x.folder);
+    tr.addEventListener("click", open);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+    body.appendChild(tr);
+  }
+  $("revEmpty").classList.toggle("hidden", rv.subjects.length > 0);
+  $("tblRevSubjects").closest(".table-wrap").classList.toggle("hidden", !rv.subjects.length);
+}
+
+async function openReview(folder) {
+  try {
+    const d = await (await api(`/api/review/subject?folder=${encodeURIComponent(folder)}`)).json();
+    rv.cur = d;
+    rv.decisions = { ...d.decisions };
+    rv.added = d.added.map((a) => ({ ...a }));
+    rv.idx = -1;
+    $("secReview").classList.remove("hidden");
+    $("hRevSubject").textContent = `${d.animal} · ${TEST_LABELS[d.test] || d.test} · ${sessionLabel(d.session)}`;
+    setReviewVideo(d);
+    renderReview();
+    renderReviewSubjects();
+    $("secReview").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    setStatus("stReview", err.message, "error");
+  }
+}
+
+function setReviewVideo(d) {
+  const v = $("vidReview");
+  let src = "";
+  let note = "";
+  if (!d.video) note = "A videó nem található: a fájl azóta elköltözhetett. Az események így is átnézhetők, de lejátszás nélkül.";
+  else if (d.preview_ready) src = `/api/review/video?folder=${encodeURIComponent(d.folder)}&preview=1`;
+  else if (d.video_playable) src = `/api/review/video?folder=${encodeURIComponent(d.folder)}`;
+  else if (d.preview_state === "fut") note = "Az előnézet készül, ez a videó hosszától függően néhány perc…";
+  else note = d.preview_state || "Ezt a videóformátumot a böngésző nem tudja lejátszani. Készíts belőle előnézetet (egyszer kell).";
+  if (src !== rv.src) {
+    rv.src = src;
+    if (src) v.src = src;
+    else v.removeAttribute("src");
+    v.load();
+  }
+  $("revNoVideo").classList.toggle("hidden", !note);
+  $("revNoVideoText").textContent = note;
+  $("btnPreview").classList.toggle("hidden", !d.video || d.preview_state === "fut");
+  if (d.preview_state === "fut") setTimeout(async () => {
+    if (!rv.cur || rv.cur.folder !== d.folder) return;
+    const nd = await (await api(`/api/review/subject?folder=${encodeURIComponent(d.folder)}`)).json();
+    rv.cur.preview_ready = nd.preview_ready;
+    rv.cur.preview_state = nd.preview_state;
+    setReviewVideo(nd);
+  }, 3000);
+}
+
+function reviewEvents() {
+  return rv.cur ? rv.cur.events : [];
+}
+
+function reviewSpan() {
+  const ts = [...reviewEvents().map((e) => e.t), ...rv.cur.runs.flatMap((r) => [r.start, r.end]), ...rv.added.map((a) => a.t)];
+  const dur = rv.duration || (ts.length ? Math.max(...ts) + 5 : 60);
+  return Math.max(dur, 1);
+}
+
+function renderReview() {
+  const d = rv.cur;
+  const evs = reviewEvents();
+  const ok = evs.filter((e) => rv.decisions[e.id] === "ok").length;
+  const no = evs.filter((e) => rv.decisions[e.id] === "no").length;
+  const box = $("revSummary");
+  box.innerHTML = "";
+  for (const [n, t] of [[d.runs.length, "futás"], [evs.length, "talált esemény"], [evs.length - ok - no, "ellenőrizetlen"], [ok, "megerősítve"], [no, "elvetve"], [rv.added.length, "hozzáadva"]]) {
+    const sp = el("span");
+    sp.append(el("b", { textContent: String(n) }), document.createTextNode(` ${t}`));
+    box.appendChild(sp);
+  }
+  // event table
+  const body = $("tblRevEvents").tBodies[0];
+  body.innerHTML = "";
+  evs.forEach((e, i) => {
+    const tr = el("tr");
+    if (i === rv.idx) tr.className = "current";
+    tr.appendChild(el("td", { textContent: String(e.run) }));
+    tr.appendChild(el("td", { className: "mono", textContent: fmtT(e.t) }));
+    const extra = e.rung ? ` · ${e.rung}. fok` : "";
+    tr.appendChild(el("td", { textContent: e.label + extra }));
+    const td = el("td");
+    const grp = el("div", { className: "decide" });
+    for (const [v, label] of [["ok", "Valódi"], ["no", "Nem"]]) {
+      const b = el("button", { type: "button", textContent: label });
+      b.dataset.v = v;
+      b.setAttribute("aria-pressed", String(rv.decisions[e.id] === v));
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        decide(i, v);
+      });
+      grp.appendChild(b);
+    }
+    td.appendChild(grp);
+    tr.appendChild(td);
+    tr.addEventListener("click", () => gotoEvent(i));
+    body.appendChild(tr);
+  });
+  // added list
+  const ul = $("lstAdded");
+  ul.innerHTML = "";
+  if (!rv.added.length) ul.appendChild(el("li", { className: "dim", textContent: "Nincs. Az S billentyű az aktuális időpontnál vesz fel egyet." }));
+  rv.added.forEach((a, i) => {
+    const li = el("li");
+    const sp = el("span", { textContent: `${fmtT(a.t)} · ${a.run ? `${a.run}. futás` : "futáson kívül"}` });
+    sp.addEventListener("click", () => seekReview(a.t - 1.5, a.t + 1.5));
+    const del = el("button", { type: "button", className: "icon-btn", textContent: "×" });
+    del.setAttribute("aria-label", "Hozzáadott esemény törlése");
+    del.addEventListener("click", () => {
+      rv.added.splice(i, 1);
+      renderReview();
+      saveReview();
+    });
+    li.append(sp, del);
+    ul.appendChild(li);
+  });
+  renderTimeline();
+  renderLadderStrip();
+}
+
+function renderTimeline() {
+  const tl = $("revTimeline");
+  for (const n of [...tl.querySelectorAll(".run-band, .tick")]) n.remove();
+  const span = reviewSpan();
+  const pct = (t) => `${Math.max(0, Math.min(100, (t / span) * 100))}%`;
+  for (const r of rv.cur.runs) {
+    const b = el("div", { className: "run-band", title: r.label });
+    b.style.left = pct(r.start);
+    b.style.width = `${Math.max(0.3, ((r.end - r.start) / span) * 100)}%`;
+    tl.appendChild(b);
+  }
+  reviewEvents().forEach((e, i) => {
+    const t = el("div", { className: `tick ${rv.decisions[e.id] || ""}${i === rv.idx ? " current" : ""}`, title: `${e.label} · ${fmtT(e.t)}` });
+    t.style.left = pct(e.t);
+    tl.appendChild(t);
+  });
+  for (const a of rv.added) {
+    const t = el("div", { className: "tick added", title: `Hozzáadva · ${fmtT(a.t)}` });
+    t.style.left = pct(a.t);
+    tl.appendChild(t);
+  }
+  updatePlayhead();
+}
+
+function updatePlayhead() {
+  if (!rv.cur) return;
+  const t = $("vidReview").currentTime || 0;
+  $("revPlayhead").style.left = `${Math.min(100, (t / reviewSpan()) * 100)}%`;
+  $("outRevTime").textContent = fmtT(t);
+}
+
+// A simple 2D ladder: rungs along its length, slips pinned where the engine placed them (moving-camera output).
+function renderLadderStrip() {
+  const svg = $("revLadder");
+  const lad = rv.cur.ladder;
+  const pins = reviewEvents().filter((e) => e.pos_mm !== null && e.pos_mm !== undefined);
+  const show = lad && lad.length_mm && pins.length;
+  svg.classList.toggle("hidden", !show);
+  if (!show) return;
+  const W = 1000;
+  const L = lad.length_mm;
+  const x = (mm) => 20 + (mm / L) * (W - 40);
+  const n = lad.rungs || 0;
+  let out = `<line x1="${x(0)}" y1="26" x2="${x(L)}" y2="26" stroke="var(--line-strong)" stroke-width="2"/>`;
+  out += `<line x1="${x(0)}" y1="46" x2="${x(L)}" y2="46" stroke="var(--line-strong)" stroke-width="2"/>`;
+  for (let i = 0; i < n; i++) {
+    const xx = x((L / Math.max(1, n - 1)) * i);
+    out += `<line x1="${xx}" y1="26" x2="${xx}" y2="46" stroke="var(--text-dim)" stroke-width="1"/>`;
+  }
+  for (const mm of [lad.start_mm, lad.end_mm]) if (mm !== null && mm !== undefined) out += `<line x1="${x(mm)}" y1="14" x2="${x(mm)}" y2="58" stroke="var(--accent)" stroke-width="2"/>`;
+  reviewEvents().forEach((e, i) => {
+    if (e.pos_mm === null || e.pos_mm === undefined) return;
+    const dec = rv.decisions[e.id];
+    const col = dec === "ok" ? "var(--ok)" : dec === "no" ? "var(--text-dim)" : "var(--warn)";
+    out += `<circle cx="${x(e.pos_mm)}" cy="36" r="${i === rv.idx ? 8 : 6}" fill="${col}" stroke="var(--bg, #000)" stroke-width="1.5"><title>${e.run}. futás · ${e.label}</title></circle>`;
+  });
+  svg.setAttribute("viewBox", `0 0 ${W} 64`);
+  svg.innerHTML = out;
+}
+
+function seekReview(from, until) {
+  const v = $("vidReview");
+  if (!rv.src) return;
+  v.currentTime = Math.max(0, from);
+  rv.stopAt = until;
+  v.play().catch(() => {});
+}
+
+function gotoEvent(i) {
+  const evs = reviewEvents();
+  if (!evs.length) return;
+  rv.idx = Math.max(0, Math.min(evs.length - 1, i));
+  const e = evs[rv.idx];
+  renderReview();
+  const row = $("tblRevEvents").tBodies[0].rows[rv.idx];
+  if (row) row.scrollIntoView({ block: "nearest" });
+  seekReview(e.t - 1.5, (e.end || e.t) + 1.5);
+}
+
+function decide(i, v) {
+  const e = reviewEvents()[i];
+  if (!e) return;
+  rv.decisions[e.id] = rv.decisions[e.id] === v ? undefined : v;
+  if (!rv.decisions[e.id]) delete rv.decisions[e.id];
+  rv.idx = i;
+  renderReview();
+  saveReview();
+}
+
+const saveReview = debounce(async () => {
+  if (!rv.cur) return;
+  const reviewer = $("inpReviewer").value.trim();
+  try { localStorage.setItem("mks-reviewer", reviewer); } catch (_) { /* storage unavailable */ }
+  try {
+    const d = await (await api("/api/review/subject", {
+      method: "PUT",
+      body: JSON.stringify({ folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, reviewer }),
+    })).json();
+    const row = rv.subjects.find((x) => x.folder === d.folder);
+    if (row) Object.assign(row, d.summary);
+    renderReviewSubjects();
+    setStatus("stReview", `Mentve ${new Date().toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`, "ok");
+  } catch (err) {
+    setStatus("stReview", err.message, "error");
+  }
+}, 400);
+
+function runAt(t) {
+  const r = rv.cur.runs.find((x) => t >= x.start - 0.5 && t <= x.end + 0.5);
+  return r ? r.run : 0;
+}
+
+function onReviewKey(e) {
+  if ($("page-atnezes").classList.contains("hidden") || !rv.cur) return;
+  if (e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const v = $("vidReview");
+  const k = e.key.toLowerCase();
+  if (k === " ") {
+    e.preventDefault();
+    rv.stopAt = null;
+    if (v.paused) v.play().catch(() => {});
+    else v.pause();
+  } else if (k === "arrowright") {
+    e.preventDefault();
+    gotoEvent(rv.idx + 1);
+  } else if (k === "arrowleft") {
+    e.preventDefault();
+    gotoEvent(rv.idx - 1);
+  } else if ((k === "j" || k === "n") && rv.idx >= 0) {
+    e.preventDefault();
+    decide(rv.idx, k === "j" ? "ok" : "no");
+    if (rv.idx < reviewEvents().length - 1) setTimeout(() => gotoEvent(rv.idx + 1), 250);
+  } else if (k === "s") {
+    e.preventDefault();
+    const t = Math.round((v.currentTime || 0) * 1000) / 1000;
+    rv.added.push({ t, run: runAt(t), code: "KÉZI", note: "" });
+    rv.added.sort((a, b) => a.t - b.t);
+    renderReview();
+    saveReview();
+  }
+}
+
+function bindReview() {
+  for (const id of ["selRevTest", "selRevSession", "selRevState"]) $(id).addEventListener("change", renderReviewSubjects);
+  try { $("inpReviewer").value = localStorage.getItem("mks-reviewer") || ""; } catch (_) { /* storage unavailable */ }
+  $("inpReviewer").addEventListener("input", saveReview);
+  const v = $("vidReview");
+  v.addEventListener("timeupdate", () => {
+    if (rv.stopAt !== null && v.currentTime >= rv.stopAt) {
+      v.pause();
+      rv.stopAt = null;
+    }
+    updatePlayhead();
+  });
+  v.addEventListener("loadedmetadata", () => {
+    rv.duration = v.duration || 0;
+    v.playbackRate = Number(document.querySelector(".speed [aria-pressed='true']").dataset.speed);
+    if (rv.cur) renderTimeline();
+  });
+  v.addEventListener("play", () => { $("btnPlay").textContent = "Szünet"; });
+  v.addEventListener("pause", () => { $("btnPlay").textContent = "Lejátszás"; });
+  $("btnPlay").addEventListener("click", () => {
+    rv.stopAt = null;
+    if (v.paused) v.play().catch(() => {});
+    else v.pause();
+  });
+  $("btnPrevEv").addEventListener("click", () => gotoEvent(rv.idx - 1));
+  $("btnNextEv").addEventListener("click", () => gotoEvent(rv.idx + 1));
+  for (const b of document.querySelectorAll(".speed button")) {
+    b.addEventListener("click", () => {
+      for (const o of document.querySelectorAll(".speed button")) o.setAttribute("aria-pressed", String(o === b));
+      v.playbackRate = Number(b.dataset.speed);
+    });
+  }
+  $("revTimeline").addEventListener("click", (e) => {
+    const r = $("revTimeline").getBoundingClientRect();
+    const t = ((e.clientX - r.left) / r.width) * reviewSpan();
+    rv.stopAt = null;
+    if (rv.src) v.currentTime = Math.max(0, t);
+    updatePlayhead();
+  });
+  $("btnPreview").addEventListener("click", async () => {
+    try {
+      const d = await (await api("/api/review/preview", { method: "POST", body: JSON.stringify({ folder: rv.cur.folder }) })).json();
+      setReviewVideo(d);
+    } catch (err) {
+      setStatus("stReview", err.message, "error");
+    }
+  });
+  document.addEventListener("keydown", onReviewKey);
+}
+
 function bind() {
   for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
@@ -1386,6 +1742,7 @@ document.addEventListener("DOMContentLoaded", () => {
   bind();
   bindRecording();
   bindAnalysis();
+  bindReview();
   setMode("create");
   fillSettings(null);
   showPage("projekt");
