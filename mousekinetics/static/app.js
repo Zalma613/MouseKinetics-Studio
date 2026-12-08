@@ -77,7 +77,7 @@ const STEP_INFO = {
   kalibracio: { label: "Kalibráció", ready: "Nem kötelező" },
   elemzes: { label: "Elemzés", ready: "Kötegelt, GPU" },
   atnezes: { label: "Átnézés", ready: "Események ellenőrzése" },
-  statisztika: { label: "Statisztika", planned: true },
+  statisztika: { label: "Statisztika", ready: "Csoportok, jelentés" },
 };
 
 function lockReason(step) {
@@ -163,6 +163,7 @@ function showPage(name) {
   window.scrollTo(0, 0);
   if (name === "elemzes") loadAnalysis();
   if (name === "atnezes" && state.project) loadReviewSubjects();
+  if (name === "statisztika" && state.project) loadStats();
   const h = document.querySelector(`#page-${name} h1`);
   if (h) {
     h.tabIndex = -1;
@@ -1599,6 +1600,193 @@ function bindReview() {
   document.addEventListener("keydown", onReviewKey);
 }
 
+/* ---------------------------------------------------------------- statistics */
+const sx = { data: null, timer: null };
+const FIG_LABELS = {
+  hotpad_kaplan_meier: "Hotpad: Kaplan–Meier görbék", letra_hiba_hoterkep: "Létra: hibák helye",
+};
+
+function fmtP(v) {
+  const x = Number(v);
+  if (v === "" || v === null || v === undefined || Number.isNaN(x)) return "–";
+  return x < 0.001 ? "< 0,001" : x.toFixed(3).replace(".", ",");
+}
+
+async function loadStats() {
+  try {
+    sx.data = await (await api("/api/stats")).json();
+    renderStats();
+    if (sx.data.runner.state === "fut") pollStats();
+  } catch (err) {
+    setStatus("stStat", err.message, "error");
+  }
+}
+
+function statSettings() {
+  const sessions = [...document.querySelectorAll("#tblStatData tbody input:checked")].map((c) => c.dataset.key);
+  const comparisons = [...document.querySelectorAll("#tblStatComps tbody tr")]
+    .filter((tr) => tr.querySelector("input").checked)
+    .map((tr) => ({ factor: tr.dataset.col, type: tr.querySelector("select").value }));
+  return { sessions, comparisons, color: $("selStatColor").value, facet: $("selStatFacet").value, use_review: $("chkStatReview").checked };
+}
+
+const saveStatSettings = debounce(async () => {
+  try {
+    await api("/api/stats/settings", { method: "PUT", body: JSON.stringify(statSettings()) });
+  } catch (err) {
+    setStatus("stStat", err.message, "error");
+  }
+}, 400);
+
+function renderStats() {
+  const d = sx.data;
+  const s = d.settings;
+  $("statMissing").classList.toggle("hidden", !d.missing.length);
+  $("statMissingText").textContent = `A statisztikához hiányzik néhány Python-csomag (${d.missing.join(", ")}). Az Elemzés lépésben egy kattintással telepíthetők.`;
+  // data per session
+  const body = $("tblStatData").tBodies[0];
+  body.innerHTML = "";
+  let open = 0;
+  for (const r of d.overview) {
+    const tr = el("tr");
+    const td = el("td", { className: "col-check" });
+    const chk = el("input", { type: "checkbox", checked: s.sessions.includes(r.session) });
+    chk.dataset.key = r.session;
+    chk.setAttribute("aria-label", `${r.name} bevonása`);
+    chk.addEventListener("change", saveStatSettings);
+    td.appendChild(chk);
+    tr.appendChild(td);
+    tr.appendChild(el("td", { textContent: r.name }));
+    tr.appendChild(el("td", { textContent: String(r.letra) }));
+    tr.appendChild(el("td", { textContent: String(r.hotpad) }));
+    const tdo = el("td", { textContent: String(r.open_events) });
+    if (r.open_events) tdo.className = "state-unknown";
+    tr.appendChild(tdo);
+    body.appendChild(tr);
+    if (s.sessions.includes(r.session)) open += r.open_events;
+  }
+  $("statDataLead").textContent = open
+    ? `A bevont alkalmakban még ${open} esemény nincs átnézve: ezek a program döntése szerint számítanak. Csak a bejelölt alkalmak kerülnek a számításba.`
+    : "Csak a bejelölt mérési alkalmak kerülnek a számításba, a projektben megadott sorrendben.";
+  // comparisons
+  const cb = $("tblStatComps").tBodies[0];
+  cb.innerHTML = "";
+  const usable = d.columns.filter((c) => c.n_values >= 2);
+  for (const c of usable) {
+    const cmp = s.comparisons.find((x) => x.factor === c.name);
+    const tr = el("tr");
+    tr.dataset.col = c.name;
+    const td = el("td", { className: "col-check" });
+    const chk = el("input", { type: "checkbox", checked: Boolean(cmp) });
+    chk.setAttribute("aria-label", `Összehasonlítás ${c.name} szerint`);
+    chk.addEventListener("change", saveStatSettings);
+    td.appendChild(chk);
+    tr.appendChild(td);
+    tr.appendChild(el("td", { textContent: c.name }));
+    tr.appendChild(el("td", { className: "dim", textContent: c.values.slice(0, 6).join(", ") + (c.n_values > 6 ? ` … (${c.n_values})` : "") }));
+    const tdt = el("td");
+    const sel = el("select");
+    sel.setAttribute("aria-label", `${c.name} típusa`);
+    for (const [v, l] of [["categorical", "Csoportok"], ["numeric", "Szám (trend)"]]) sel.appendChild(el("option", { value: v, textContent: l }));
+    sel.value = cmp ? cmp.type : (c.numeric ? "numeric" : "categorical");
+    if (!c.numeric) sel.querySelector('option[value="numeric"]').disabled = true;
+    sel.addEventListener("change", saveStatSettings);
+    tdt.appendChild(sel);
+    tr.appendChild(tdt);
+    cb.appendChild(tr);
+  }
+  $("statNoCols").classList.toggle("hidden", usable.length > 0);
+  $("tblStatComps").closest(".table-wrap").classList.toggle("hidden", !usable.length);
+  const opts = [{ value: "", label: "Nincs" }, ...usable.map((c) => ({ value: c.name, label: c.name }))];
+  fillSelect($("selStatColor"), opts);
+  fillSelect($("selStatFacet"), opts);
+  $("selStatColor").value = s.color || "";
+  $("selStatFacet").value = s.facet || "";
+  $("chkStatReview").checked = s.use_review !== false;
+  renderStatRunner(d.runner);
+  renderStatResults(d.results);
+}
+
+function renderStatRunner(r) {
+  const running = r.state === "fut";
+  $("btnStatRun").disabled = running || Boolean(sx.data && sx.data.missing.length);
+  $("btnStatRun").textContent = running ? "Számítás…" : "Statisztika futtatása";
+  $("statLog").classList.toggle("hidden", !r.log.length);
+  $("statLogText").textContent = r.log.join("\n");
+  if (r.state === "hiba") $("statLog").open = true;
+  if (running) setStatus("stStat", `Számítás… ${r.elapsed_s ? fmtElapsed(r.elapsed_s) : ""}`);
+  else if (r.state === "hiba") setStatus("stStat", r.message, "error");
+  else if (r.state === "kész") setStatus("stStat", "Kész. Az eredmények lent.", "ok");
+}
+
+function renderStatResults(res) {
+  $("secStatResults").classList.toggle("hidden", !res || !res.ready);
+  if (!res || !res.ready) return;
+  const sm = res.summary || {};
+  const box = $("statSummary");
+  box.innerHTML = "";
+  for (const [n, t] of [[sm.tests ?? res.tests.length, "teszt"], [sm.significant_q05 ?? 0, "szignifikáns (q < 0,05)"], [sm.nominal_p05 ?? 0, "csak korrekció nélkül"],
+    [sm.runs ?? 0, "létrafutás"], [sm.hotpad ?? 0, "hotpad-mérés"]]) {
+    const sp = el("span");
+    sp.append(el("b", { textContent: String(n) }), document.createTextNode(` ${t}`));
+    box.appendChild(sp);
+  }
+  box.appendChild(el("span", { textContent: `számítva: ${res.updated}` }));
+  $("lnkStatReport").classList.toggle("hidden", !res.report);
+  if (res.report) $("lnkStatReport").href = `/api/stats/file?name=${encodeURIComponent(res.report)}`;
+  sx.folder = res.folder;
+  const body = $("tblStatTests").tBodies[0];
+  body.innerHTML = "";
+  for (const t of res.tests) {
+    const tr = el("tr");
+    const q = Number(t.q);
+    const p = Number(t.p);
+    if (t.q !== "" && q < 0.05) tr.className = "sig";
+    else if (t.p !== "" && p < 0.05) tr.className = "nominal";
+    for (const v of [t.teszt, t.osszehasonlitas, t.mutato, t.n_allat, t.modszer]) tr.appendChild(el("td", { textContent: v }));
+    tr.appendChild(el("td", { className: "mono", textContent: fmtP(t.p) }));
+    tr.appendChild(el("td", { className: "mono", textContent: fmtP(t.q) }));
+    body.appendChild(tr);
+  }
+  const grid = $("statFigs");
+  grid.innerHTML = "";
+  for (const f of res.figures) {
+    const stem = f.replace(/\.png$/, "");
+    const label = FIG_LABELS[stem] || stem.replace(/^letra_/, "Létra: ").replace(/^kovarians_/, "Kovariáns: ").replace(/_/g, " ");
+    const fig = el("figure");
+    const a = el("a", { href: `/api/stats/file?name=${encodeURIComponent(`abrak/${f}`)}`, target: "_blank", rel: "noopener" });
+    a.appendChild(el("img", { src: `/api/stats/file?name=${encodeURIComponent(`abrak/${f}`)}&t=${encodeURIComponent(res.updated)}`, alt: label, loading: "lazy" }));
+    fig.append(a, el("figcaption", { textContent: label }));
+    grid.appendChild(fig);
+  }
+}
+
+async function pollStats() {
+  clearTimeout(sx.timer);
+  try {
+    const r = await (await api("/api/stats/status")).json();
+    renderStatRunner(r.runner);
+    if (r.results) renderStatResults(r.results);
+    if (r.runner.state === "fut") sx.timer = setTimeout(pollStats, 1000);
+  } catch (_) {
+    sx.timer = setTimeout(pollStats, 2000);
+  }
+}
+
+function bindStats() {
+  for (const id of ["selStatColor", "selStatFacet", "chkStatReview"]) $(id).addEventListener("change", saveStatSettings);
+  $("btnStatRun").addEventListener("click", async () => {
+    try {
+      const r = await (await api("/api/stats/run", { method: "POST", body: JSON.stringify(statSettings()) })).json();
+      renderStatRunner(r.runner);
+      pollStats();
+    } catch (err) {
+      setStatus("stStat", err.message, "error");
+    }
+  });
+  $("btnStatFolder").addEventListener("click", () => sx.folder && openFolder(sx.folder, "stStat"));
+}
+
 function bind() {
   for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
@@ -1791,6 +1979,7 @@ document.addEventListener("DOMContentLoaded", () => {
   bindRecording();
   bindAnalysis();
   bindReview();
+  bindStats();
   setMode("create");
   fillSettings(null);
   showPage("projekt");

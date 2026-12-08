@@ -32,7 +32,7 @@
           <li><button class="step" type="button" data-page="kalibracio"><span class="step-no">4</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Nem kötelező</span></span></button></li>
           <li><button class="step" type="button" data-page="elemzes"><span class="step-no">5</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Kötegelt, GPU</span></span></button></li>
           <li><button class="step" type="button" data-page="atnezes"><span class="step-no">6</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Események ellenőrzése</span></span></button></li>
-          <li><button class="step" type="button" data-page="statisztika" data-state="planned"><span class="step-no">7</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Tervezett</span></span></button></li>
+          <li><button class="step" type="button" data-page="statisztika"><span class="step-no">7</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Csoportok, jelentés</span></span></button></li>
         </ol>
       </nav>
 
@@ -733,10 +733,87 @@
         </nav>
       </section>
       <section class="page hidden" id="page-statisztika" aria-labelledby="h-statisztika">
-        <header class="page-head"><div><h1 id="h-statisztika">Statisztika</h1><p>Csoport-összehasonlítás és jelentés.</p></div></header>
-        <div class="planned"><p>Ez a lépés a következő kiadásokban érkezik:</p>
-          <ul><li>kevert modell, Kaplan–Meier és többszörös tesztelési korrekció;</li><li>ábrák állatonként és csoportonként;</li><li>PDF-jelentés és vak validációs minta.</li></ul></div>
-      
+        <header class="page-head">
+          <div>
+            <h1 id="h-statisztika">Statisztika</h1>
+            <p>A csoportok összehasonlítása a mérési alkalmak között, ábrákkal és PDF-jelentéssel. Létránál kevert modell (változott-e másképp a csoport az idő során), hotpadnál Kaplan–Meier és log-rank próba; minden p-érték együtt korrigálva (FDR).</p>
+          </div>
+        </header>
+
+        <div class="notice hidden" id="statMissing">
+          <p id="statMissingText"></p>
+          <button class="btn" type="button" data-goto="elemzes">Ugrás az Elemzés lépésre</button>
+        </div>
+
+        <div class="section wide">
+          <div>
+            <h2>Adatok</h2>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblStatData">
+                <thead><tr><th scope="col" class="col-check"><span class="hidden">Bevonva</span></th><th scope="col">Mérési alkalom</th><th scope="col">Létra: állatok</th><th scope="col">Hotpad: állatok</th><th scope="col">Ellenőrizetlen esemény</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="lead" id="statDataLead">Csak a bejelölt mérési alkalmak kerülnek a számításba, a projektben megadott sorrendben.</p>
+          </div>
+        </div>
+
+        <div class="section">
+          <div>
+            <h2>Összehasonlítás</h2>
+            <p class="lead">Az állattábla mely oszlopai szerint hasonlítsa össze az állatokat. Egy szám-oszlop (pl. dózis) trendként kerül a modellbe.</p>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblStatComps">
+                <thead><tr><th scope="col" class="col-check"><span class="hidden">Összehasonlítás</span></th><th scope="col">Oszlop</th><th scope="col">Értékek</th><th scope="col">Típus</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="empty hidden" id="statNoCols">Az állattáblában még nincs csoport. Add meg a Projekt lépésben a Csoport oszlopot.</p>
+            <div class="fields" style="margin-top: var(--s4)">
+              <div class="field">
+                <label for="selStatColor">Színezés az ábrákon</label>
+                <select id="selStatColor"></select>
+              </div>
+              <div class="field">
+                <label for="selStatFacet">Külön panelek</label>
+                <select id="selStatFacet"></select>
+              </div>
+            </div>
+            <fieldset class="checks" style="margin-top: var(--s4)">
+              <legend>Átnézés</legend>
+              <label><input type="checkbox" id="chkStatReview" checked> Az Átnézés döntései számítanak (az elvetett események kimaradnak, a hozzáadottak lábhibaként számítanak)</label>
+            </fieldset>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnStatRun">Statisztika futtatása</button>
+            </div>
+            <p class="status" id="stStat" role="status"></p>
+            <details class="log-box hidden" id="statLog">
+              <summary>Napló</summary>
+              <pre id="statLogText"></pre>
+            </details>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section wide hidden" id="secStatResults">
+          <div>
+            <h2>Eredmények</h2>
+            <p class="summary-line" id="statSummary"></p>
+            <div class="actions" style="margin-top: 0">
+              <a class="btn btn-primary" id="lnkStatReport" target="_blank" rel="noopener">Jelentés megnyitása (PDF)</a>
+              <button class="btn" type="button" id="btnStatFolder">Mappa megnyitása</button>
+            </div>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblStatTests">
+                <thead><tr><th scope="col">Teszt</th><th scope="col">Összehasonlítás</th><th scope="col">Mutató</th><th scope="col">Állatok</th><th scope="col">Módszer</th><th scope="col">p</th><th scope="col">q (FDR)</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="lead">Zöld: q &lt; 0,05 (a többszörös tesztelés után is szignifikáns). Sárga: csak korrekció nélkül p &lt; 0,05. A validációhoz a program vak pontozólapot is készít (validacios_pontozolap.csv).</p>
+            <div class="fig-grid" id="statFigs"></div>
+          </div>
+        </div>
+
         <nav class="page-foot" aria-label="Lépések">
           <button class="btn btn-quiet" type="button" data-goto="atnezes">Vissza: Átnézés</button>
         </nav>

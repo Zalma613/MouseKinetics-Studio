@@ -1150,6 +1150,7 @@ h1[tabindex="-1"]:focus {
 .grid-table td.mono {
   font-family: var(--mono);
   font-size: var(--fs-sm);
+  white-space: nowrap;
 }
 
 .state-new { color: var(--accent); }
@@ -1440,4 +1441,39 @@ details.log-box pre {
 
 .facts dd.bad {
   color: var(--warn);
+}
+
+/* ------------------------------------------------------------------ statistics */
+.grid-table tr.sig td { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.grid-table tr.nominal td { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+
+.fig-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--s4);
+  margin-top: var(--s4);
+}
+
+.fig-grid figure {
+  margin: 0;
+  padding: var(--s2);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.fig-grid img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.fig-grid figcaption {
+  margin-top: var(--s1);
+  color: #444;
+  font-size: var(--fs-xs);
+}
+
+a.btn {
+  text-decoration: none;
 }

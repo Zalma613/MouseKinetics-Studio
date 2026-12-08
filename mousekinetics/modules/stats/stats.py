@@ -1,0 +1,195 @@
+"""The Statisztika step: what data the project has, the settings of the comparisons, the run and its results."""
+
+from __future__ import annotations
+
+import collections
+import csv
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+from ...core.animals import BASE_COLUMNS
+from ...core.project import Project
+from ..review import review
+
+SETTINGS_FILE = "statisztika_beallitas.json"
+OUT_DIR = "statisztika"
+RUNNER = Path(__file__).with_name("run_stats.py")
+PACKAGES = ("pandas", "scipy", "matplotlib")  # statsmodels is used when installed
+
+
+def animal_columns(p: Project) -> list[dict[str, Any]]:
+    """Columns of the animal table that can group the animals, with their values."""
+    f = p.folder / "allatok.csv"
+    try:
+        with f.open(encoding="utf-8-sig", newline="") as fh:
+            rows = list(csv.DictReader(fh, delimiter=";"))
+    except OSError:
+        return []
+    cols = list(rows[0].keys()) if rows else []
+    out = []
+    for c in cols:
+        if c in ("Egyed_ID", "Bevon", "Megjegyzes") or c is None:
+            continue
+        vals = sorted({(r.get(c) or "").strip() for r in rows if (r.get(c) or "").strip()})
+        numeric = bool(vals) and all(_is_num(v) for v in vals)
+        out.append({"name": c, "values": vals[:30], "n_values": len(vals), "numeric": numeric, "base": c in BASE_COLUMNS})
+    return out
+
+
+def _is_num(v: str) -> bool:
+    try:
+        float(v.replace(",", "."))
+        return True
+    except ValueError:
+        return False
+
+
+def default_settings(p: Project) -> dict[str, Any]:
+    cols = animal_columns(p)
+    names = [c["name"] for c in cols if c["n_values"] >= 2]
+    color = "Csoport" if "Csoport" in names else (names[0] if names else "")
+    return {"sessions": [s.key for s in p.sessions], "color": color, "facet": "", "use_review": True,
+            "comparisons": [{"factor": color, "type": "categorical"}] if color else []}
+
+
+def load_settings(p: Project) -> dict[str, Any]:
+    d = default_settings(p)
+    try:
+        d.update(json.loads((p.folder / SETTINGS_FILE).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    return d
+
+
+def save_settings(p: Project, s: dict[str, Any]) -> dict[str, Any]:
+    keys = {x.key for x in p.sessions}
+    cols = {c["name"] for c in animal_columns(p)}
+    clean = {
+        "sessions": [k for k in s.get("sessions", []) if k in keys],
+        "color": s.get("color") if s.get("color") in cols else "",
+        "facet": s.get("facet") if s.get("facet") in cols else "",
+        "use_review": bool(s.get("use_review", True)),
+        "comparisons": [{"factor": c["factor"], "type": "numeric" if c.get("type") == "numeric" else "categorical"}
+                        for c in s.get("comparisons", []) if c.get("factor") in cols],
+    }
+    (p.folder / SETTINGS_FILE).write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    return clean
+
+
+def overview(p: Project) -> list[dict[str, Any]]:
+    """Per session: animals with ladder / hot-plate results and how much of the review is still open."""
+    subs = review.subjects(p)
+    out = []
+    for s in p.sessions:
+        row = {"session": s.key, "name": s.name, "letra": 0, "hotpad": 0, "open_events": 0, "reviewed": 0}
+        animals = {"letra": set(), "hotpad": set()}
+        for x in subs:
+            if x["session"].lower() != s.key.lower():
+                continue
+            kind = "hotpad" if x["kind"] == "hotpad" else "letra"
+            animals[kind].add(re.sub(r"_p\d+$", "", x["animal"]))
+            row["open_events"] += x["open"]
+            row["reviewed"] += int(x["open"] == 0 and (x["confirmed"] + x["rejected"] + x["added"]) > 0)
+        summ = p.folder / "eredmenyek" / "hotpad" / s.key / "Hotpad_Osszesito.csv"
+        if summ.is_file():  # the statistics read the session's summary table
+            try:
+                with summ.open(encoding="utf-8-sig", newline="") as fh:
+                    animals["hotpad"] |= {re.sub(r"_p\d+$", "", (r.get("Egyed_ID") or "").strip())
+                                          for r in csv.DictReader(fh, delimiter=";") if (r.get("Egyed_ID") or "").strip()}
+            except OSError:
+                pass
+        row["letra"], row["hotpad"] = len(animals["letra"]), len(animals["hotpad"])
+        out.append(row)
+    return out
+
+
+def results(p: Project) -> dict[str, Any]:
+    d = p.folder / OUT_DIR
+    summ = d / "osszefoglalo.json"
+    if not summ.is_file():
+        return {"ready": False}
+    try:
+        summary = json.loads(summ.read_text(encoding="utf-8"))
+    except ValueError:
+        summary = {}
+    tests: list[dict[str, Any]] = []
+    tf = d / "statisztika.csv"
+    if tf.is_file():
+        with tf.open(encoding="utf-8-sig", newline="") as fh:
+            for r in csv.DictReader(fh, delimiter=";"):
+                tests.append({k: r.get(k, "") for k in ("teszt", "osszehasonlitas", "mutato", "n_allat", "n_futas", "modszer",
+                                                         "p", "q", "valtozas_median")})
+    figs = sorted(x.name for x in (d / "abrak").glob("*.png")) if (d / "abrak").is_dir() else []
+    pdfs = sorted(x.name for x in d.glob("jelentes_*.pdf"))
+    files = sorted(x.name for x in d.glob("*.csv"))
+    return {"ready": True, "folder": str(d), "summary": summary, "tests": tests, "figures": figs,
+            "report": pdfs[0] if pdfs else None, "files": files, "updated": time.strftime("%Y-%m-%d %H:%M", time.localtime(summ.stat().st_mtime))}
+
+
+def result_file(p: Project, name: str) -> Path:
+    d = (p.folder / OUT_DIR).resolve()
+    f = (d / name).resolve()
+    if d not in f.parents or not f.is_file() or "_bemenet" in f.parts:
+        raise ValueError("Nincs ilyen eredményfájl")
+    return f
+
+
+class StatsRunner:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.state = ""  # "" / fut / kész / hiba
+        self.message = ""
+        self.log: collections.deque = collections.deque(maxlen=300)
+        self.started = 0.0
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self, python: str, p: Project, s: dict[str, Any]) -> None:
+        with self.lock:
+            if self.state == "fut":
+                raise RuntimeError("A statisztika már fut")
+            self.state, self.message, self.started = "fut", "Számítás…", time.time()
+            self.log.clear()
+        comps = []
+        for c in s["comparisons"]:
+            comps.append({"name": c["factor"], "factor": c["factor"], "type": c["type"]})
+        job = {"project": str(p.folder), "name": p.name, "sessions": s["sessions"], "color": s["color"], "facet": s["facet"],
+               "use_review": s["use_review"], "comparisons": comps}
+        out = p.folder / OUT_DIR
+        out.mkdir(parents=True, exist_ok=True)
+        job_file = out / "_feladat.json"
+        job_file.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._thread = threading.Thread(target=self._run, args=([python, str(RUNNER), str(job_file)],), daemon=True)
+        self._thread.start()
+
+    def _run(self, cmd: list[str]) -> None:
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                    errors="replace", bufsize=1, env=dict(os.environ, PYTHONIOENCODING="utf-8",
+                                                                          PYTHONUNBUFFERED="1", MPLBACKEND="Agg"))
+            for line in proc.stdout:  # type: ignore[union-attr]
+                with self.lock:
+                    self.log.append(line.rstrip())
+            proc.stdout.close()  # type: ignore[union-attr]
+            rc = proc.wait()
+        except OSError as exc:
+            with self.lock:
+                self.log.append(str(exc))
+            rc = 1
+        with self.lock:
+            self.state = "kész" if rc == 0 else "hiba"
+            self.message = "Kész." if rc == 0 else f"A statisztika hibával állt le (kód {rc}). A részletek a naplóban."
+
+    def wait(self, timeout: float = 120) -> None:
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def status(self) -> dict[str, Any]:
+        with self.lock:
+            return {"state": self.state, "message": self.message, "log": list(self.log)[-80:],
+                    "elapsed_s": round(time.time() - self.started) if self.started else 0}

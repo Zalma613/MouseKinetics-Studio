@@ -740,3 +740,104 @@ class TestBundledEngine(unittest.TestCase):
         st = inst.status()
         self.assertIn(st["state"], ("kész", "hiba"))
         self.assertTrue(st["log"][0].startswith(sys.executable))
+
+
+def _have(*mods: str) -> bool:
+    import importlib.util  # noqa: PLC0415
+
+    return all(importlib.util.find_spec(m) is not None for m in mods)
+
+
+@unittest.skipUnless(_have("pandas", "scipy", "matplotlib"), "a statisztikához pandas, scipy és matplotlib kell")
+class TestStats(unittest.TestCase):
+    """End to end on a small invented project: two groups, one changes between the sessions."""
+
+    def setUp(self) -> None:
+        import json as _json  # noqa: PLC0415
+        import random  # noqa: PLC0415
+
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_stat_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
+        self.env.start()
+        app_mod._STATE["project"] = None
+        self.app_mod = app_mod
+        self.client = TestClient(app_mod.app)
+        root = self.tmp / "p"
+        r = self.client.post("/api/project/create", json={"folder": str(root), "name": "P", "code": "ST", "tests": ["letra", "hotpad"],
+                                                          "sessions": [{"name": "t0"}, {"name": "t1"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        rnd = random.Random(7)
+        animals = [(f"A{i}", "K" if i <= 6 else "Q") for i in range(1, 13)] + [("Kontroll-x", "K")]
+        tab = "Egyed_ID;Csoport;Bevon;Megjegyzes\n" + "\n".join(f"{a};{g};igen;" for a, g in animals)
+        self.client.put("/api/project/animals", json={"csv_text": tab})
+        hdr = ("Egyed_ID;Video_Fajl;Futas_Sorszam;Irany;Belepesi_Ido_mp;Kilepesi_Ido_mp;Teljes_Athaladasi_Ido_mp;Netto_Mozgasi_Ido_mp;"
+               "Melynyulasok_Szama;Mancs_Labhiba_Db;Orr_Lenezes_Db;Melynyulasok_Idopontjai_mp;Megallasok_OsszIdeje_mp;Atlagsebesseg_cm_mp")
+        for sess in ("t0", "t1"):
+            hp = ["Egyed_ID;Video_Fajl;Kezdes_t0_mp;Veg_t_end_mp;Allat_Ideje_mp;Allat_Ideje_Forras"]
+            for a, g in animals:
+                d = root / "eredmenyek" / "letra" / sess / f"Egyed_{a}_eredmenyek"
+                d.mkdir(parents=True)
+                rows = [hdr]
+                for run in (1, 2, 3):
+                    slow = 1.8 if (g == "Q" and sess == "t1") else 1.0
+                    t = round((10 + rnd.random() * 4) * slow, 2)
+                    paw = rnd.randint(0, 2) + (2 if g == "Q" and sess == "t1" else 0)
+                    t0 = 5 + run * 20
+                    dips = ", ".join(f"{t0 + 1 + k * 0.5:.2f}s[PAW]" for k in range(paw))
+                    rows.append(f"{a};{a}.mp4;{run};FORWARD;{t0};{t0 + t};{t};{t * 0.8:.2f};{paw};{paw};0;{dips};{rnd.random() * 3:.2f};{60 / t:.2f}")
+                (d / f"egyed_{a}_meresi_adatok.csv").write_text("﻿" + "\n".join(rows) + "\n", encoding="utf-8")
+                tt = round(rnd.uniform(5, 20) if g == "K" else rnd.uniform(3, 12), 2)
+                hp.append(f"{a};{a}.mp4;1;{tt + 1};{tt};Levétel")
+            hd = root / "eredmenyek" / "hotpad" / sess
+            hd.mkdir(parents=True)
+            (hd / "Hotpad_Osszesito.csv").write_text("﻿" + "\n".join(hp) + "\n", encoding="utf-8")
+        # review: one slip of A7 at t1 rejected, one missed slip added
+        from mousekinetics.modules.review import review  # noqa: PLC0415
+
+        f = root / "eredmenyek" / "letra" / "t1" / "Egyed_A7_eredmenyek"
+        ev = [e for e in review.load_events(f)["events"] if e["run"] == 1]
+        self.a7_run1 = len(ev)
+        (f / "atnezes.json").write_text(_json.dumps({"decisions": {ev[0]["id"]: "no"},
+                                                     "added": [{"t": 30.0, "run": 1}, {"t": 31.0, "run": 1}]}), encoding="utf-8")
+        self.root = root
+
+    def tearDown(self) -> None:
+        self.app_mod._STATE["project"] = None
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_overview_settings_run_results(self) -> None:
+        st = self.client.get("/api/stats").json()
+        self.assertEqual([(o["session"], o["letra"], o["hotpad"]) for o in st["overview"]], [("t0", 13, 13), ("t1", 13, 13)])
+        self.assertEqual(st["settings"]["comparisons"], [{"factor": "Csoport", "type": "categorical"}])
+        self.assertEqual(self.client.post("/api/stats/run", json={"sessions": [], "comparisons": []}).status_code, 400)
+        body = {"sessions": ["t0", "t1"], "comparisons": [{"factor": "Csoport", "type": "categorical"}], "color": "Csoport",
+                "facet": "", "use_review": True}
+        with mock.patch.object(self.app_mod, "_stats_packages", return_value=[]):
+            r = self.client.post("/api/stats/run", json=body)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.app_mod._STATS.wait(240)
+        out = self.client.get("/api/stats/status").json()
+        self.assertEqual(out["runner"]["state"], "kész", "\n".join(out["runner"]["log"]))
+        res = out["results"]
+        self.assertTrue(res["ready"])
+        self.assertTrue(res["report"].endswith(".pdf"))
+        self.assertIn("hotpad_kaplan_meier.png", res["figures"])
+        speed = next(t for t in res["tests"] if t["mutato"].startswith("Teljes"))
+        self.assertLess(float(speed["q"]), 0.05)  # the group that slowed down at t1 is found
+        self.assertEqual(res["summary"]["reviewed"], 1)
+        # IDs come back as the studio's own, the unusual one through a temporary number
+        futas = (self.root / "statisztika" / "letra_futasok.csv").read_text(encoding="utf-8-sig")
+        self.assertIn("Kontroll-x;", futas)
+        self.assertNotIn("9001", futas)
+        a7 = [ln.split(";") for ln in futas.splitlines() if ln.startswith("A7;") and ";t1;" in ln]
+        head = futas.splitlines()[0].split(";")
+        run1 = next(r for r in a7 if r[head.index("Futas_Sorszam")] == "1")
+        self.assertEqual(int(float(run1[head.index("Mancs_Labhiba_Db")])), self.a7_run1 - 1 + 2)  # 1 rejected, 2 added
+        pdf = self.client.get("/api/stats/file", params={"name": res["report"]})
+        self.assertEqual((pdf.status_code, pdf.headers["content-type"]), (200, "application/pdf"))
+        self.assertEqual(self.client.get("/api/stats/file", params={"name": "../allatok.csv"}).status_code, 404)

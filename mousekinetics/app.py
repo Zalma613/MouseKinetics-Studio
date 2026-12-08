@@ -43,6 +43,7 @@ from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, ma
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import review
+from .modules.stats import stats as st_mod
 
 PKG_DIR = Path(__file__).resolve().parent
 STATIC_DIR = PKG_DIR / "static"
@@ -871,3 +872,77 @@ def review_preview(req: FolderOnly) -> dict[str, Any]:
     _PREVIEWS[key] = "fut"
     threading.Thread(target=work, daemon=True).start()
     return _review_detail(p, req.folder)
+
+
+# ------------------------------------------------------------------------------------- statistics
+_STATS = st_mod.StatsRunner()
+
+
+def _stats_packages(e: Optional[ana_engine.Engine]) -> list[str]:
+    if e is None:
+        return list(st_mod.PACKAGES)
+    if e.python not in _PKG_CACHE:
+        _PKG_CACHE[e.python] = ana_engine.missing_packages(e.python)
+    miss = set(_PKG_CACHE[e.python])
+    return [x for x in st_mod.PACKAGES if x in miss]
+
+
+@app.get("/api/stats")
+def stats_state() -> dict[str, Any]:
+    p = _project()
+    e = ana_engine.find_engine()
+    return {"overview": st_mod.overview(p), "columns": st_mod.animal_columns(p), "settings": st_mod.load_settings(p),
+            "missing": _stats_packages(e), "runner": _STATS.status(), "results": st_mod.results(p)}
+
+
+class StatsSettings(BaseModel):
+    sessions: list[str] = Field(default_factory=list)
+    color: str = ""
+    facet: str = ""
+    use_review: bool = True
+    comparisons: list[dict[str, str]] = Field(default_factory=list)
+
+
+@app.put("/api/stats/settings")
+def stats_settings(req: StatsSettings) -> dict[str, Any]:
+    return {"settings": st_mod.save_settings(_project(), req.model_dump())}
+
+
+@app.post("/api/stats/run")
+def stats_run(req: StatsSettings) -> dict[str, Any]:
+    p = _project()
+    s = st_mod.save_settings(p, req.model_dump())
+    e = ana_engine.find_engine()
+    if e is None:
+        raise HTTPException(status_code=409, detail="Nem található a beépített statisztikai modul")
+    if _stats_packages(e):
+        raise HTTPException(status_code=409, detail="Előbb telepítsd a hiányzó csomagokat az Elemzés lépésben")
+    if not s["sessions"]:
+        raise HTTPException(status_code=400, detail="Válassz legalább egy mérési alkalmat")
+    if not s["comparisons"]:
+        raise HTTPException(status_code=400, detail="Válassz legalább egy összehasonlítást (melyik oszlop szerint)")
+    try:
+        _STATS.start(e.python, p, s)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"runner": _STATS.status()}
+
+
+@app.get("/api/stats/status")
+def stats_status() -> dict[str, Any]:
+    st = _STATS.status()
+    out: dict[str, Any] = {"runner": st}
+    if st["state"] != "fut":
+        out["results"] = st_mod.results(_project())
+    return out
+
+
+@app.get("/api/stats/file")
+def stats_file(name: str) -> FileResponse:
+    try:
+        f = st_mod.result_file(_project(), name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    media = {".png": "image/png", ".pdf": "application/pdf", ".csv": "text/csv"}.get(f.suffix.lower(), "application/octet-stream")
+    disp = "inline" if f.suffix.lower() in (".png", ".pdf") else "attachment"
+    return FileResponse(f, media_type=media, filename=f.name, content_disposition_type=disp)

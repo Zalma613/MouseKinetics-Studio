@@ -2,6 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.7.0
+- New step Statisztika with the bundled statistics module: per-session overview (animals with ladder / hot-plate results, events still unchecked), choice of sessions and of the animal-table columns to compare (groups or a numeric trend), colours and panels of the figures
+- The review counts: rejected slips are taken off, added ones counted as paw slips (can be switched off)
+- Several trials of an animal are joined, runs numbered on; any animal ID works (IDs the module would not recognise get a temporary number and are written back)
+- Results: tests with p and FDR q (significant rows highlighted), figures, PDF report, tables and the blinded validation sheet in `statisztika/`; settings kept in `statisztika_beallitas.json`
+
 ## v0.6.0
 - The analysis engine is part of the studio: MouseAnalyzer's ladder and hot-plate analyses, models and statistics module are bundled in `mousekinetics/engine`, file for file the released version (`tools/sync_engine.py` refreshes it); no separate MouseAnalyzer download
 - The Elemzés step checks the Python packages the analyses need and installs the missing ones with one click (`requirements-elemzes.txt`), with a visible log
