@@ -45,6 +45,19 @@ def free_port(preferred: int = 8010, tries: int = 20) -> int:
     raise RuntimeError(f"nincs szabad port {preferred}–{preferred + tries - 1} között")
 
 
+def _already_running(port: int) -> bool:
+    """True if a MouseKinetics Studio answers on this port."""
+    import json  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as r:  # noqa: S310 - local only
+            data = json.loads(r.read().decode())
+            return data.get("status") == "ok" and "aruco_presets" in data
+    except (OSError, ValueError):
+        return False
+
+
 def wait_for_server(port: int, timeout_s: float = 15.0) -> bool:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -142,6 +155,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-gui", action="store_true", help="csak konzol, asztali ablak nélkül")
     args = ap.parse_args(argv)
 
+    if _already_running(args.port):  # a second double-click opens the running studio instead of a second one
+        if not args.no_browser:
+            webbrowser.open(f"http://127.0.0.1:{args.port}/")
+        print(f"MouseKinetics Studio már fut: http://127.0.0.1:{args.port}/")
+        return 0
     port = free_port(args.port)
     url = f"http://127.0.0.1:{port}/"
     server = uvicorn.Server(uvicorn.Config("mousekinetics.app:app", host="127.0.0.1", port=port, log_level="warning"))

@@ -130,6 +130,8 @@ class Installer:
 
     def _run(self, python: str, packages: list[str]) -> None:
         cmd = [python, "-m", "pip", "install", "--disable-pip-version-check"]
+        if os.environ.get("MKS_PIP_USER"):  # the macOS app: packages go to the user's folder, not into the signed bundle
+            cmd.append("--user")
         cmd += ["-r", str(REQUIREMENTS_FILE)] if REQUIREMENTS_FILE.is_file() else packages
         with self.lock:
             self.log.append(" ".join(cmd))

@@ -2,6 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.0.0
+- Installers: `MouseKinetics-Studio-<version>-macOS.dmg` (Apple silicon) and `MouseKinetics-Studio-<version>-Windows-Setup.exe` (`packaging/`; `packaging/release.yml` builds both on GitHub Actions for every release once copied to `.github/workflows/`)
+- Both bring their own Python with the studio and its base packages; no Terminal, no separate Python installation. The analysis packages (PyTorch etc.) are installed with the one-click install in the Elemzés step
+- macOS: a real app with its own camera permission prompt; Windows: per-user install without administrator rights, Start menu and desktop shortcut
+- Starting the studio a second time opens the one already running instead of a second copy
+- `pyproject.toml`: the studio can also be installed with `pip install .` (`pip install .[elemzes]` with the analysis packages)
+- Bundled engine refreshed: the ladder pose model no longer carries a local folder path in its metadata (weights and predictions unchanged); the installer builds stop if a path of the build machine's home folder would be published
+
 ## v0.11.0
 - New page Export (under "Nyilvántartás"), everything into the project's `export/` folder and downloadable from the page:
   - Excel workbook: animals, ladder runs, ladder animal means per session, hot plate, review, journal, statistics and the project log on separate sheets, as numbers, with filters and frozen headers

@@ -22,6 +22,21 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 | Export | ✅ | Excel workbook of all results, OriginPro tables, publication figures (SVG / PDF / PNG 300 dpi) |
 | Statisztika | ✅ | mixed models (ladder), Kaplan–Meier + log-rank (hot plate), FDR, figures, PDF report and blinded validation sheet, with the review's decisions |
 
+## Install
+
+Download the installer of the newest release from the [Releases](../../releases) page:
+
+- **macOS (Apple silicon):** `MouseKinetics-Studio-<version>-macOS.dmg` — open it and drag the app into Applications.
+  The app is not notarised by Apple: the first time, right-click it and choose *Open*. The camera permission is asked
+  for by the app itself.
+- **Windows:** `MouseKinetics-Studio-<version>-Windows-Setup.exe` — installs for the current user (no administrator
+  rights needed), with a Start menu and an optional desktop shortcut.
+
+Both bring their own Python. The analysis packages (PyTorch, Ultralytics, …, about 1–2 GB) are installed on first
+use with the one-click install in the Elemzés step. Build scripts: `packaging/macos/build_app.sh` and
+`packaging/windows/build.ps1`. `packaging/release.yml` is a GitHub Actions workflow that builds both installers for
+every release tag and attaches them to the release; to switch it on, copy it to `.github/workflows/release.yml`.
+
 ## Run from source
 
 ```bash
