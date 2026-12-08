@@ -29,6 +29,7 @@ import numpy as np
 
 from ...core.naming import RecordingName
 from ..prep.qr_cards import Card, parse_card_payload
+from .quality import QualityMonitor, QualitySettings
 
 LOG_FILE = "felvetelek.csv"
 
@@ -102,6 +103,9 @@ class RecSettings:
     max_seconds: float = 600.0
     min_seconds: float = 3.0
     card_absent_s: float = 1.5  # the card must leave the view this long before it can stop the recording
+    moving_camera: bool = False  # a tracking camera: its movement is not a fault
+    marker_dictionary: Optional[str] = None  # ArUco dictionary of the project's ladder markers, if any
+    quality_every_s: float = 0.5
 
 
 @dataclass
@@ -115,6 +119,7 @@ class Recording:
     seconds: float = 0.0
     frames: int = 0
     stop_reason: str = ""
+    quality: str = ""  # image problems seen during the recording, e.g. "Életlen kép 35%"
 
 
 @dataclass
@@ -149,6 +154,8 @@ class Recorder:
         self._fps_probe: list[float] = []
         self.active: Optional[_Active] = None
         self.history: list[Recording] = []
+        self.quality = QualityMonitor()
+        self.quality_state: Optional[dict[str, Any]] = None
         self.fps = 30.0
         self._stop_evt = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -159,6 +166,8 @@ class Recorder:
         self.stop_camera()
         self.source = source
         self.fps = max(1.0, min(120.0, float(getattr(source, "fps", 30.0) or 30.0)))
+        self.quality = QualityMonitor(QualitySettings(moving_camera=self.settings.moving_camera), nominal_fps=self.fps,
+                                      marker_dictionary=self.settings.marker_dictionary)
         self._fps_probe = []
         self._stop_evt.clear()
         self._set_idle()
@@ -198,6 +207,7 @@ class Recorder:
             now = time.monotonic()
             with self.lock:
                 self.latest, self.latest_t = frame, now
+                self.quality.frame_arrived(now)
                 if len(self._fps_probe) < 40:  # measure the real frame rate on the first frames
                     self._fps_probe.append(now)
                     if len(self._fps_probe) == 40 and self.active is None:
@@ -216,13 +226,26 @@ class Recorder:
 
     def _detect_loop(self) -> None:
         last_t = 0.0
+        last_q = 0.0
         while not self._stop_evt.is_set():
             time.sleep(0.05)
             with self.lock:
                 frame, t, watching = self.latest, self.latest_t, self.watching
-            if not watching or frame is None or t == last_t:
+            if frame is None or t == last_t:
                 continue
             last_t = t
+            now = time.monotonic()
+            if now - last_q >= self.settings.quality_every_s:  # image checks run in preview too
+                last_q = now
+                try:
+                    q = self.quality.check(frame, now)
+                except cv2.error:
+                    q = None
+                if q is not None:
+                    with self.lock:
+                        self.quality_state = q
+            if not watching:
+                continue
             payload = self._decode(frame)
             with self.lock:
                 self.on_card(payload, time.monotonic())
@@ -311,6 +334,7 @@ class Recorder:
         rec = Recording(file=str(path.relative_to(self.settings.folder)), animal=animal, test=test, session=session,
                         trigger=trigger, started=dt.datetime.now().isoformat(timespec="seconds"))
         self.active = _Active(rec, writer, path, payload, now, now)
+        self.quality.start_recording()
         self.state = "recording"
         self.message = f"Felvétel: {animal} · {test} · {session}"
 
@@ -321,6 +345,7 @@ class Recorder:
         a.writer.release()
         a.rec.stop_reason = reason
         a.rec.seconds = round(a.rec.seconds, 2)
+        a.rec.quality = self.quality.recording_summary()
         self.history.insert(0, a.rec)
         self._append_log(a.rec)
         threading.Thread(target=self._audit, args=(a.rec, a.path), daemon=True).start()
@@ -343,11 +368,15 @@ class Recorder:
     def _append_log(self, rec: Recording) -> None:
         log = self.settings.folder / LOG_FILE
         new = not log.exists()
+        # logs written before the image checks have no quality column: keep their shape
+        with_quality = new or "Kep_minoseg" in log.read_text(encoding="utf-8-sig").split("\n", 1)[0]
         with log.open("a", newline="", encoding="utf-8-sig" if new else "utf-8") as fh:
             w = csv.writer(fh, delimiter=";")
             if new:
-                w.writerow(["Fajl", "Egyed_ID", "Teszt", "Meresi_alkalom", "Inditas", "Hossz_mp", "Kepkocka", "Indito", "Leallas_oka"])
-            w.writerow([rec.file, rec.animal, rec.test, rec.session, rec.started, f"{rec.seconds:.2f}", rec.frames, rec.trigger, rec.stop_reason])
+                w.writerow(["Fajl", "Egyed_ID", "Teszt", "Meresi_alkalom", "Inditas", "Hossz_mp", "Kepkocka", "Indito", "Leallas_oka",
+                            "Kep_minoseg"])
+            row = [rec.file, rec.animal, rec.test, rec.session, rec.started, f"{rec.seconds:.2f}", rec.frames, rec.trigger, rec.stop_reason]
+            w.writerow(row + [rec.quality or "rendben"] if with_quality else row)
 
     # ------------------------------------------------------------------ public controls
     def manual_start(self, animal: str, test: str, session: str) -> None:
@@ -362,8 +391,18 @@ class Recorder:
         with self.lock:
             self._finish("kézi leállítás")
 
+    def set_reference(self) -> bool:
+        """The current view becomes the reference of the set-up check."""
+        with self.lock:
+            if self.latest is None:
+                return False
+            self.quality.set_reference(self.latest)
+            return True
+
     def set_watch(self, on: bool) -> None:
         with self.lock:
+            if on and self.quality.reference is None and self.latest is not None:
+                self.quality.set_reference(self.latest)  # the view at the start of card watching is the reference
             self.watching = on
             self._pending_payload = None
             if self.source is not None and self.active is None:
@@ -378,7 +417,9 @@ class Recorder:
                 "recording": None if a is None else {**a.rec.__dict__, "seconds": round(a.rec.seconds, 1)},
                 "last_card": None if self.last_card is None else self.last_card.__dict__,
                 "history": [r.__dict__ for r in self.history[:50]],
-                "settings": {"stop_on_same_card": self.settings.stop_on_same_card, "max_seconds": self.settings.max_seconds},
+                "settings": {"stop_on_same_card": self.settings.stop_on_same_card, "max_seconds": self.settings.max_seconds,
+                             "moving_camera": self.settings.moving_camera},
+                "quality": self.quality_state, "reference_set": self.quality.reference is not None,
             }
 
     def preview_jpeg(self, max_w: int = 960) -> Optional[bytes]:

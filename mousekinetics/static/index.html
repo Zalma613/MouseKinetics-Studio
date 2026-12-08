@@ -325,6 +325,10 @@
               <legend>Leállítás</legend>
               <label><input type="checkbox" id="chkRecSameStop" checked> Ha ugyanaz a kártya újra megjelenik</label>
             </fieldset>
+            <fieldset class="checks" style="margin-top: var(--s4)">
+              <legend>Képellenőrzés</legend>
+              <label><input type="checkbox" id="chkRecMoving"> Mozgó (követő) kamera: a kamera mozgása nem hiba</label>
+            </fieldset>
             <div class="fields" style="margin-top: var(--s4)">
               <div class="field">
                 <label for="inpRecMax">Leghosszabb felvétel (perc)</label>
@@ -340,6 +344,7 @@
             <h2>Élőkép</h2>
             <p class="rec-state" id="recState" data-state="armed" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="recMessage">Kártyára vár.</span></p>
             <p class="status error" id="recWarning"></p>
+            <ul class="quality" id="recQuality" aria-label="Képellenőrzés"></ul>
             <figure class="frame-view live-view">
               <img id="imgLive" alt="A kamera élőképe">
             </figure>
@@ -347,7 +352,9 @@
             <div class="actions">
               <button class="btn btn-primary" type="button" id="btnWatch">Kártyafigyelés indítása</button>
               <button class="btn" type="button" id="btnRecStop" disabled>Felvétel leállítása</button>
+              <button class="btn btn-quiet" type="button" id="btnRecReference">Ez a jó beállítás</button>
             </div>
+            <p class="lead" id="recRefLead">A program a kártyafigyelés indításakor elmenti a kamera látképét, és szól, ha később elmozdul (pl. véletlenül meglökik). Az „Ez a jó beállítás” gombbal bármikor újra rögzítheted.</p>
           </div>
         </div>
 
@@ -382,7 +389,7 @@
             <h2>Felvételek ebben a munkamenetben</h2>
             <div class="table-wrap">
               <table class="grid-table" id="tblRecHistory">
-                <thead><tr><th scope="col">Fájl</th><th scope="col">Állat</th><th scope="col">Alkalom</th><th scope="col">Hossz</th><th scope="col">Indító</th><th scope="col">Leállás oka</th></tr></thead>
+                <thead><tr><th scope="col">Fájl</th><th scope="col">Állat</th><th scope="col">Alkalom</th><th scope="col">Hossz</th><th scope="col">Indító</th><th scope="col">Leállás oka</th><th scope="col">Kép</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>

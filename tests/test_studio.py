@@ -946,3 +946,73 @@ class TestAudit(unittest.TestCase):
                 self.assertIn("még nincs", audit.methods_text(tmp))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestImageChecks(unittest.TestCase):
+    @staticmethod
+    def ladder(spacing: int = 30) -> np.ndarray:
+        img = np.full((480, 1280, 3), 170, np.uint8)
+        for x in range(0, 1280, spacing):
+            cv2.rectangle(img, (x, 150), (x + 6, 330), (40, 40, 40), -1)
+        cv2.putText(img, "MKS", (100, 100), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 3)
+        return img
+
+    def test_checks(self) -> None:
+        from mousekinetics.modules.record import quality as q  # noqa: PLC0415
+
+        img = self.ladder()
+        m = q.QualityMonitor(nominal_fps=30)
+        states = {c["key"]: c["state"] for c in m.check(img, 0.0)["checks"]}
+        self.assertEqual(states, {"focus": "ok", "light": "ok", "shake": "ok"})
+        self.assertEqual(m.check(cv2.GaussianBlur(img, (31, 31), 12), 0.5)["checks"][0]["state"], "bad")
+        dark = {c["key"]: c for c in m.check((img * 0.15).astype(np.uint8), 1.0)["checks"]}
+        self.assertEqual(dark["light"]["text"], "Túl sötét")
+        m2 = q.QualityMonitor(nominal_fps=30)
+        m2.check(img, 0.0)
+        moved = cv2.warpAffine(img, np.float32([[1, 0, 24], [0, 1, 8]]), (1280, 480))
+        self.assertEqual({c["key"]: c["state"] for c in m2.check(moved, 0.5)["checks"]}["shake"], "warn")
+        m3 = q.QualityMonitor(q.QualitySettings(moving_camera=True))
+        self.assertNotIn("shake", {c["key"] for c in m3.check(img)["checks"]})
+        m4 = q.QualityMonitor()
+        m4.set_reference(img)
+        self.assertEqual({c["key"]: c for c in m4.check(img)["checks"]}["setup"]["state"], "ok")
+        self.assertEqual({c["key"]: c for c in m4.check(moved)["checks"]}["setup"]["state"], "warn")  # camera bumped
+        for t in range(40):  # the camera delivers 15 frames/s instead of 30
+            m.frame_arrived(t / 15)
+        self.assertEqual({c["key"]: c for c in m.check(img, 2.0)["checks"]}["fps"]["state"], "warn")
+        m.start_recording()
+        for i in range(10):
+            m.check(cv2.GaussianBlur(img, (31, 31), 12) if i < 4 else img, 3 + i)
+        self.assertIn("Életlen kép 40%", m.recording_summary())
+
+    def test_recorder_reports_quality(self) -> None:
+        from mousekinetics.modules.record import recorder  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp(prefix="mks_q_"))
+        try:
+            class Src:
+                fps = 25.0
+
+                def read(self):
+                    time.sleep(0.04)
+                    return True, TestImageChecks.ladder()
+
+                def release(self):
+                    pass
+
+            r = recorder.Recorder(recorder.RecSettings("EXP3", tmp, quality_every_s=0.1), lambda s: tmp / "felvetelek" / s)
+            r.start(Src())
+            deadline = time.monotonic() + 5
+            while r.status()["quality"] is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            q = r.status()["quality"]
+            self.assertEqual(q["state"], "ok", q)
+            r.manual_start("A1", "letra", "t0")
+            time.sleep(0.5)
+            r.stop_recording()
+            r.stop_camera()
+            head, row = (tmp / recorder.LOG_FILE).read_text(encoding="utf-8-sig").splitlines()[:2]
+            self.assertTrue(head.endswith(";Kep_minoseg"))
+            self.assertTrue(row.endswith(";rendben"))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)

@@ -748,6 +748,15 @@ function renderRec(st) {
   $("btnWatch").textContent = st.watching ? "Kártyafigyelés leállítása" : "Kártyafigyelés indítása";
   $("btnWatch").classList.toggle("btn-primary", !st.watching);
   $("btnRecStop").disabled = !recording;
+  $("btnRecReference").classList.toggle("hidden", Boolean(st.settings && st.settings.moving_camera));
+  const ql = $("recQuality");
+  ql.innerHTML = "";
+  for (const c of (st.quality && st.quality.checks) || []) {
+    const li = el("li");
+    li.dataset.state = c.state;
+    li.append(el("b", { textContent: `${c.label}:` }), document.createTextNode(` ${c.text}`));
+    ql.appendChild(li);
+  }
   $("btnRecStop").classList.toggle("btn-primary", recording);
   const r = st.recording;
   $("recFacts").classList.toggle("hidden", !r);
@@ -764,6 +773,7 @@ function renderRec(st) {
   for (const h of hist) {
     const tr = el("tr");
     for (const v of [h.file.split(/[\\/]/).pop(), h.animal, h.session, fmtDuration(h.seconds), h.trigger, h.stop_reason]) tr.appendChild(el("td", { textContent: v }));
+    tr.appendChild(el("td", { className: h.quality ? "state-unknown" : "", textContent: h.quality || "rendben" }));
     body.appendChild(tr);
   }
   updateGates();
@@ -780,6 +790,7 @@ async function pollRec() {
 function recSettingsBody() {
   return {
     stop_on_same_card: $("chkRecSameStop").checked,
+    moving_camera: $("chkRecMoving").checked,
     max_seconds: Math.max(1, Number($("inpRecMax").value) || 10) * 60,
   };
 }
@@ -847,7 +858,7 @@ function bindRecording() {
     }
     pollRec();
   });
-  for (const id of ["chkRecSameStop", "inpRecMax"]) {
+  for (const id of ["chkRecSameStop", "inpRecMax", "chkRecMoving"]) {
     $(id).addEventListener("change", async () => {
       if (!rc.status || rc.status.state === "off") return;
       try {
@@ -860,6 +871,14 @@ function bindRecording() {
   $("btnWatch").addEventListener("click", async () => {
     try {
       renderRec(await (await api("/api/record/watch", { method: "POST", body: JSON.stringify({ on: !rc.status.watching }) })).json());
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
+  $("btnRecReference").addEventListener("click", async () => {
+    try {
+      renderRec(await (await api("/api/record/reference", { method: "POST" })).json());
+      setStatus("stRecManual", "A mostani látkép a viszonyítási alap.", "ok");
     } catch (err) {
       setStatus("stRecManual", err.message, "error");
     }

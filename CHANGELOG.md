@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.10.0
+- Felvétel: live image checks in preview and while recording — sharpness (also a sudden drop), exposure (too dark / burnt out), camera shake, frame rate actually delivered, set-up compared with a reference view (taken when card watching starts or with "Ez a jó beállítás", so a bumped camera is noticed), and the project's ArUco markers when it uses them
+- "Mozgó (követő) kamera" setting: the camera's movement is not a fault and only a really unsharp picture is flagged
+- Every recording gets its image problems (share of time, e.g. "Életlen kép 35%") in the recordings table, in `felvetelek.csv` (new column `Kep_minoseg`; older logs keep their columns) and in the project log
+
 ## v0.9.0
 - New page Jegyzőkönyv: every recording, calibration, analysis (start and end), review, statistics run and journal entry with time, person, studio and engine version and settings (`jegyzokonyv.jsonl`; repeated saves of the same item within 10 minutes update one entry)
 - Videos identified by a fingerprint (size + SHA-256 of the first and last 4 MB)

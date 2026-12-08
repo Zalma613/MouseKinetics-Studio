@@ -1573,3 +1573,51 @@ textarea.methods {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+/* ------------------------------------------------------------------ image checks */
+.quality {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0 0 var(--s3);
+  padding: 0;
+  list-style: none;
+}
+
+.quality li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+}
+
+.quality li::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.quality li b {
+  font-weight: 600;
+}
+
+.quality li[data-state="warn"] {
+  border-color: var(--warn);
+}
+
+.quality li[data-state="warn"]::before {
+  background: var(--warn);
+}
+
+.quality li[data-state="bad"] {
+  border-color: var(--danger);
+}
+
+.quality li[data-state="bad"]::before {
+  background: var(--danger);
+}

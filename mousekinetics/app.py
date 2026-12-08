@@ -503,6 +503,7 @@ class CameraReq(BaseModel):
     stop_on_same_card: bool = True
     max_seconds: float = Field(default=600.0, ge=5, le=7200)
     watch: bool = False  # card search starts only when the assistant starts it
+    moving_camera: bool = False
 
 
 @app.post("/api/record/camera")
@@ -510,8 +511,9 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
     p = _project()
     _release_camera()
     folder = p.folder
+    markers = _setup(p).dictionary if p.ladder else None  # the ladder check also counts markers once set up
     settings = rec.RecSettings(project_code=p.code, folder=folder, stop_on_same_card=req.stop_on_same_card,
-                               max_seconds=req.max_seconds)
+                               max_seconds=req.max_seconds, moving_camera=req.moving_camera, marker_dictionary=markers)
     r = rec.Recorder(settings, lambda key: folder / REC_DIR / key)
     r.watching = req.watch
     try:
@@ -533,6 +535,7 @@ def record_camera_stop() -> dict[str, Any]:
 class RecSettingsReq(BaseModel):
     stop_on_same_card: bool = True
     max_seconds: float = Field(default=600.0, ge=5, le=7200)
+    moving_camera: bool = False
 
 
 @app.post("/api/record/settings")
@@ -541,6 +544,8 @@ def record_settings(req: RecSettingsReq) -> dict[str, Any]:
     with r.lock:
         r.settings.stop_on_same_card = req.stop_on_same_card
         r.settings.max_seconds = req.max_seconds
+        r.settings.moving_camera = req.moving_camera
+        r.quality.settings.moving_camera = req.moving_camera
     return r.status()
 
 
@@ -552,6 +557,14 @@ class WatchReq(BaseModel):
 def record_watch(req: WatchReq) -> dict[str, Any]:
     r = _recorder()
     r.set_watch(req.on)
+    return r.status()
+
+
+@app.post("/api/record/reference")
+def record_reference() -> dict[str, Any]:
+    r = _recorder()
+    if not r.set_reference():
+        raise HTTPException(status_code=409, detail="Még nincs kép a kamerából")
     return r.status()
 
 
