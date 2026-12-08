@@ -378,7 +378,10 @@ class SyntheticSource:
     def read(self) -> tuple[bool, Optional[np.ndarray]]:
         from ..prep.qr_cards import qr_matrix  # noqa: PLC0415
 
-        time.sleep(1.0 / self.rate)
+        self._n = getattr(self, "_n", 0) + 1
+        wait = self.t0 + self._n / self.rate - time.monotonic()  # steady pace, like a camera
+        if wait > 0:
+            time.sleep(wait)
         t = time.monotonic() - self.t0
         frame = np.full((self.size[1], self.size[0], 3), 140, np.uint8)
         for a, b, payload in self.windows:

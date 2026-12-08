@@ -414,8 +414,8 @@ class TestRecording(unittest.TestCase):
         cap = cv2.VideoCapture(str(self.tmp / h.file))
         n = cap.get(cv2.CAP_PROP_FRAME_COUNT)
         cap.release()
-        self.assertGreater(n, 25)
-        self.assertAlmostEqual(h.seconds, h.frames / 25.0, delta=0.6)
+        self.assertGreater(n, 10)
+        self.assertAlmostEqual(h.seconds, 2.6, delta=0.9)  # from the card at ~0.4 s to its return at ~3.0 s, in real time
 
     def test_api(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415

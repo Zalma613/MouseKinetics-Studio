@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.3.1
+- Recording: clearer message when the camera cannot be opened (camera permission); steadier synthetic camera in the tests
+
 ## v0.3.0
 - New step Felvétel: live view from a connected camera (webcam, USB camera, iPhone as camera on macOS), resolution and frame-rate choice
 - Recording starts when an ID card of the project is shown; the file is named from the card and the trial number counts up (`p1`, `p2`, …)
