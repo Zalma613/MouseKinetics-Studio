@@ -40,6 +40,7 @@ from .modules.analysis import engine as ana_engine
 from .modules.analysis import inventory as ana_inv
 from .modules.analysis import jobs as ana_jobs
 from .modules.calib import calibrate as calib
+from .modules.export import export as ex_mod
 from .modules.journal import journal as jr
 from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
@@ -675,7 +676,7 @@ def analysis_engine_install() -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Nincs elemző motor")
     if _JOBS.busy():
         raise HTTPException(status_code=409, detail="Elemzés közben nem telepíthető csomag")
-    missing = ana_engine.missing_packages(e.python)
+    missing = ana_engine.missing_packages(e.python, {**ana_engine.PACKAGES, **ana_engine.EXTRA_PACKAGES})
     if not missing:
         return _engine_json(refresh=True)
     _PKG_CACHE.pop(e.python, None)
@@ -1083,3 +1084,65 @@ def audit_export() -> Response:
         lines.append(";".join('"' + str(c).replace('"', '""') + '"' for c in cells))
     return Response(content=("﻿" + "\n".join(lines) + "\n").encode("utf-8"), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{clean_part(p.code) or "projekt"}_jegyzokonyv.csv"'})
+
+
+# ------------------------------------------------------------------------------------- export
+_EXPORT = ex_mod.ExportRunner()
+
+
+@app.get("/api/export")
+def export_state() -> dict[str, Any]:
+    p = _project()
+    e = ana_engine.find_engine()
+    missing = ana_engine.missing_packages(e.python, ex_mod.PACKAGES) if e else list(ex_mod.PACKAGES.values())
+    return {"missing": missing, "runner": _EXPORT.status(), "files": ex_mod.files(p)}
+
+
+class ExportReq(BaseModel):
+    formats: list[str] = Field(default_factory=list)
+    figure_formats: list[str] = Field(default_factory=lambda: ["svg", "pdf", "png"])
+    use_review: bool = True
+    width_mm: float = 85
+    font_pt: float = 8
+
+
+@app.post("/api/export/run")
+def export_run(req: ExportReq) -> dict[str, Any]:
+    p = _project()
+    s = ex_mod.clean_settings(req.model_dump())
+    if not s["formats"]:
+        raise HTTPException(status_code=400, detail="Válassz legalább egy formátumot")
+    e = ana_engine.find_engine()
+    if e is None:
+        raise HTTPException(status_code=409, detail="Nem található a beépített motor")
+    need = {k: v for k, v in ex_mod.PACKAGES.items() if (k == "openpyxl" and "excel" in s["formats"])
+            or (k == "matplotlib" and "figures" in s["formats"])}
+    miss = ana_engine.missing_packages(e.python, need) if need else []
+    if miss:
+        raise HTTPException(status_code=409, detail=f"Hiányzó csomag: {', '.join(miss)}. Az Elemzés lépésben telepíthető.")
+    try:
+        _EXPORT.start(e.python, p, s)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"runner": _EXPORT.status()}
+
+
+@app.get("/api/export/status")
+def export_status() -> dict[str, Any]:
+    st = _EXPORT.status()
+    out: dict[str, Any] = {"runner": st}
+    if st["state"] != "fut":
+        out["files"] = ex_mod.files(_project())
+    return out
+
+
+@app.get("/api/export/file")
+def export_file(name: str) -> FileResponse:
+    try:
+        f = ex_mod.export_file(_project(), name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    media = {".png": "image/png", ".pdf": "application/pdf", ".svg": "image/svg+xml", ".csv": "text/csv",
+             ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}.get(f.suffix.lower(), "application/octet-stream")
+    return FileResponse(f, media_type=media, filename=f.name,
+                        content_disposition_type="inline" if f.suffix.lower() in (".png", ".svg", ".pdf") else "attachment")

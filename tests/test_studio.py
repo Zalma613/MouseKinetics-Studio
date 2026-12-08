@@ -865,6 +865,36 @@ class TestStats(unittest.TestCase):
         pdf = self.client.get("/api/stats/file", params={"name": res["report"]})
         self.assertEqual((pdf.status_code, pdf.headers["content-type"]), (200, "application/pdf"))
         self.assertEqual(self.client.get("/api/stats/file", params={"name": "../allatok.csv"}).status_code, 404)
+        # export of the same project: Excel, OriginPro tables and figures
+        if not _have("openpyxl"):
+            return
+        body = {"formats": ["excel", "origin", "figures"], "figure_formats": ["svg", "png"], "width_mm": 85, "font_pt": 8}
+        with mock.patch.object(self.app_mod.ana_engine, "missing_packages", return_value=[]):
+            r = self.client.post("/api/export/run", json=body)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.app_mod._EXPORT.wait(240)
+        st = self.client.get("/api/export/status").json()
+        self.assertEqual(st["runner"]["state"], "kész", "\n".join(st["runner"]["log"]))
+        names = [f["name"] for f in st["files"]["files"]]
+        self.assertIn("ST_osszesito.xlsx", names)
+        self.assertIn("origin/letra_Mancs_Labhiba_Db.csv", names)
+        self.assertIn("abrak/letra_Teljes_Athaladasi_Ido_mp.svg", names)
+        import openpyxl  # noqa: PLC0415
+
+        wb = openpyxl.load_workbook(self.root / "export" / "ST_osszesito.xlsx")
+        self.assertEqual(wb.sheetnames[:4], ["Állatok", "Létra futások", "Létra állatátlagok", "Hotpad"])
+        self.assertIn("Statisztika", wb.sheetnames)
+        self.assertIn("Jegyzőkönyv", wb.sheetnames)
+        ws = wb["Létra futások"]
+        head = [c.value for c in ws[1]]
+        a7 = [row for row in ws.iter_rows(min_row=2, values_only=True) if row[0] == "A7" and row[2] == "t1" and row[3] == 1][0]
+        self.assertEqual(a7[head.index("Mancs_Labhiba_Db")], self.a7_run1 - 1 + 2)  # the review counts here too
+        self.assertIsInstance(a7[head.index("Teljes_Athaladasi_Ido_mp")], float)
+        origin = (self.root / "export" / "origin" / "letra_Mancs_Labhiba_Db.csv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(origin[:3], ["Egyed_ID,Csoport,t0,t1", ",,db,db", ",,Lábhibák futásonként,Lábhibák futásonként"])
+        svg = self.client.get("/api/export/file", params={"name": "abrak/letra_Teljes_Athaladasi_Ido_mp.svg"})
+        self.assertEqual((svg.status_code, svg.headers["content-type"].split(";")[0]), (200, "image/svg+xml"))
+        self.assertEqual(self.client.get("/api/export/file", params={"name": "../allatok.csv"}).status_code, 404)
 
 
 class TestJournal(unittest.TestCase):

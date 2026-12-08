@@ -80,6 +80,7 @@ const STEP_INFO = {
   statisztika: { label: "Statisztika", ready: "Csoportok, jelentés" },
   naplo: { label: "Napló", ready: "Testsúly és más mérések" },
   jegyzokonyv: { label: "Jegyzőkönyv", ready: "Mit, ki, mivel" },
+  export: { label: "Export", ready: "Excel, OriginPro, ábrák" },
 };
 
 function lockReason(step) {
@@ -168,6 +169,7 @@ function showPage(name) {
   if (name === "statisztika" && state.project) loadStats();
   if (name === "naplo" && state.project) loadJournal();
   if (name === "jegyzokonyv" && state.project) loadAudit();
+  if (name === "export" && state.project) loadExport();
   const h = document.querySelector(`#page-${name} h1`);
   if (h) {
     h.tabIndex = -1;
@@ -2158,6 +2160,104 @@ function bindAudit() {
   });
 }
 
+/* ---------------------------------------------------------------- export */
+const ex = { timer: null, folder: null };
+
+async function loadExport() {
+  try {
+    const r = await (await api("/api/export")).json();
+    $("exMissing").classList.toggle("hidden", !r.missing.length);
+    $("exMissingText").textContent = `Az Excelhez és az ábrákhoz hiányzik néhány Python-csomag (${r.missing.join(", ")}). A telepítés egyszer kell.`;
+    renderExRunner(r.runner);
+    renderExFiles(r.files);
+    if (r.runner.state === "fut") pollExport();
+  } catch (err) {
+    setStatus("stEx", err.message, "error");
+  }
+}
+
+function renderExRunner(r) {
+  $("btnExRun").disabled = r.state === "fut";
+  $("exLog").classList.toggle("hidden", !r.log.length);
+  $("exLogText").textContent = r.log.join("\n");
+  if (r.state === "hiba") $("exLog").open = true;
+  if (r.state === "fut") setStatus("stEx", "Készül…");
+  else if (r.state === "hiba") setStatus("stEx", r.message, "error");
+  else if (r.state === "kész") setStatus("stEx", "Kész. A fájlok lent.", "ok");
+}
+
+function renderExFiles(f) {
+  $("secExFiles").classList.toggle("hidden", !f || !f.ready);
+  if (!f || !f.ready) return;
+  ex.folder = f.folder;
+  const box = $("exSummary");
+  box.innerHTML = "";
+  for (const [n, t] of [[f.files.length, "fájl"], [f.files.filter((x) => x.name.startsWith("abrak/")).length, "ábrafájl"], [f.files.filter((x) => x.name.startsWith("origin/")).length, "OriginPro-tábla"]]) {
+    const sp = el("span");
+    sp.append(el("b", { textContent: String(n) }), document.createTextNode(` ${t}`));
+    box.appendChild(sp);
+  }
+  box.appendChild(el("span", { textContent: `készült: ${f.updated}` }));
+  const body = $("tblExFiles").tBodies[0];
+  body.innerHTML = "";
+  for (const x of f.files) {
+    const tr = el("tr");
+    const td = el("td", { className: "mono" });
+    td.appendChild(el("a", { href: `/api/export/file?name=${encodeURIComponent(x.name)}`, textContent: x.name, target: "_blank", rel: "noopener" }));
+    tr.append(td, el("td", { textContent: `${fmtNumHu(x.size_kb)} kB` }));
+    body.appendChild(tr);
+  }
+}
+
+async function pollExport() {
+  clearTimeout(ex.timer);
+  try {
+    const r = await (await api("/api/export/status")).json();
+    renderExRunner(r.runner);
+    if (r.files) renderExFiles(r.files);
+    if (r.runner.state === "fut") ex.timer = setTimeout(pollExport, 1000);
+  } catch (_) {
+    ex.timer = setTimeout(pollExport, 2000);
+  }
+}
+
+function bindExport() {
+  $("btnExRun").addEventListener("click", async () => {
+    const formats = [["chkExExcel", "excel"], ["chkExOrigin", "origin"], ["chkExFigs", "figures"]].filter(([id]) => $(id).checked).map(([, f]) => f);
+    const body = {
+      formats, use_review: $("chkExReview").checked, width_mm: Number($("selExWidth").value), font_pt: Number($("selExFont").value),
+      figure_formats: [...document.querySelectorAll("[data-figfmt]:checked")].map((c) => c.dataset.figfmt),
+    };
+    try {
+      const r = await (await api("/api/export/run", { method: "POST", body: JSON.stringify(body) })).json();
+      renderExRunner(r.runner);
+      pollExport();
+    } catch (err) {
+      setStatus("stEx", err.message, "error");
+    }
+  });
+  $("btnExFolder").addEventListener("click", () => ex.folder && openFolder(ex.folder, "stEx"));
+  $("btnExInstall").addEventListener("click", async () => {
+    $("btnExInstall").disabled = true;
+    try {
+      await api("/api/analysis/engine/install", { method: "POST" });
+      setStatus("stEx", "A csomagok települnek… (a napló az Elemzés lépésben látszik)");
+      const wait = async () => {
+        const r = await (await api("/api/analysis/engine")).json();
+        if (r.installer.state === "fut") return setTimeout(wait, 2000);
+        $("btnExInstall").disabled = false;
+        setStatus("stEx", r.installer.state === "hiba" ? "A telepítés nem sikerült; a napló az Elemzés lépésben." : "A csomagok telepítve.",
+          r.installer.state === "hiba" ? "error" : "ok");
+        loadExport();
+      };
+      wait();
+    } catch (err) {
+      $("btnExInstall").disabled = false;
+      setStatus("stEx", err.message, "error");
+    }
+  });
+}
+
 function bind() {
   for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
@@ -2353,6 +2453,7 @@ document.addEventListener("DOMContentLoaded", () => {
   bindStats();
   bindJournal();
   bindAudit();
+  bindExport();
   setMode("create");
   fillSettings(null);
   showPage("projekt");

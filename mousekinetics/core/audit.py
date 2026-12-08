@@ -32,6 +32,7 @@ ACTIONS = {
     "atnezes": "Átnézés",
     "statisztika": "Statisztika",
     "naplo": "Napló",
+    "export": "Export",
 }
 
 
@@ -136,6 +137,8 @@ def summary_text(e: dict[str, Any]) -> str:
     if a == "statisztika":
         s = d.get("summary", {})
         return f"{', '.join(d.get('sessions', []))} · {s.get('tests', 0)} teszt, {s.get('significant_q05', 0)} szignifikáns (q<0,05)"
+    if a == "export":
+        return f"{', '.join(d.get('formats', []))} · {d.get('files', 0)} fájl"
     if a == "naplo":
         return f"{d.get('date', '')}: {d.get('cells', 0)} érték"
     return ""

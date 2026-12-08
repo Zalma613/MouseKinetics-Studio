@@ -10,3 +10,4 @@ torchvision>=0.16
 ultralytics>=8.1
 statsmodels>=0.14
 matplotlib>=3.8
+openpyxl>=3.1

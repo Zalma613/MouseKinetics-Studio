@@ -2,6 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.11.0
+- New page Export (under "Nyilvántartás"), everything into the project's `export/` folder and downloadable from the page:
+  - Excel workbook: animals, ladder runs, ladder animal means per session, hot plate, review, journal, statistics and the project log on separate sheets, as numbers, with filters and frozen headers
+  - OriginPro tables: one CSV per measure, animals in rows, sessions in columns, Long Name / Units / Comments header lines
+  - figures for publication: group mean ± SEM over the sessions with every animal as a faint line; single (85 mm) or double column (180 mm), font size, SVG / PDF / PNG 300 dpi
+- Ladder counts follow the review (can be switched off); several trials of an animal are joined
+- `openpyxl` added to the analysis packages (one-click install in the Elemzés step)
+
 ## v0.10.0
 - Felvétel: live image checks in preview and while recording — sharpness (also a sudden drop), exposure (too dark / burnt out), camera shake, frame rate actually delivered, set-up compared with a reference view (taken when card watching starts or with "Ez a jó beállítás", so a bumped camera is noticed), and the project's ArUco markers when it uses them
 - "Mozgó (követő) kamera" setting: the camera's movement is not a fault and only a really unsharp picture is flagged

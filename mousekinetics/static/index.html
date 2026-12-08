@@ -39,6 +39,7 @@
       <nav aria-label="Nyilvántartás" class="rail-extra">
         <p class="rail-label">Nyilvántartás</p>
         <button class="step" type="button" data-page="naplo"><span class="step-no step-icon" aria-hidden="true">N</span><span class="step-text"><span class="step-name">Napló</span><span class="step-state">Testsúly és más mérések</span></span></button>
+        <button class="step" type="button" data-page="export"><span class="step-no step-icon" aria-hidden="true">E</span><span class="step-text"><span class="step-name">Export</span><span class="step-state">Excel, OriginPro, ábrák</span></span></button>
         <button class="step" type="button" data-page="jegyzokonyv"><span class="step-no step-icon" aria-hidden="true">J</span><span class="step-text"><span class="step-name">Jegyzőkönyv</span><span class="step-state">Mit, ki, mivel</span></span></button>
       </nav>
 
@@ -976,6 +977,76 @@
               <button class="btn" type="button" id="btnCopyMethods">Másolás</button>
             </div>
             <p class="status" id="stMethods" role="status"></p>
+          </div>
+        </div>
+      </section>
+      <section class="page hidden" id="page-export" aria-labelledby="h-export">
+        <header class="page-head">
+          <div>
+            <h1 id="h-export">Export</h1>
+            <p>A projekt eredményei más programokhoz és cikkhez. Minden a projektmappa export mappájába kerül, és innen le is tölthető.</p>
+          </div>
+        </header>
+
+        <div class="notice hidden" id="exMissing">
+          <p id="exMissingText"></p>
+          <button class="btn btn-primary" type="button" id="btnExInstall">Csomagok telepítése</button>
+        </div>
+
+        <div class="section">
+          <div>
+            <h2>Mit készítsen</h2>
+            <fieldset class="checks">
+              <legend>Formátumok</legend>
+              <label><input type="checkbox" id="chkExExcel" checked> Excel-munkafüzet: állatok, létrafutások, állatátlagok, hotpad, átnézés, napló, statisztika és jegyzőkönyv külön lapokon, számként, szűrővel</label>
+              <label><input type="checkbox" id="chkExOrigin" checked> OriginPro-táblák: mutatónként egy CSV, sorban az állatok, oszlopban a mérési alkalmak, Long Name / Units / Comments fejléccel</label>
+              <label><input type="checkbox" id="chkExFigs" checked> Ábrák cikkhez: csoportátlag ± SEM a mérési alkalmak között, halványan minden állat</label>
+            </fieldset>
+            <div class="fields" style="margin-top: var(--s4)">
+              <div class="field">
+                <label for="selExWidth">Ábra szélessége</label>
+                <select id="selExWidth"><option value="85">Egy hasáb (85 mm)</option><option value="180">Két hasáb (180 mm)</option></select>
+              </div>
+              <div class="field">
+                <label for="selExFont">Betűméret</label>
+                <select id="selExFont"><option value="7">7 pt</option><option value="8" selected>8 pt</option><option value="9">9 pt</option><option value="10">10 pt</option></select>
+              </div>
+            </div>
+            <fieldset class="checks" style="margin-top: var(--s4)">
+              <legend>Ábrafájlok</legend>
+              <label><input type="checkbox" data-figfmt="svg" checked> SVG (szerkeszthető, pl. Illustrator, Inkscape)</label>
+              <label><input type="checkbox" data-figfmt="pdf" checked> PDF (vektoros)</label>
+              <label><input type="checkbox" data-figfmt="png" checked> PNG, 300 dpi</label>
+            </fieldset>
+            <fieldset class="checks" style="margin-top: var(--s4)">
+              <legend>Átnézés</legend>
+              <label><input type="checkbox" id="chkExReview" checked> A létra-darabszámok az Átnézés döntései szerint</label>
+            </fieldset>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnExRun">Export készítése</button>
+            </div>
+            <p class="status" id="stEx" role="status"></p>
+            <details class="log-box hidden" id="exLog">
+              <summary>Napló</summary>
+              <pre id="exLogText"></pre>
+            </details>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section wide hidden" id="secExFiles">
+          <div>
+            <h2>Kész fájlok</h2>
+            <p class="summary-line" id="exSummary"></p>
+            <div class="actions" style="margin-top: 0">
+              <button class="btn" type="button" id="btnExFolder">Mappa megnyitása</button>
+            </div>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblExFiles">
+                <thead><tr><th scope="col">Fájl</th><th scope="col">Méret</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>

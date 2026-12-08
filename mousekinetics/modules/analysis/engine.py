@@ -27,6 +27,8 @@ REQUIREMENTS_FILE = REPO_DIR / "requirements-elemzes.txt"
 # import name -> pip package the analyses need beyond the studio itself
 PACKAGES = {"scipy": "scipy", "pandas": "pandas", "sklearn": "scikit-learn", "joblib": "joblib", "numba": "numba",
             "torch": "torch", "torchvision": "torchvision", "ultralytics": "ultralytics"}
+# also installed by the one-click install: statistics, figures and the Excel export
+EXTRA_PACKAGES = {"matplotlib": "matplotlib", "statsmodels": "statsmodels", "openpyxl": "openpyxl"}
 
 
 @dataclass
@@ -96,15 +98,16 @@ def use_bundled() -> None:
     settings.save({"engine_dir": ""})
 
 
-def missing_packages(python: Optional[str] = None) -> list[str]:
-    """pip names of the analysis packages the engine's Python cannot import."""
+def missing_packages(python: Optional[str] = None, packages: Optional[dict[str, str]] = None) -> list[str]:
+    """pip names of the packages (import name -> pip name; default: the analysis packages) the Python cannot import."""
+    pk = packages or PACKAGES
     code = ("import importlib.util as u, json; "
-            f"print(json.dumps([m for m in {list(PACKAGES)!r} if u.find_spec(m) is None]))")
+            f"print(json.dumps([m for m in {list(pk)!r} if u.find_spec(m) is None]))")
     try:
         out = subprocess.run([python or _python(), "-c", code], capture_output=True, text=True, timeout=60, check=True)
-        return [PACKAGES[m] for m in json.loads(out.stdout.strip() or "[]")]
+        return [pk[m] for m in json.loads(out.stdout.strip() or "[]")]
     except (OSError, subprocess.SubprocessError, ValueError):
-        return list(PACKAGES.values())
+        return list(pk.values())
 
 
 class Installer:
