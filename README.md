@@ -17,6 +17,7 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 | Kalibráció | optional | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection; without markers the analysis finds the ladder from its rungs as before |
 | Elemzés | ✅ | batch ladder (static / moving camera) and hot-plate analysis with the bundled MouseAnalyzer engine on the GPU (one-click install of its packages); recordings identified by file name or by the ID card at their start; jobs with live log |
 | Átnézés | ✅ | review of the events found: video with timeline, confirm / reject / add missed events with the keyboard, per-session summary for the statistics |
+| Napló | ✅ | regular measurements per animal (e.g. weekly body weight): quick-entry table, previous value, warnings, time series, CSV; usable as a covariate in the statistics |
 | Statisztika | ✅ | mixed models (ladder), Kaplan–Meier + log-rank (hot plate), FDR, figures, PDF report and blinded validation sheet, with the review's decisions |
 
 ## Run from source
@@ -49,6 +50,7 @@ advanced option.
   elemzes.json                 extra video folders, recordings identified from their ID card
   eredmenyek/<test>/<session>/ analysis results (Egyed_<animal>_… folders, summary tables, run logs);
                                atnezes.json per animal and atnezes_osszesito.csv per session after the review
+  naplo.csv                    journal: one row per date, animal and quantity; naplo_mennyisegek.json = what is measured
   statisztika/                 tables, figures (abrak/), PDF report, validation sheet; statisztika_beallitas.json = its settings
   kalibracio/<video>.json      saved calibrations: homography image <-> ladder plane (mm), accuracy, camera check
 ```

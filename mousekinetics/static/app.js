@@ -78,6 +78,7 @@ const STEP_INFO = {
   elemzes: { label: "Elemzés", ready: "Kötegelt, GPU" },
   atnezes: { label: "Átnézés", ready: "Események ellenőrzése" },
   statisztika: { label: "Statisztika", ready: "Csoportok, jelentés" },
+  naplo: { label: "Napló", ready: "Testsúly és más mérések" },
 };
 
 function lockReason(step) {
@@ -164,6 +165,7 @@ function showPage(name) {
   if (name === "elemzes") loadAnalysis();
   if (name === "atnezes" && state.project) loadReviewSubjects();
   if (name === "statisztika" && state.project) loadStats();
+  if (name === "naplo" && state.project) loadJournal();
   const h = document.querySelector(`#page-${name} h1`);
   if (h) {
     h.tabIndex = -1;
@@ -1627,7 +1629,8 @@ function statSettings() {
   const comparisons = [...document.querySelectorAll("#tblStatComps tbody tr")]
     .filter((tr) => tr.querySelector("input").checked)
     .map((tr) => ({ factor: tr.dataset.col, type: tr.querySelector("select").value }));
-  return { sessions, comparisons, color: $("selStatColor").value, facet: $("selStatFacet").value, use_review: $("chkStatReview").checked };
+  return { sessions, comparisons, color: $("selStatColor").value, facet: $("selStatFacet").value, use_review: $("chkStatReview").checked,
+    covariate: $("selStatCov").value };
 }
 
 const saveStatSettings = debounce(async () => {
@@ -1703,6 +1706,8 @@ function renderStats() {
   $("selStatColor").value = s.color || "";
   $("selStatFacet").value = s.facet || "";
   $("chkStatReview").checked = s.use_review !== false;
+  fillSelect($("selStatCov"), [{ value: "", label: "Nincs" }, ...(d.quantities || []).map((q) => ({ value: q.key, label: q.unit ? `${q.name} (${q.unit})` : q.name }))]);
+  $("selStatCov").value = s.covariate || "";
   renderStatRunner(d.runner);
   renderStatResults(d.results);
 }
@@ -1774,7 +1779,7 @@ async function pollStats() {
 }
 
 function bindStats() {
-  for (const id of ["selStatColor", "selStatFacet", "chkStatReview"]) $(id).addEventListener("change", saveStatSettings);
+  for (const id of ["selStatColor", "selStatFacet", "chkStatReview", "selStatCov"]) $(id).addEventListener("change", saveStatSettings);
   $("btnStatRun").addEventListener("click", async () => {
     try {
       const r = await (await api("/api/stats/run", { method: "POST", body: JSON.stringify(statSettings()) })).json();
@@ -1785,6 +1790,273 @@ function bindStats() {
     }
   });
   $("btnStatFolder").addEventListener("click", () => sx.folder && openFolder(sx.folder, "stStat"));
+}
+
+/* ---------------------------------------------------------------- journal */
+const jr = { q: [], animals: [], dates: [], day: null, pending: {} };
+const fmtNumHu = (v) => (v === null || v === undefined || v === "" ? "" : String(v).replace(".", ","));
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+async function loadJournal() {
+  try {
+    const r = await (await api("/api/journal")).json();
+    Object.assign(jr, { q: r.quantities, animals: r.animals, dates: r.dates });
+    if (!$("inpJrDate").value) $("inpJrDate").value = todayIso();
+    renderJrDates();
+    renderJrQuantities();
+    fillSelect($("selJrSeries"), jr.q.map((q) => ({ value: q.key, label: q.unit ? `${q.name} (${q.unit})` : q.name })));
+    await loadJrDay();
+    loadJrSeries();
+  } catch (err) {
+    setStatus("stJrDay", err.message, "error");
+  }
+}
+
+function renderJrDates() {
+  fillSelect($("selJrDates"), [{ value: "", label: jr.dates.length ? "Válassz…" : "Még nincs" }, ...jr.dates.map((d) => ({ value: d, label: d }))]);
+}
+
+async function loadJrDay() {
+  const d = $("inpJrDate").value;
+  if (!d) return;
+  jr.day = await (await api(`/api/journal/day?date=${encodeURIComponent(d)}`)).json();
+  renderJrDay();
+}
+
+function jrFlags(q, v, prev) {
+  const out = [];
+  if (v === null || Number.isNaN(v)) return out;
+  if (q.min !== null && q.min !== undefined && v < q.min) out.push("a normál tartomány alatt");
+  if (q.max !== null && q.max !== undefined && v > q.max) out.push("a normál tartomány fölött");
+  if (prev && q.change_pct && Math.abs(v - prev) / Math.abs(prev) * 100 > q.change_pct) {
+    const pct = ((v - prev) / Math.abs(prev)) * 100;
+    out.push(`${pct > 0 ? "+" : ""}${pct.toFixed(0)}% az előzőhöz képest`);
+  }
+  return out;
+}
+
+const parseHu = (s) => {
+  const t = String(s).trim().replace(",", ".").replace(/\s/g, "");
+  return t === "" ? null : Number(t);
+};
+
+function renderJrDay() {
+  const head = $("tblJrDay").tHead;
+  const body = $("tblJrDay").tBodies[0];
+  head.innerHTML = "";
+  body.innerHTML = "";
+  const hr = el("tr");
+  hr.append(el("th", { scope: "col", textContent: "Állat" }), el("th", { scope: "col", textContent: "Csoport" }));
+  for (const q of jr.q) hr.appendChild(el("th", { scope: "col", textContent: q.unit ? `${q.name} (${q.unit})` : q.name }));
+  head.appendChild(hr);
+  $("jrNoAnimals").classList.toggle("hidden", jr.animals.length > 0);
+  for (const a of jr.animals) {
+    const tr = el("tr");
+    tr.append(el("td", { className: "mono", textContent: a.id }), el("td", { className: "dim", textContent: a.group || "–" }));
+    for (const q of jr.q) {
+      const td = el("td");
+      const v = jr.day.values[a.id] ? jr.day.values[a.id][q.key] : undefined;
+      const prev = jr.day.previous[a.id] ? jr.day.previous[a.id][q.key] : undefined;
+      const inp = el("input", { type: "text", inputMode: "decimal", value: fmtNumHu(v) });
+      inp.setAttribute("aria-label", `${a.id}, ${q.name}`);
+      inp.dataset.animal = a.id;
+      inp.dataset.q = q.key;
+      const note = el("span", { className: "prev", textContent: prev ? `előző: ${fmtNumHu(prev.value)} (${prev.date.slice(5)})` : "" });
+      const mark = () => {
+        const val = parseHu(inp.value);
+        const fl = Number.isNaN(val) ? ["nem szám"] : jrFlags(q, val, prev ? prev.value : null);
+        td.classList.toggle("flag", fl.length > 0);
+        inp.title = fl.join(", ");
+        note.textContent = fl.length ? fl.join(", ") : prev ? `előző: ${fmtNumHu(prev.value)} (${prev.date.slice(5)})` : "";
+      };
+      inp.addEventListener("input", () => {
+        mark();
+        (jr.pending[a.id] ||= {})[q.key] = inp.value.trim();
+        saveJrDay();
+      });
+      inp.addEventListener("keydown", onJrKey);
+      inp.addEventListener("focus", () => inp.select());
+      mark();
+      td.append(inp, note);
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
+}
+
+function onJrKey(e) {
+  const inp = e.target;
+  const tr = inp.closest("tr");
+  const rows = [...tr.parentElement.rows];
+  const r = rows.indexOf(tr);
+  const cells = [...tr.querySelectorAll("input")];
+  const c = cells.indexOf(inp);
+  const at = (ri, ci) => (rows[ri] ? rows[ri].querySelectorAll("input")[ci] : null);
+  let t = null;
+  if (e.key === "Enter" || e.key === "ArrowDown") t = at(r + (e.key === "Enter" && e.shiftKey ? -1 : 1), c);
+  else if (e.key === "ArrowUp") t = at(r - 1, c);
+  else if (e.key === "ArrowLeft" && inp.selectionStart === 0 && inp.selectionEnd === 0) t = cells[c - 1];
+  else if (e.key === "ArrowRight" && inp.selectionEnd === inp.value.length) t = cells[c + 1];
+  else return;
+  e.preventDefault();
+  if (t) t.focus();
+}
+
+const saveJrDay = debounce(async () => {
+  const values = jr.pending;
+  jr.pending = {};
+  if (!Object.keys(values).length) return;
+  const recorder = $("inpJrRecorder").value.trim();
+  try { localStorage.setItem("mks-recorder", recorder); } catch (_) { /* storage unavailable */ }
+  try {
+    const d = await (await api("/api/journal/day", { method: "PUT", body: JSON.stringify({ date: $("inpJrDate").value, values, recorder }) })).json();
+    jr.day.values = d.values;
+    if (!jr.dates.includes(d.date)) {
+      jr.dates = [d.date, ...jr.dates].sort().reverse();
+      renderJrDates();
+    }
+    setStatus("stJrDay", `Mentve ${new Date().toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`, "ok");
+    loadJrSeries();
+  } catch (err) {
+    for (const [a, cells] of Object.entries(values)) Object.assign((jr.pending[a] ||= {}), cells);
+    setStatus("stJrDay", err.message, "error");
+  }
+}, 600);
+
+function renderJrQuantities() {
+  const body = $("tblJrQ").tBodies[0];
+  body.innerHTML = "";
+  for (const q of jr.q) addJrQRow(q);
+}
+
+function addJrQRow(q = { key: "", name: "", unit: "", min: null, max: null, change_pct: null }) {
+  const body = $("tblJrQ").tBodies[0];
+  const tr = el("tr");
+  tr.dataset.key = q.key || "";
+  for (const [f, v, label] of [["name", q.name, "Név"], ["unit", q.unit, "Mértékegység"], ["min", fmtNumHu(q.min), "Normál alsó"],
+    ["max", fmtNumHu(q.max), "Normál felső"], ["change_pct", fmtNumHu(q.change_pct), "Jelzés változásnál"]]) {
+    const td = el("td");
+    const inp = el("input", { type: "text", value: v ?? "" });
+    inp.dataset.f = f;
+    inp.setAttribute("aria-label", label);
+    td.appendChild(inp);
+    tr.appendChild(td);
+  }
+  const tdd = el("td", { className: "col-del" });
+  const del = el("button", { type: "button", className: "icon-btn", textContent: "×" });
+  del.setAttribute("aria-label", "Mennyiség törlése");
+  del.addEventListener("click", () => tr.remove());
+  tdd.appendChild(del);
+  tr.appendChild(tdd);
+  body.appendChild(tr);
+  return tr;
+}
+
+async function loadJrSeries() {
+  const key = $("selJrSeries").value;
+  if (!key) return;
+  try {
+    renderJrChart(await (await api(`/api/journal/series?q=${encodeURIComponent(key)}`)).json());
+  } catch (_) { /* nothing yet */ }
+}
+
+// Thin line per animal, thick line per group mean (by date).
+function renderJrChart(d) {
+  const box = $("jrChart");
+  const ids = Object.keys(d.series);
+  if (!ids.length) {
+    box.innerHTML = "";
+    box.appendChild(el("p", { className: "empty", textContent: "Ehhez a mennyiséghez még nincs mérés." }));
+    return;
+  }
+  const dates = [...new Set(ids.flatMap((a) => d.series[a].map((p) => p[0])))].sort();
+  const vals = ids.flatMap((a) => d.series[a].map((p) => p[1]));
+  let lo = Math.min(...vals);
+  let hi = Math.max(...vals);
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08;
+  lo -= pad; hi += pad;
+  const W = 900, H = 320, L = 56, R = 16, T = 12, B = 40;
+  const x = (dd) => L + (dates.length === 1 ? (W - L - R) / 2 : (dates.indexOf(dd) / (dates.length - 1)) * (W - L - R));
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const groups = [...new Set(ids.map((a) => d.groups[a] || "–"))].sort();
+  const pal = ["#4C9F9A", "#D98B3A", "#7A8BD6", "#C2577A", "#8FA84B", "#9C7BB5"];
+  const col = (g) => pal[groups.indexOf(g) % pal.length];
+  let svg = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + ((hi - lo) * i) / 4;
+    svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-dim)">${fmtNumHu(v.toFixed(1))}</text>`;
+  }
+  const step = Math.max(1, Math.ceil(dates.length / 8));
+  dates.forEach((dd, i) => {
+    if (i % step === 0) svg += `<text x="${x(dd)}" y="${H - 14}" text-anchor="middle" font-size="11" fill="var(--text-dim)">${dd.slice(5)}</text>`;
+  });
+  for (const a of ids) {
+    const pts = d.series[a].map((p) => `${x(p[0])},${y(p[1])}`).join(" ");
+    svg += `<polyline points="${pts}" fill="none" stroke="${col(d.groups[a] || "–")}" stroke-opacity="0.35" stroke-width="1.2"><title>${a}</title></polyline>`;
+  }
+  for (const g of groups) {
+    const mean = dates.map((dd) => {
+      const v = ids.filter((a) => (d.groups[a] || "–") === g).map((a) => (d.series[a].find((p) => p[0] === dd) || [])[1]).filter((v) => v !== undefined);
+      return v.length ? [dd, v.reduce((s, z) => s + z, 0) / v.length] : null;
+    }).filter(Boolean);
+    svg += `<polyline points="${mean.map((p) => `${x(p[0])},${y(p[1])}`).join(" ")}" fill="none" stroke="${col(g)}" stroke-width="3"/>`;
+    for (const p of mean) svg += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.5" fill="${col(g)}"><title>${g}: ${fmtNumHu(p[1].toFixed(2))}</title></circle>`;
+  }
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${d.quantity.name} idősora">${svg}</svg>`;
+  const leg = el("div", { className: "legend" });
+  for (const g of groups) {
+    const sp = el("span", { textContent: `${g} (csoportátlag)` });
+    const sw = el("i");
+    sw.style.background = col(g);
+    sp.prepend(sw);
+    leg.appendChild(sp);
+  }
+  box.appendChild(leg);
+}
+
+function bindJournal() {
+  try { $("inpJrRecorder").value = localStorage.getItem("mks-recorder") || ""; } catch (_) { /* storage unavailable */ }
+  $("inpJrDate").addEventListener("change", () => {
+    jr.pending = {};
+    loadJrDay();
+  });
+  $("btnJrToday").addEventListener("click", () => {
+    $("inpJrDate").value = todayIso();
+    loadJrDay();
+  });
+  $("selJrDates").addEventListener("change", () => {
+    if (!$("selJrDates").value) return;
+    $("inpJrDate").value = $("selJrDates").value;
+    loadJrDay();
+  });
+  $("selJrSeries").addEventListener("change", loadJrSeries);
+  $("btnJrAddQ").addEventListener("click", () => addJrQRow().querySelector("input").focus());
+  $("btnJrSaveQ").addEventListener("click", async () => {
+    const quantities = [...$("tblJrQ").tBodies[0].rows].map((tr) => {
+      const g = (f) => tr.querySelector(`[data-f="${f}"]`).value.trim();
+      const n = (f) => (g(f) === "" ? null : parseHu(g(f)));
+      return { key: tr.dataset.key, name: g("name"), unit: g("unit"), min: n("min"), max: n("max"), change_pct: n("change_pct") };
+    }).filter((q) => q.name);
+    if (quantities.some((q) => [q.min, q.max, q.change_pct].some((v) => v !== null && Number.isNaN(v)))) {
+      setStatus("stJrQ", "A tartomány és a százalék csak szám lehet.", "error");
+      return;
+    }
+    try {
+      const r = await (await api("/api/journal/quantities", { method: "PUT", body: JSON.stringify({ quantities }) })).json();
+      jr.q = r.quantities;
+      renderJrQuantities();
+      fillSelect($("selJrSeries"), jr.q.map((q) => ({ value: q.key, label: q.unit ? `${q.name} (${q.unit})` : q.name })));
+      renderJrDay();
+      loadJrSeries();
+      setStatus("stJrQ", "Mentve.", "ok");
+    } catch (err) {
+      setStatus("stJrQ", err.message, "error");
+    }
+  });
 }
 
 function bind() {
@@ -1980,11 +2252,13 @@ document.addEventListener("DOMContentLoaded", () => {
   bindAnalysis();
   bindReview();
   bindStats();
+  bindJournal();
   setMode("create");
   fillSettings(null);
   showPage("projekt");
   updatePrepAvailability();
   updateGates();
   pollRec(); // a camera may still be running from before a page reload
+  api("/api/project").then((r) => r.json()).then((p) => applyProject(p)).catch(() => {}); // the open project survives a reload
   loadHealth(); // device detection can take a few seconds (PyTorch import); never blocks the controls
 });

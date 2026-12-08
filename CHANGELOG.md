@@ -2,6 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.8.0
+- New page Napló (own entry in the side bar, under "Nyilvántartás"): regular measurements per animal, e.g. weekly body weight
+- Measuring day as a quick-entry table (Enter down, arrows anywhere, autosave), the previous value under every cell, warning outside the normal range or at a large change
+- Quantities with unit, normal range and change limit; time series chart (animals thin, group means thick); download as a wide CSV
+- Statisztika: a journal quantity as covariate (value closest to each session's date), with a figure of its relation to the change of the measures
+- Files: `naplo_mennyisegek.json`, `naplo.csv` (one row per date, animal and quantity)
+- Reloading the page keeps the open project
+
 ## v0.7.0
 - New step Statisztika with the bundled statistics module: per-session overview (animals with ladder / hot-plate results, events still unchecked), choice of sessions and of the animal-table columns to compare (groups or a numeric trend), colours and panels of the figures
 - The review counts: rejected slips are taken off, added ones counted as paw slips (can be switched off)

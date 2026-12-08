@@ -36,6 +36,11 @@
         </ol>
       </nav>
 
+      <nav aria-label="Nyilvántartás" class="rail-extra">
+        <p class="rail-label">Nyilvántartás</p>
+        <button class="step" type="button" data-page="naplo"><span class="step-no step-icon" aria-hidden="true">N</span><span class="step-text"><span class="step-name">Napló</span><span class="step-state">Testsúly és más mérések</span></span></button>
+      </nav>
+
       <div class="rail-foot">
         <dl>
           <dt>Projekt</dt><dd id="footProject">–</dd>
@@ -778,6 +783,11 @@
                 <label for="selStatFacet">Külön panelek</label>
                 <select id="selStatFacet"></select>
               </div>
+              <div class="field span-2">
+                <label for="selStatCov">Kovariáns a Naplóból</label>
+                <select id="selStatCov"></select>
+                <p class="hint">Mérési alkalmanként a dátumához legközelebbi (legfeljebb 7 napos) napló-érték. Ábra készül arról, hogyan függ össze a mutatók változásával (Spearman). Ehhez a mérési alkalmaknak dátum kell.</p>
+              </div>
             </div>
             <fieldset class="checks" style="margin-top: var(--s4)">
               <legend>Átnézés</legend>
@@ -817,6 +827,80 @@
         <nav class="page-foot" aria-label="Lépések">
           <button class="btn btn-quiet" type="button" data-goto="atnezes">Vissza: Átnézés</button>
         </nav>
+      </section>
+      <section class="page hidden" id="page-naplo" aria-labelledby="h-naplo">
+        <header class="page-head">
+          <div>
+            <h1 id="h-naplo">Napló</h1>
+            <p>Rendszeres mérések állatonként, például a heti testsúly. Egy mérési napot egy táblázatban lehet gyorsan beírni: Enterrel lefelé, nyilakkal bármerre. A program mutatja az előző értéket, és jelzi a nagy változást. A Statisztika egy mennyiséget kovariánsként is használhat.</p>
+          </div>
+        </header>
+
+        <div class="section wide">
+          <div>
+            <h2>Mérési nap</h2>
+            <div class="fields day-fields">
+              <div class="field">
+                <label for="inpJrDate">Dátum</label>
+                <div class="path-row">
+                  <input type="date" id="inpJrDate">
+                  <button class="btn btn-quiet" type="button" id="btnJrToday">Ma</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="selJrDates">Korábbi mérési napok</label>
+                <select id="selJrDates"></select>
+              </div>
+              <div class="field">
+                <label for="inpJrRecorder">Ki rögzítette</label>
+                <input type="text" id="inpJrRecorder" placeholder="név vagy monogram" autocomplete="off">
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="grid-table sheet jr-sheet" id="tblJrDay">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="empty hidden" id="jrNoAnimals">Az állattábla üres. Írd be az állatokat a Projekt lépésben.</p>
+            <p class="status" id="stJrDay" role="status"></p>
+          </div>
+        </div>
+
+        <div class="section wide">
+          <div>
+            <h2>Idősor</h2>
+            <div class="fields day-fields">
+              <div class="field">
+                <label for="selJrSeries">Mennyiség</label>
+                <select id="selJrSeries"></select>
+              </div>
+            </div>
+            <div class="jr-chart" id="jrChart"></div>
+            <div class="actions">
+              <a class="btn" id="lnkJrExport" href="/api/journal/export.csv" download>Napló letöltése (CSV)</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div>
+            <h2>Mennyiségek</h2>
+            <p class="lead">Mit mértek a napló oszlopai. A normál tartományon kívüli és az előzőhöz képest a megadottnál nagyobb változást a program jelzi.</p>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblJrQ">
+                <thead><tr><th scope="col">Név</th><th scope="col">Mértékegység</th><th scope="col">Normál: alsó</th><th scope="col">Normál: felső</th><th scope="col">Jelzés változásnál (%)</th><th scope="col" class="col-del"><span class="hidden">Törlés</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="actions">
+              <button class="btn btn-quiet" type="button" id="btnJrAddQ">Mennyiség hozzáadása</button>
+              <button class="btn" type="button" id="btnJrSaveQ">Mennyiségek mentése</button>
+            </div>
+            <p class="status" id="stJrQ" role="status"></p>
+          </div>
+          <div></div>
+        </div>
       </section>
     </main>
   </div>

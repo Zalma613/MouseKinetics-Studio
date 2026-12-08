@@ -239,10 +239,21 @@ def main() -> int:
                and str(a.get("Bevon", "igen")).strip().lower() in ("igen", "1", "true", "i", "yes", "")]
     ids = engine_ids([a["Egyed_ID"].strip() for a in animals], se.parse_raw_id)
     back = {v: k for k, v in ids.items()}
+    cov = job.get("covariate") or {}
+    cov_cols: dict[str, str] = {}
+    for key, vals in (cov.get("values") or {}).items():
+        col = f"{cov['name']} ({key})"
+        cov_cols[key] = col
+        for a in animals:
+            v = vals.get(a["Egyed_ID"].strip())
+            a[col] = "" if v is None else str(v)
     for a in animals:
         a["Egyed_ID"] = ids[a["Egyed_ID"].strip()]
         a["Bevon"] = "igen"
-    write_rows(stage_dir / "allatok.csv", cols if "Bevon" in cols else cols + ["Bevon"], animals)
+    out_cols = (cols if "Bevon" in cols else cols + ["Bevon"]) + list(cov_cols.values())
+    write_rows(stage_dir / "allatok.csv", out_cols, animals)
+    if cov_cols:
+        log(f"  kovariáns a naplóból: {cov['name']} ({len(cov_cols)} mérési alkalom)")
     if any(k.upper() != v for k, v in ids.items()):
         write_rows(out_dir / "azonositok.csv", ["Egyed_ID", "Statisztikai_ID"],
                    [{"Egyed_ID": k, "Statisztikai_ID": v} for k, v in ids.items()])
@@ -258,7 +269,7 @@ def main() -> int:
         ladder_sources=[{"time": k, "glob": f"letra/{k}/Egyed_*_eredmenyek"} for k in sessions],
         hotpad_sources=[{"time": k, "csv": f"hotpad/{k}/hotpad.csv"} for k in sessions],
         animals_csv="allatok.csv", facet=job.get("facet") or None, color=job.get("color") or None,
-        color_order=job.get("color_order") or [], comparisons=job.get("comparisons") or [],
+        color_order=job.get("color_order") or [], comparisons=job.get("comparisons") or [], covariate_cols=cov_cols,
     )
     log("Statisztika számítása (kevert modellek, Kaplan–Meier, FDR)…")
     summary = se.run_round(cfg, out_dir)

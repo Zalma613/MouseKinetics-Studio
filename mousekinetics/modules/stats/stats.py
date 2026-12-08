@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 from ...core.animals import BASE_COLUMNS
 from ...core.project import Project
+from ..journal import journal as jr
 from ..review import review
 
 SETTINGS_FILE = "statisztika_beallitas.json"
@@ -54,7 +55,7 @@ def default_settings(p: Project) -> dict[str, Any]:
     cols = animal_columns(p)
     names = [c["name"] for c in cols if c["n_values"] >= 2]
     color = "Csoport" if "Csoport" in names else (names[0] if names else "")
-    return {"sessions": [s.key for s in p.sessions], "color": color, "facet": "", "use_review": True,
+    return {"sessions": [s.key for s in p.sessions], "color": color, "facet": "", "use_review": True, "covariate": "",
             "comparisons": [{"factor": color, "type": "categorical"}] if color else []}
 
 
@@ -75,6 +76,7 @@ def save_settings(p: Project, s: dict[str, Any]) -> dict[str, Any]:
         "color": s.get("color") if s.get("color") in cols else "",
         "facet": s.get("facet") if s.get("facet") in cols else "",
         "use_review": bool(s.get("use_review", True)),
+        "covariate": s.get("covariate") if s.get("covariate") in {q["key"] for q in jr.load_quantities(p)} else "",
         "comparisons": [{"factor": c["factor"], "type": "numeric" if c.get("type") == "numeric" else "categorical"}
                         for c in s.get("comparisons", []) if c.get("factor") in cols],
     }
@@ -160,6 +162,15 @@ class StatsRunner:
             comps.append({"name": c["factor"], "factor": c["factor"], "type": c["type"]})
         job = {"project": str(p.folder), "name": p.name, "sessions": s["sessions"], "color": s["color"], "facet": s["facet"],
                "use_review": s["use_review"], "comparisons": comps}
+        if s.get("covariate"):  # journal value of every animal measured closest to each session's date
+            q = next(x for x in jr.load_quantities(p) if x["key"] == s["covariate"])
+            cov = {}
+            for sess in p.sessions:
+                if sess.key in s["sessions"] and sess.date:
+                    vals = jr.nearest_values(p, q["key"], sess.date)
+                    if vals:
+                        cov[sess.key] = vals
+            job["covariate"] = {"name": q["name"] + (f" ({q['unit']})" if q["unit"] else ""), "values": cov}
         out = p.folder / OUT_DIR
         out.mkdir(parents=True, exist_ok=True)
         job_file = out / "_feladat.json"

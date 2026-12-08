@@ -1477,3 +1477,80 @@ details.log-box pre {
 a.btn {
   text-decoration: none;
 }
+
+/* ------------------------------------------------------------------ journal */
+.rail-extra {
+  margin-top: calc(-1 * var(--s3));
+}
+
+.rail-label {
+  margin: 0 0 var(--s1) var(--s2);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+.step-icon {
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+}
+
+.day-fields {
+  grid-template-columns: repeat(3, minmax(0, 220px));
+  margin-bottom: var(--s4);
+}
+
+.grid-table.jr-sheet {
+  width: auto;
+  min-width: 420px;
+}
+
+.jr-sheet td input {
+  width: 140px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.jr-sheet td.flag input {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.jr-sheet td .prev {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.jr-sheet td.flag .prev {
+  color: var(--warn);
+}
+
+.jr-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 380px;
+}
+
+.jr-chart .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  margin-top: var(--s2);
+  font-size: var(--fs-sm);
+}
+
+.jr-chart .legend i {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+@media (max-width: 720px) {
+  .day-fields { grid-template-columns: minmax(0, 1fr); }
+}

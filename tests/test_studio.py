@@ -768,7 +768,8 @@ class TestStats(unittest.TestCase):
         self.client = TestClient(app_mod.app)
         root = self.tmp / "p"
         r = self.client.post("/api/project/create", json={"folder": str(root), "name": "P", "code": "ST", "tests": ["letra", "hotpad"],
-                                                          "sessions": [{"name": "t0"}, {"name": "t1"}]})
+                                                          "sessions": [{"name": "t0", "date": "2027-01-04"},
+                                                                       {"name": "t1", "date": "2027-01-18"}]})
         self.assertEqual(r.status_code, 200, r.text)
         rnd = random.Random(7)
         animals = [(f"A{i}", "K" if i <= 6 else "Q") for i in range(1, 13)] + [("Kontroll-x", "K")]
@@ -815,8 +816,11 @@ class TestStats(unittest.TestCase):
         self.assertEqual([(o["session"], o["letra"], o["hotpad"]) for o in st["overview"]], [("t0", 13, 13), ("t1", 13, 13)])
         self.assertEqual(st["settings"]["comparisons"], [{"factor": "Csoport", "type": "categorical"}])
         self.assertEqual(self.client.post("/api/stats/run", json={"sessions": [], "comparisons": []}).status_code, 400)
+        for day, base in (("2027-01-05", 20.0), ("2027-01-17", 22.0)):  # journal weights near the session dates
+            vals = {f"A{i}": {"testsuly": str(base + i * 0.3)} for i in range(1, 13)}
+            self.assertEqual(self.client.put("/api/journal/day", json={"date": day, "values": vals}).status_code, 200)
         body = {"sessions": ["t0", "t1"], "comparisons": [{"factor": "Csoport", "type": "categorical"}], "color": "Csoport",
-                "facet": "", "use_review": True}
+                "facet": "", "use_review": True, "covariate": "testsuly"}
         with mock.patch.object(self.app_mod, "_stats_packages", return_value=[]):
             r = self.client.post("/api/stats/run", json=body)
         self.assertEqual(r.status_code, 200, r.text)
@@ -827,6 +831,8 @@ class TestStats(unittest.TestCase):
         self.assertTrue(res["ready"])
         self.assertTrue(res["report"].endswith(".pdf"))
         self.assertIn("hotpad_kaplan_meier.png", res["figures"])
+        self.assertTrue(any(f.startswith("kovarians_") for f in res["figures"]), res["figures"])
+        self.assertIn("kovariáns a naplóból", "\n".join(out["runner"]["log"]))
         speed = next(t for t in res["tests"] if t["mutato"].startswith("Teljes"))
         self.assertLess(float(speed["q"]), 0.05)  # the group that slowed down at t1 is found
         self.assertEqual(res["summary"]["reviewed"], 1)
@@ -841,3 +847,60 @@ class TestStats(unittest.TestCase):
         pdf = self.client.get("/api/stats/file", params={"name": res["report"]})
         self.assertEqual((pdf.status_code, pdf.headers["content-type"]), (200, "application/pdf"))
         self.assertEqual(self.client.get("/api/stats/file", params={"name": "../allatok.csv"}).status_code, 404)
+
+
+class TestJournal(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_jr_"))
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+        self.client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "P", "code": "J1", "tests": ["letra"],
+                                                      "sessions": [{"name": "t0", "date": "2027-02-01"}]})
+        self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport;Bevon\nA1;K;igen\nA2;Q;igen\nA3;Q;nem"})
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_quantities_days_flags_series_export(self) -> None:
+        st = self.client.get("/api/journal").json()
+        self.assertEqual([q["key"] for q in st["quantities"]], ["testsuly"])
+        self.assertEqual([a["id"] for a in st["animals"]], ["A1", "A2"])  # excluded animal not listed
+        r = self.client.put("/api/journal/quantities", json={"quantities": [
+            {"key": "testsuly", "name": "Testsúly", "unit": "g", "change_pct": 10},
+            {"name": "Hőmérséklet", "unit": "°C", "min": 35.5, "max": 38.5}]})
+        self.assertEqual([q["key"] for q in r.json()["quantities"]], ["testsuly", "homerseklet"])
+        self.assertEqual(self.client.put("/api/journal/quantities", json={"quantities": [{"name": "X", "min": 5, "max": 1}]}).status_code, 400)
+
+        self.client.put("/api/journal/day", json={"date": "2027-01-25", "values": {"A1": {"testsuly": "20,0"}, "A2": {"testsuly": "21"}}})
+        d = self.client.put("/api/journal/day", json={"date": "2027-02-01", "recorder": "ZM",
+                                                      "values": {"A1": {"testsuly": "23,5", "homerseklet": "37,1"}}}).json()
+        self.assertEqual(d["values"]["A1"], {"testsuly": 23.5, "homerseklet": 37.1})
+        self.assertEqual(d["previous"]["A1"]["testsuly"], {"date": "2027-01-25", "value": 20.0})
+        from mousekinetics.modules.journal import journal  # noqa: PLC0415
+
+        q = {"min": None, "max": None, "change_pct": 10}
+        self.assertEqual(journal.flags(q, 23.5, 20.0), ["+18% az előzőhöz képest"])
+        self.assertEqual(journal.flags({"min": 35.5, "max": 38.5}, 39.0, None), ["a normál tartomány fölött"])
+        # empty value deletes; bad input is refused
+        self.client.put("/api/journal/day", json={"date": "2027-02-01", "values": {"A1": {"homerseklet": ""}}})
+        self.assertNotIn("homerseklet", self.client.get("/api/journal/day", params={"date": "2027-02-01"}).json()["values"]["A1"])
+        self.assertEqual(self.client.put("/api/journal/day", json={"date": "2027-02-01", "values": {"A1": {"testsuly": "sok"}}}).status_code, 400)
+        self.assertEqual(self.client.put("/api/journal/day", json={"date": "2027-02-01", "values": {"Z9": {"testsuly": "1"}}}).status_code, 400)
+        self.assertEqual(self.client.get("/api/journal/day", params={"date": "02/01/2027"}).status_code, 400)
+
+        ser = self.client.get("/api/journal/series", params={"q": "testsuly"}).json()
+        self.assertEqual(ser["series"]["A1"], [["2027-01-25", 20.0], ["2027-02-01", 23.5]])
+        self.assertEqual(ser["groups"], {"A1": "K", "A2": "Q"})
+        self.assertEqual(self.client.get("/api/journal").json()["dates"], ["2027-02-01", "2027-01-25"])
+        csv_text = self.client.get("/api/journal/export.csv").text
+        self.assertIn("Datum;Egyed_ID;Csoport;Testsúly (g);Hőmérséklet (°C)", csv_text)
+        self.assertIn("2027-02-01;A1;K;23,5;", csv_text)
+        from mousekinetics.core.project import open_project  # noqa: PLC0415
+
+        p = open_project(self.tmp / "p")
+        self.assertEqual(journal.nearest_values(p, "testsuly", "2027-01-30"), {"A1": 23.5, "A2": 21.0})
+        self.assertEqual(journal.nearest_values(p, "testsuly", "2027-03-30"), {})

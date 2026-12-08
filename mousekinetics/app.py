@@ -39,6 +39,7 @@ from .modules.analysis import engine as ana_engine
 from .modules.analysis import inventory as ana_inv
 from .modules.analysis import jobs as ana_jobs
 from .modules.calib import calibrate as calib
+from .modules.journal import journal as jr
 from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
@@ -892,6 +893,7 @@ def stats_state() -> dict[str, Any]:
     p = _project()
     e = ana_engine.find_engine()
     return {"overview": st_mod.overview(p), "columns": st_mod.animal_columns(p), "settings": st_mod.load_settings(p),
+            "quantities": jr.load_quantities(p),
             "missing": _stats_packages(e), "runner": _STATS.status(), "results": st_mod.results(p)}
 
 
@@ -900,6 +902,7 @@ class StatsSettings(BaseModel):
     color: str = ""
     facet: str = ""
     use_review: bool = True
+    covariate: str = ""
     comparisons: list[dict[str, str]] = Field(default_factory=list)
 
 
@@ -946,3 +949,73 @@ def stats_file(name: str) -> FileResponse:
     media = {".png": "image/png", ".pdf": "application/pdf", ".csv": "text/csv"}.get(f.suffix.lower(), "application/octet-stream")
     disp = "inline" if f.suffix.lower() in (".png", ".pdf") else "attachment"
     return FileResponse(f, media_type=media, filename=f.name, content_disposition_type=disp)
+
+
+# ------------------------------------------------------------------------------------- journal
+def _journal_json(p: Project) -> dict[str, Any]:
+    return {"quantities": jr.load_quantities(p), "animals": jr.animals(p), "dates": jr.dates(p)}
+
+
+@app.get("/api/journal")
+def journal_state() -> dict[str, Any]:
+    return _journal_json(_project())
+
+
+class Quantity(BaseModel):
+    key: str = ""
+    name: str
+    unit: str = ""
+    min: Optional[float] = None
+    max: Optional[float] = None
+    change_pct: Optional[float] = None
+
+
+class QuantitiesReq(BaseModel):
+    quantities: list[Quantity] = Field(max_length=30)
+
+
+@app.put("/api/journal/quantities")
+def journal_quantities(req: QuantitiesReq) -> dict[str, Any]:
+    p = _project()
+    try:
+        jr.save_quantities(p, [q.model_dump() for q in req.quantities])
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return _journal_json(p)
+
+
+@app.get("/api/journal/day")
+def journal_day(date: str) -> dict[str, Any]:
+    try:
+        return jr.day(_project(), date)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+
+
+class DayReq(BaseModel):
+    date: str
+    values: dict[str, dict[str, Optional[str]]] = Field(default_factory=dict)
+    recorder: str = ""
+
+
+@app.put("/api/journal/day")
+def journal_save(req: DayReq) -> dict[str, Any]:
+    try:
+        return jr.save_day(_project(), req.date, req.values, req.recorder)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+
+
+@app.get("/api/journal/series")
+def journal_series(q: str) -> dict[str, Any]:
+    try:
+        return jr.series(_project(), q)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+
+
+@app.get("/api/journal/export.csv")
+def journal_export() -> Response:
+    p = _project()
+    return Response(content=jr.export_wide(p).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{clean_part(p.code) or "projekt"}_naplo.csv"'})
