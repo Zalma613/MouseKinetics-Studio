@@ -35,6 +35,9 @@ from .core.project import (
     open_project,
     update_settings,
 )
+from .modules.analysis import engine as ana_engine
+from .modules.analysis import inventory as ana_inv
+from .modules.analysis import jobs as ana_jobs
 from .modules.calib import calibrate as calib
 from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
@@ -601,3 +604,147 @@ def record_preview() -> Response:
     if not jpg:
         raise HTTPException(status_code=404, detail="Még nincs kép")
     return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+# ------------------------------------------------------------------------------------- analysis
+_JOBS = ana_jobs.JobRunner()
+
+
+def _engine_json() -> dict[str, Any]:
+    e = ana_engine.find_engine()
+    return {"found": e is not None, "engine": e.to_json() if e else None}
+
+
+@app.get("/api/analysis/engine")
+def analysis_engine() -> dict[str, Any]:
+    return _engine_json()
+
+
+class FolderReq(BaseModel):
+    folder: str
+
+
+@app.put("/api/analysis/engine")
+def analysis_engine_set(req: FolderReq) -> dict[str, Any]:
+    try:
+        ana_engine.set_engine_folder(req.folder)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return _engine_json()
+
+
+def _videos_json(p: Project) -> dict[str, Any]:
+    st = ana_inv.load_state(p)
+    return {"items": ana_inv.scan(p), "sources": st["sources"],
+            "kinds": {t: [{"value": k, "label": lab} for k, lab in v] for t, v in ana_inv.KINDS.items()}}
+
+
+@app.get("/api/analysis/videos")
+def analysis_videos() -> dict[str, Any]:
+    return _videos_json(_project())
+
+
+@app.post("/api/analysis/sources")
+def analysis_source_add(req: FolderReq) -> dict[str, Any]:
+    p = _project()
+    try:
+        ana_inv.add_source(p, req.folder)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return _videos_json(p)
+
+
+@app.post("/api/analysis/sources/remove")
+def analysis_source_remove(req: FolderReq) -> dict[str, Any]:
+    p = _project()
+    ana_inv.remove_source(p, req.folder)
+    return _videos_json(p)
+
+
+class PathsReq(BaseModel):
+    paths: list[str] = Field(default_factory=list, max_length=500)
+
+
+@app.post("/api/analysis/identify")
+def analysis_identify(req: PathsReq) -> dict[str, Any]:
+    """Read the ID card from the first seconds of recordings whose name says nothing."""
+    p = _project()
+    known = {i["path"]: i for i in ana_inv.scan(p)}
+    found = 0
+    for path in req.paths:
+        if path not in known:
+            continue
+        res = calib.scan_id_card(Path(path))
+        if res.get("found"):
+            ana_inv.remember_card(p, path, res["card"])
+            found += 1
+    return {**_videos_json(p), "found": found, "checked": len(req.paths)}
+
+
+class RunReq(BaseModel):
+    paths: list[str] = Field(default_factory=list, max_length=2000)
+    kinds: dict[str, str] = Field(default_factory=dict)  # test -> analysis kind
+    runs: int = Field(default=3, ge=1, le=10)
+    gate_cm: float = Field(default=60.0, gt=0, le=500)
+    cutoff_s: float = Field(default=30.0, gt=0, le=600)
+    score_cap_s: float = Field(default=20.0, ge=0, le=600)
+
+
+@app.post("/api/analysis/run")
+def analysis_run(req: RunReq) -> dict[str, Any]:
+    p = _project()
+    engine = ana_engine.find_engine()
+    if engine is None:
+        raise HTTPException(status_code=409, detail="Nincs beállítva az elemző motor (MouseAnalyzer mappa)")
+    known = {i["path"]: i for i in ana_inv.scan(p)}
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for path in req.paths:
+        item = known.get(path)
+        if item is None or item["status"] == "ismeretlen":
+            raise HTTPException(status_code=400, detail=f"Nem tudni, kié ez a videó: {Path(path).name}")
+        if item["test"] not in ana_inv.KINDS:
+            raise HTTPException(status_code=400, detail=f"Ehhez a teszthez nincs elemző: {item['test']} ({item['name']})")
+        groups.setdefault((item["test"], item["session"]), []).append(item)
+    if not groups:
+        raise HTTPException(status_code=400, detail="Válassz ki legalább egy videót")
+    opts = {"runs": req.runs, "gate_cm": req.gate_cm, "cutoff_s": req.cutoff_s, "score_cap_s": req.score_cap_s}
+    for (test, session), items in sorted(groups.items()):
+        allowed = [k for k, _ in ana_inv.KINDS[test]]
+        kind = req.kinds.get(test) or allowed[0]
+        if kind not in allowed:
+            raise HTTPException(status_code=400, detail=f"Ismeretlen elemzési mód: {kind}")
+        _JOBS.submit(engine, kind, test, session, items, ana_inv.out_dir(p, test, session), opts)
+    return _JOBS.status()
+
+
+@app.get("/api/analysis/jobs")
+def analysis_jobs() -> dict[str, Any]:
+    return _JOBS.status()
+
+
+class CancelReq(BaseModel):
+    id: Optional[int] = None
+
+
+@app.post("/api/analysis/cancel")
+def analysis_cancel(req: CancelReq) -> dict[str, Any]:
+    _JOBS.cancel(req.id)
+    return _JOBS.status()
+
+
+@app.get("/api/analysis/results")
+def analysis_results() -> dict[str, Any]:
+    return {"results": ana_inv.results(_project())}
+
+
+@app.post("/api/analysis/open")
+def analysis_open(req: FolderReq) -> dict[str, Any]:
+    p = _project()
+    f = Path(req.folder).resolve()
+    root = p.folder.resolve()
+    if f != root and root not in f.parents:
+        raise HTTPException(status_code=400, detail="Csak a projekt mappáján belül nyitható meg mappa")
+    if not f.is_dir():
+        raise HTTPException(status_code=404, detail="A mappa nem létezik")
+    ana_engine.open_folder(f)
+    return {"opened": str(f)}

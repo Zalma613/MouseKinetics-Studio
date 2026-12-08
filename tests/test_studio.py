@@ -454,3 +454,135 @@ class TestRecording(unittest.TestCase):
             self.assertEqual(client.delete("/api/record/camera").json()["state"], "off")
             app_mod._release_camera()
         self.assertTrue((self.tmp / "p" / "felvetelek.csv").exists())
+
+
+FAKE_BATCH = """import argparse, os, sys, time
+ap = argparse.ArgumentParser()
+ap.add_argument("--videos"); ap.add_argument("--out"); ap.add_argument("--only", nargs="*")
+ap.add_argument("--runs"); ap.add_argument("--gate-cm"); ap.add_argument("--cutoff"); ap.add_argument("--score-cap")
+ap.add_argument("--moving-camera", action="store_true")
+a = ap.parse_args()
+suffix = "{suffix}"
+for name in a.only:
+    assert os.path.exists(os.path.join(a.videos, name)), name
+    print("feldolgozas:", name, "mozgo" if a.moving_camera else "", flush=True)
+    os.makedirs(os.path.join(a.out, "Egyed_" + os.path.splitext(name)[0] + suffix), exist_ok=True)
+    if os.environ.get("FAKE_SLOW"):
+        time.sleep(30)
+open(os.path.join(a.out, "{table}"), "w").write("x\\n")
+sys.exit(int(os.environ.get("FAKE_RC", "0")))
+"""
+
+
+class TestAnalysis(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_ana_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
+        self.env.start()
+        self.engine = self.tmp / "MA"
+        (self.engine / "scripts").mkdir(parents=True)
+        for f in ("MouseTracker.py", "hotpad_engine.py"):
+            (self.engine / f).write_text("", encoding="utf-8")
+        (self.engine / "CHANGELOG.md").write_text("# Changelog\n\n## v9.9.9\n- x\n", encoding="utf-8")
+        (self.engine / "scripts" / "batch_analyze.py").write_text(
+            FAKE_BATCH.replace("{suffix}", "_eredmenyek").replace("{table}", "Minden_Egyed_Meresi_Adatai.csv"), encoding="utf-8")
+        (self.engine / "scripts" / "analyze_hotpad_batch.py").write_text(
+            FAKE_BATCH.replace("{suffix}", "_hotpad").replace("{table}", "Hotpad_Osszesito.csv"), encoding="utf-8")
+        self.app_mod = app_mod
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+        r = self.client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "P", "code": "EXP3",
+                                                          "tests": ["letra", "hotpad"], "sessions": [{"name": "t0"}, {"name": "t1"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        rec = self.tmp / "p" / "felvetelek" / "t0"
+        rec.mkdir(parents=True)
+        for n in ("EXP3_letra_t0_A1_p1.mp4", "EXP3_letra_t0_A2_p1.mp4", "EXP3_hotpad_t0_A1_p1.mp4", "EXP3_letra_t0_A1_p2.mp4"):
+            (rec / n).write_bytes(b"video")
+        self.other = self.tmp / "kulso"
+        self.other.mkdir()
+        # a recording with a meaningless name but an ID card at its start
+        card = qr_cards.card_payload(qr_cards.Card("B7", "K", "letra", "t1", "EXP3", "2027-01-12"))
+        w = cv2.VideoWriter(str(self.other / "CAM_0001.avi"), cv2.VideoWriter_fourcc(*"MJPG"), 10, (480, 360))
+        m = np.array(qr_cards.qr_matrix(card))
+        q = cv2.copyMakeBorder(np.kron(np.where(m, 0, 255).astype(np.uint8), np.ones((5, 5), np.uint8)), 20, 20, 20, 20,
+                               cv2.BORDER_CONSTANT, value=255)
+        for _ in range(20):
+            f = np.full((360, 480, 3), 120, np.uint8)
+            f[10:10 + q.shape[0], 10:10 + q.shape[1]] = q[:, :, None]
+            w.write(f)
+        w.release()
+        (self.other / "CAM_0002.avi").write_bytes(b"no card here")
+
+    def tearDown(self) -> None:
+        self.app_mod._JOBS.cancel()
+        self.app_mod._JOBS.wait(10)
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _wait_jobs(self) -> dict:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            st = self.client.get("/api/analysis/jobs").json()
+            if not st["busy"]:
+                return st
+            time.sleep(0.1)
+        self.fail("a futás nem fejeződött be")
+
+    def test_engine_videos_identify_run(self) -> None:
+        with mock.patch("mousekinetics.modules.analysis.engine.candidates", return_value=[]):
+            self.assertFalse(self.client.get("/api/analysis/engine").json()["found"])
+        self.assertEqual(self.client.put("/api/analysis/engine", json={"folder": str(self.tmp)}).status_code, 400)
+        r = self.client.put("/api/analysis/engine", json={"folder": str(self.engine)}).json()
+        self.assertEqual((r["found"], r["engine"]["version"]), (True, "v9.9.9"))  # remembered in the settings
+
+        v = self.client.post("/api/analysis/sources", json={"folder": str(self.other)}).json()
+        by = {i["name"]: i for i in v["items"]}
+        self.assertEqual(len(by), 6)
+        self.assertEqual((by["EXP3_letra_t0_A1_p2.mp4"]["animal"], by["EXP3_letra_t0_A1_p2.mp4"]["trial"]), ("A1", 2))
+        self.assertEqual(by["CAM_0001.avi"]["status"], "ismeretlen")
+        r = self.client.post("/api/analysis/run", json={"paths": [by["CAM_0001.avi"]["path"]]})
+        self.assertEqual(r.status_code, 400)  # unknown animal cannot be analysed
+        r = self.client.post("/api/analysis/identify", json={"paths": [by["CAM_0001.avi"]["path"], by["CAM_0002.avi"]["path"]]}).json()
+        self.assertEqual((r["found"], r["checked"]), (1, 2))
+        by = {i["name"]: i for i in r["items"]}
+        self.assertEqual((by["CAM_0001.avi"]["animal"], by["CAM_0001.avi"]["session"], by["CAM_0001.avi"]["how"]), ("B7", "t1", "QR-kártya"))
+
+        paths = [by[n]["path"] for n in ("EXP3_letra_t0_A1_p1.mp4", "EXP3_letra_t0_A1_p2.mp4", "EXP3_hotpad_t0_A1_p1.mp4", "CAM_0001.avi")]
+        st = self.client.post("/api/analysis/run", json={"paths": paths, "kinds": {"letra": "letra-mozgo"}}).json()
+        self.assertEqual(len(st["jobs"]), 3)  # letra t0, letra t1, hotpad t0
+        st = self._wait_jobs()
+        self.assertTrue(all(j["state"] == "kész" for j in st["jobs"]), st)
+        letra_t0 = self.tmp / "p" / "eredmenyek" / "letra" / "t0"
+        self.assertTrue((letra_t0 / "Egyed_A1_eredmenyek").is_dir())
+        self.assertTrue((letra_t0 / "Egyed_A1_p2_eredmenyek").is_dir())
+        self.assertTrue((self.tmp / "p" / "eredmenyek" / "letra" / "t1" / "Egyed_B7_eredmenyek").is_dir())
+        self.assertTrue((self.tmp / "p" / "eredmenyek" / "hotpad" / "t0" / "Egyed_A1_hotpad").is_dir())
+        job = next(j for j in st["jobs"] if j["session"] == "t0" and j["kind"] == "letra-mozgo")
+        self.assertTrue(any("mozgo" in line for line in job["log"]))
+        by = {i["name"]: i for i in self.client.get("/api/analysis/videos").json()["items"]}
+        self.assertEqual(by["EXP3_letra_t0_A1_p1.mp4"]["status"], "elemezve")
+        self.assertEqual(by["EXP3_letra_t0_A2_p1.mp4"]["status"], "új")
+        res = self.client.get("/api/analysis/results").json()["results"]
+        self.assertEqual({(r["test"], r["session"]) for r in res}, {("letra", "t0"), ("letra", "t1"), ("hotpad", "t0")})
+        self.assertEqual(self.client.post("/api/analysis/open", json={"folder": str(self.tmp)}).status_code, 400)
+
+    def test_failure_and_cancel(self) -> None:
+        self.client.put("/api/analysis/engine", json={"folder": str(self.engine)})
+        by = {i["name"]: i for i in self.client.get("/api/analysis/videos").json()["items"]}
+        with mock.patch.dict("os.environ", {"FAKE_RC": "3"}):
+            self.client.post("/api/analysis/run", json={"paths": [by["EXP3_letra_t0_A2_p1.mp4"]["path"]]})
+            st = self._wait_jobs()
+        self.assertEqual((st["jobs"][0]["state"], st["jobs"][0]["returncode"]), ("hiba", 3))
+        with mock.patch.dict("os.environ", {"FAKE_SLOW": "1"}):
+            self.client.post("/api/analysis/run", json={"paths": [by["EXP3_letra_t0_A2_p1.mp4"]["path"]]})
+            deadline = time.monotonic() + 10
+            while not any("feldolgozas" in line for line in self.client.get("/api/analysis/jobs").json()["jobs"][0]["log"]):
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.1)
+            self.client.post("/api/analysis/cancel", json={})
+            st = self._wait_jobs()
+        self.assertEqual(st["jobs"][0]["state"], "leállítva")

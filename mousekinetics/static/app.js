@@ -75,7 +75,7 @@ const STEP_INFO = {
   elokeszites: { label: "Előkészítés", ready: "Kártyák, markerek" },
   felvetel: { label: "Felvétel", ready: "Kamera, QR-indítás" },
   kalibracio: { label: "Kalibráció", ready: "Nem kötelező" },
-  elemzes: { label: "Elemzés", planned: true },
+  elemzes: { label: "Elemzés", ready: "Kötegelt, GPU" },
   atnezes: { label: "Átnézés", planned: true },
   statisztika: { label: "Statisztika", planned: true },
 };
@@ -161,6 +161,7 @@ function showPage(name) {
   }
   for (const page of document.querySelectorAll(".page")) page.classList.toggle("hidden", page.id !== `page-${name}`);
   window.scrollTo(0, 0);
+  if (name === "elemzes") loadAnalysis();
   const h = document.querySelector(`#page-${name} h1`);
   if (h) {
     h.tabIndex = -1;
@@ -875,6 +876,325 @@ function bindRecording() {
   });
 }
 
+/* ---------------------------------------------------------------- analysis */
+const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false };
+const STATUS_LABELS = { "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"] };
+
+function sessionLabel(key) {
+  const s = state.project && state.project.sessions.find((x) => x.key.toLowerCase() === String(key).toLowerCase());
+  return s ? s.name : key;
+}
+
+async function loadEngine() {
+  try {
+    const r = await (await api("/api/analysis/engine")).json();
+    renderEngine(r);
+  } catch (err) {
+    setStatus("stEngine", err.message, "error");
+  }
+}
+
+function renderEngine(r) {
+  an.engine = r.found ? r.engine : null;
+  $("engineFacts").classList.toggle("hidden", !r.found);
+  if (r.found) {
+    factsHtml($("engineFacts"), [["Verzió", r.engine.version || "–"], ["Számítás", $("footDevice").textContent]]);
+    if (!$("inpEngine").value) $("inpEngine").value = r.engine.folder;
+    $("engineLead").textContent = "A program ezt a MouseAnalyzer mappát használja. Másikat itt választhatsz.";
+    setStatus("stEngine", "");
+  } else {
+    $("engineLead").textContent = "A program nem találja a MouseAnalyzer mappát. Add meg, hol van ezen a gépen; egyszer kell megadni.";
+  }
+  updateRunButton();
+}
+
+async function loadVideos() {
+  try {
+    renderVideos(await (await api("/api/analysis/videos")).json());
+  } catch (err) {
+    setStatus("stVideos", err.message, "error");
+  }
+}
+
+function renderSources() {
+  const ul = $("lstSources");
+  ul.innerHTML = "";
+  ul.appendChild(el("li", { className: "fixed", textContent: "Felvétel (felvetelek mappa)" }));
+  for (const src of an.sources) {
+    const li = el("li", { title: src });
+    li.appendChild(el("span", { textContent: src.split(/[\\/]/).pop() }));
+    const del = el("button", { type: "button", className: "icon-btn", textContent: "×" });
+    del.setAttribute("aria-label", `${src} eltávolítása a forrásokból`);
+    del.addEventListener("click", async () => {
+      try {
+        renderVideos(await (await api("/api/analysis/sources/remove", { method: "POST", body: JSON.stringify({ folder: src }) })).json());
+      } catch (err) {
+        setStatus("stVideos", err.message, "error");
+      }
+    });
+    li.appendChild(del);
+    ul.appendChild(li);
+  }
+}
+
+function renderVideos(r) {
+  an.items = r.items;
+  an.sources = r.sources;
+  an.kinds = r.kinds;
+  const paths = new Set(r.items.map((i) => i.path));
+  for (const p of [...an.selected]) if (!paths.has(p)) an.selected.delete(p);
+  renderSources();
+  const tests = [...new Set(r.items.map((i) => i.test).filter(Boolean))];
+  const sessions = [...new Set(r.items.map((i) => i.session).filter(Boolean))];
+  fillSelect($("selVidTest"), [{ value: "", label: "Mind" }, ...tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }))]);
+  fillSelect($("selVidSession"), [{ value: "", label: "Mind" }, ...sessions.map((k) => ({ value: k, label: sessionLabel(k) }))]);
+  fillSelect($("selKindLetra"), (r.kinds.letra || []).map((k) => ({ value: k.value, label: k.label })));
+  renderVideoTable();
+}
+
+function visibleVideos() {
+  const t = $("selVidTest").value;
+  const s = $("selVidSession").value;
+  const st = $("selVidStatus").value;
+  return an.items.filter((i) => (!t || i.test === t) && (!s || i.session === s) && (!st || i.status === st));
+}
+
+function renderVideoTable() {
+  const rows = visibleVideos();
+  const body = $("tblVideos").tBodies[0];
+  body.innerHTML = "";
+  for (const it of rows) {
+    const tr = el("tr");
+    const tdC = el("td", { className: "col-check" });
+    const chk = el("input", { type: "checkbox", checked: an.selected.has(it.path) });
+    chk.setAttribute("aria-label", `${it.name} kijelölése`);
+    chk.addEventListener("change", () => {
+      if (chk.checked) an.selected.add(it.path);
+      else an.selected.delete(it.path);
+      updateVideoSummary();
+    });
+    tdC.appendChild(chk);
+    tr.appendChild(tdC);
+    const tdName = el("td", { className: "mono", textContent: it.name, title: it.path });
+    tr.appendChild(tdName);
+    tr.appendChild(el("td", { textContent: it.animal || "–" }));
+    tr.appendChild(el("td", { textContent: it.test ? TEST_LABELS[it.test] || it.test : "–" }));
+    tr.appendChild(el("td", { textContent: it.session ? sessionLabel(it.session) : "–" }));
+    tr.appendChild(el("td", { textContent: it.status === "ismeretlen" ? "–" : `p${it.trial}` }));
+    tr.appendChild(el("td", { className: "dim", textContent: it.how || "–" }));
+    const [label, cls] = STATUS_LABELS[it.status] || [it.status, ""];
+    const tdS = el("td", { className: cls, textContent: it.warning ? `${label} · ${it.warning}` : label });
+    tr.appendChild(tdS);
+    body.appendChild(tr);
+  }
+  $("vidEmpty").classList.toggle("hidden", an.items.length > 0);
+  $("tblVideos").closest(".table-wrap").classList.toggle("hidden", !an.items.length);
+  const visSel = rows.filter((i) => an.selected.has(i.path)).length;
+  $("chkVidAll").checked = rows.length > 0 && visSel === rows.length;
+  $("chkVidAll").indeterminate = visSel > 0 && visSel < rows.length;
+  updateVideoSummary();
+}
+
+function updateVideoSummary() {
+  const sel = an.items.filter((i) => an.selected.has(i.path));
+  const unknown = sel.filter((i) => i.status === "ismeretlen").length;
+  const box = $("vidSummary");
+  box.innerHTML = "";
+  for (const [n, t] of [[an.items.length, "videó"], [an.items.filter((i) => i.status === "új").length, "még nem elemzett"],
+    [an.items.filter((i) => i.status === "ismeretlen").length, "ismeretlen állat"], [sel.length, "kijelölve"]]) {
+    const sp = el("span");
+    sp.append(el("b", { textContent: String(n) }), document.createTextNode(` ${t}`));
+    box.appendChild(sp);
+  }
+  $("btnIdentify").disabled = unknown === 0;
+  updateRunButton();
+}
+
+function updateRunButton() {
+  const sel = an.items.filter((i) => an.selected.has(i.path));
+  const unknown = sel.filter((i) => i.status === "ismeretlen").length;
+  let why = "";
+  if (!an.engine) why = "Előbb add meg az elemző motor mappáját.";
+  else if (!sel.length) why = "Jelöld ki az elemzendő videókat.";
+  else if (unknown) why = `${unknown} kijelölt videóról nem tudni, kié: azonosítsd az ID-kártyáról, vagy vedd ki a kijelölésből.`;
+  $("btnRun").disabled = Boolean(why);
+  if (why || $("stRun").dataset.kind !== "job") {
+    setStatus("stRun", why);
+    $("stRun").dataset.kind = "";
+  }
+}
+
+function fmtElapsed(s) {
+  const m = Math.floor(s / 60);
+  return m ? `${m} perc ${s % 60} mp` : `${s} mp`;
+}
+
+function renderJobs(r) {
+  an.jobs = r.jobs;
+  $("secJobs").classList.toggle("hidden", !r.jobs.length);
+  const ol = $("lstJobs");
+  const openLogs = new Set([...ol.querySelectorAll("details[open]")].map((d) => d.dataset.id));
+  ol.innerHTML = "";
+  for (const j of r.jobs) {
+    const li = el("li", { className: "job" });
+    li.dataset.state = j.state;
+    const head = el("div", { className: "job-head" });
+    head.appendChild(el("b", { textContent: `${j.kind_label} · ${sessionLabel(j.session)}` }));
+    head.appendChild(el("span", { className: "job-meta", textContent: `${j.videos} videó · ${j.state}${j.elapsed_s ? ` · ${fmtElapsed(j.elapsed_s)}` : ""}` }));
+    const actions = el("div", { className: "job-actions" });
+    if (j.state === "fut" || j.state === "sorban") {
+      const stop = el("button", { type: "button", className: "btn btn-quiet", textContent: "Leállítás" });
+      stop.addEventListener("click", async () => renderJobs(await (await api("/api/analysis/cancel", { method: "POST", body: JSON.stringify({ id: j.id }) })).json()));
+      actions.appendChild(stop);
+    } else {
+      const open = el("button", { type: "button", className: "btn btn-quiet", textContent: "Mappa megnyitása" });
+      open.addEventListener("click", () => openFolder(j.out_dir, "stRun"));
+      actions.appendChild(open);
+    }
+    head.appendChild(actions);
+    li.appendChild(head);
+    if (j.message) li.appendChild(el("p", { textContent: j.message }));
+    if (j.log.length) {
+      const det = el("details");
+      det.dataset.id = String(j.id);
+      det.open = openLogs.has(String(j.id)) || j.state === "hiba";
+      det.appendChild(el("summary", { textContent: "Napló" }));
+      const pre = el("pre", { textContent: j.log.join("\n") });
+      det.appendChild(pre);
+      li.appendChild(det);
+      if (det.open) pre.scrollTop = pre.scrollHeight;
+    }
+    ol.appendChild(li);
+  }
+  document.querySelector('.step[data-page="elemzes"] .step-state').textContent = r.busy ? "Elemzés fut" : STEP_INFO.elemzes.ready;
+}
+
+async function pollJobs() {
+  clearTimeout(an.timer);
+  let busy = false;
+  try {
+    const r = await (await api("/api/analysis/jobs")).json();
+    const wasBusy = an.jobs.some((j) => j.state === "fut" || j.state === "sorban");
+    renderJobs(r);
+    busy = r.busy;
+    if (wasBusy && !busy) {
+      loadVideos();
+      loadResults();
+    }
+  } catch (_) { /* try again */ }
+  if (busy) an.timer = setTimeout(pollJobs, 1500);
+}
+
+async function loadResults() {
+  try {
+    const { results } = await (await api("/api/analysis/results")).json();
+    $("secResults").classList.toggle("hidden", !results.length);
+    const body = $("tblResults").tBodies[0];
+    body.innerHTML = "";
+    for (const r of results) {
+      const tr = el("tr");
+      tr.appendChild(el("td", { textContent: TEST_LABELS[r.test] || r.test }));
+      tr.appendChild(el("td", { textContent: sessionLabel(r.session) }));
+      tr.appendChild(el("td", { textContent: String(r.subjects) }));
+      tr.appendChild(el("td", { className: "mono", textContent: r.tables.join(", ") || "–" }));
+      const td = el("td");
+      const b = el("button", { type: "button", className: "btn btn-quiet", textContent: "Mappa megnyitása" });
+      b.addEventListener("click", () => openFolder(r.folder, "stRun"));
+      td.appendChild(b);
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  } catch (_) { /* no project */ }
+}
+
+async function openFolder(folder, statusId) {
+  try {
+    await api("/api/analysis/open", { method: "POST", body: JSON.stringify({ folder }) });
+  } catch (err) {
+    setStatus(statusId, err.message, "error");
+  }
+}
+
+function loadAnalysis() {
+  if (!state.project) return;
+  loadEngine();
+  loadVideos();
+  loadResults();
+  pollJobs();
+}
+
+function bindAnalysis() {
+  $("btnBrowseEngine").addEventListener("click", async () => {
+    try {
+      const p = await browse("folder", "Válaszd ki a MouseAnalyzer mappát");
+      if (p) $("inpEngine").value = p;
+    } catch (err) {
+      setStatus("stEngine", err.message, "error");
+    }
+  });
+  $("btnSaveEngine").addEventListener("click", async () => {
+    try {
+      renderEngine(await (await api("/api/analysis/engine", { method: "PUT", body: JSON.stringify({ folder: $("inpEngine").value.trim() }) })).json());
+      setStatus("stEngine", "Mentve.", "ok");
+    } catch (err) {
+      setStatus("stEngine", err.message, "error");
+    }
+  });
+  $("btnAddSource").addEventListener("click", async () => {
+    try {
+      const p = await browse("folder", "Válaszd ki a videók mappáját");
+      if (!p) return;
+      renderVideos(await (await api("/api/analysis/sources", { method: "POST", body: JSON.stringify({ folder: p }) })).json());
+      setStatus("stVideos", "");
+    } catch (err) {
+      setStatus("stVideos", err.message, "error");
+    }
+  });
+  $("btnRescan").addEventListener("click", loadVideos);
+  for (const id of ["selVidTest", "selVidSession", "selVidStatus"]) $(id).addEventListener("change", renderVideoTable);
+  $("chkVidAll").addEventListener("change", () => {
+    for (const it of visibleVideos()) {
+      if ($("chkVidAll").checked) an.selected.add(it.path);
+      else an.selected.delete(it.path);
+    }
+    renderVideoTable();
+  });
+  $("btnIdentify").addEventListener("click", async () => {
+    const paths = an.items.filter((i) => an.selected.has(i.path) && i.status === "ismeretlen").map((i) => i.path);
+    setStatus("stVideos", `ID-kártya keresése ${paths.length} videó elején…`);
+    $("btnIdentify").disabled = true;
+    try {
+      const r = await (await api("/api/analysis/identify", { method: "POST", body: JSON.stringify({ paths }) })).json();
+      renderVideos(r);
+      const miss = r.checked - r.found;
+      setStatus("stVideos", miss ? `${r.found} videó azonosítva; ${miss} videó elején nem látszik ID-kártya.` : `${r.found} videó azonosítva.`, miss ? "error" : "ok");
+    } catch (err) {
+      setStatus("stVideos", err.message, "error");
+      updateVideoSummary();
+    }
+  });
+  $("btnRun").addEventListener("click", async () => {
+    const body = {
+      paths: an.items.filter((i) => an.selected.has(i.path)).map((i) => i.path),
+      kinds: { letra: $("selKindLetra").value || "letra" },
+      runs: Number($("inpRuns").value) || 3, gate_cm: Number($("inpGateCm").value) || 60,
+      cutoff_s: Number($("inpCutoff").value) || 30, score_cap_s: Number($("inpScoreCap").value),
+    };
+    try {
+      const r = await (await api("/api/analysis/run", { method: "POST", body: JSON.stringify(body) })).json();
+      renderJobs(r);
+      an.selected.clear();
+      renderVideoTable();
+      setStatus("stRun", "Az elemzés elindult. Követheted lent, a Futások alatt.", "ok");
+      $("stRun").dataset.kind = "job";
+      pollJobs();
+    } catch (err) {
+      setStatus("stRun", err.message, "error");
+      $("stRun").dataset.kind = "job";
+    }
+  });
+}
+
 function bind() {
   for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
@@ -1065,6 +1385,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initTheme();
   bind();
   bindRecording();
+  bindAnalysis();
   setMode("create");
   fillSettings(null);
   showPage("projekt");

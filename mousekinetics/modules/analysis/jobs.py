@@ -1,0 +1,203 @@
+"""Analysis jobs: one test + session per job, run one after the other (the GPU is shared).
+
+Each job links its recordings into ``<results>/<test>/<session>/_bemenet`` under the animal's ID, starts the
+engine's batch script there and keeps its output as the job's log.
+"""
+
+from __future__ import annotations
+
+import collections
+import datetime as dt
+import os
+import shutil
+import signal
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+from .engine import Engine
+from .inventory import STAGING_DIR, staged_stem
+
+KIND_LABELS = {"letra": "Létra, álló kamera", "letra-mozgo": "Létra, mozgó kamera", "hotpad": "Hotpad"}
+
+
+@dataclass
+class Job:
+    id: int
+    kind: str
+    test: str
+    session: str
+    videos: list[dict[str, Any]]
+    out_dir: Path
+    options: dict[str, Any] = field(default_factory=dict)
+    state: str = "sorban"  # sorban / fut / kész / hiba / leállítva
+    started: float = 0.0
+    ended: float = 0.0
+    returncode: Optional[int] = None
+    message: str = ""
+    log: collections.deque = field(default_factory=lambda: collections.deque(maxlen=400))
+
+    def to_json(self) -> dict[str, Any]:
+        now = self.ended or (time.time() if self.started else 0.0)
+        return {"id": self.id, "kind": self.kind, "kind_label": KIND_LABELS.get(self.kind, self.kind), "test": self.test,
+                "session": self.session, "videos": len(self.videos), "out_dir": str(self.out_dir), "state": self.state,
+                "elapsed_s": round(now - self.started) if self.started else 0, "message": self.message,
+                "returncode": self.returncode, "log": list(self.log)[-80:]}
+
+
+def link_or_copy(src: Path, dst: Path) -> str:
+    for how, fn in (("link", os.link), ("symlink", os.symlink)):
+        try:
+            fn(src, dst)
+            return how
+        except OSError:
+            continue
+    shutil.copy2(src, dst)
+    return "copy"
+
+
+def stage(job: Job) -> tuple[Path, list[str]]:
+    folder = job.out_dir / STAGING_DIR
+    if folder.exists():
+        for f in folder.iterdir():  # only our own links / copies live here
+            if f.is_file() or f.is_symlink():
+                f.unlink()
+    folder.mkdir(parents=True, exist_ok=True)
+    names = []
+    for v in job.videos:
+        src = Path(v["path"])
+        name = staged_stem(v["animal"], int(v.get("trial", 1))) + src.suffix.lower()
+        if name in names:
+            raise ValueError(f"Két videó ugyanarra az állatra és próbára: {name}")
+        link_or_copy(src, folder / name)
+        names.append(name)
+    return folder, names
+
+
+def command(engine: Engine, job: Job, folder: Path, names: list[str]) -> list[str]:
+    o = job.options
+    if job.kind in ("letra", "letra-mozgo"):
+        cmd = [engine.python, str(engine.script("batch_analyze.py")), "--videos", str(folder), "--out", str(job.out_dir),
+               "--runs", str(int(o.get("runs", 3))), "--gate-cm", str(float(o.get("gate_cm", 60.0))), "--only", *names]
+        if job.kind == "letra-mozgo":
+            cmd.append("--moving-camera")
+        return cmd
+    if job.kind == "hotpad":
+        return [engine.python, str(engine.script("analyze_hotpad_batch.py")), "--videos", str(folder), "--out", str(job.out_dir),
+                "--cutoff", str(float(o.get("cutoff_s", 30.0))), "--score-cap", str(float(o.get("score_cap_s", 20.0))),
+                "--only", *names]
+    raise ValueError(f"Ismeretlen elemzés: {job.kind}")
+
+
+class JobRunner:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.jobs: list[Job] = []
+        self._next = 1
+        self._proc: Optional[subprocess.Popen] = None
+        self._cancel: set[int] = set()
+        self._thread: Optional[threading.Thread] = None
+        self.engine: Optional[Engine] = None
+
+    def submit(self, engine: Engine, kind: str, test: str, session: str, videos: list[dict[str, Any]], out_dir: Path,
+               options: dict[str, Any]) -> Job:
+        with self.lock:
+            job = Job(self._next, kind, test, session, videos, out_dir, options)
+            self._next += 1
+            self.jobs.append(job)
+            self.engine = engine
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._worker, daemon=True)
+                self._thread.start()
+        return job
+
+    def cancel(self, job_id: Optional[int] = None) -> None:
+        with self.lock:
+            for j in self.jobs:
+                if (job_id is None or j.id == job_id) and j.state in ("sorban", "fut"):
+                    self._cancel.add(j.id)
+                    if j.state == "sorban":
+                        j.state, j.message = "leállítva", "Elindítás előtt leállítva."
+            proc = self._proc
+        if proc is not None and proc.poll() is None and any(j.state == "fut" and j.id in self._cancel for j in self.jobs):
+            try:
+                if os.name == "posix":
+                    os.killpg(proc.pid, signal.SIGTERM)
+                else:
+                    proc.terminate()
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    def busy(self) -> bool:
+        with self.lock:
+            return any(j.state in ("sorban", "fut") for j in self.jobs)
+
+    def status(self) -> dict[str, Any]:
+        with self.lock:
+            return {"busy": any(j.state in ("sorban", "fut") for j in self.jobs),
+                    "jobs": [j.to_json() for j in reversed(self.jobs[-30:])]}
+
+    def wait(self, timeout: float = 60.0) -> bool:
+        t = self._thread
+        if t is not None:
+            t.join(timeout)
+        return not self.busy()
+
+    # ------------------------------------------------------------------ worker
+    def _worker(self) -> None:
+        while True:
+            with self.lock:
+                job = next((j for j in self.jobs if j.state == "sorban"), None)
+                if job is None:
+                    return
+                job.state, job.started = "fut", time.time()
+            self._run(job)
+
+    def _run(self, job: Job) -> None:
+        engine = self.engine
+        stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+        try:
+            folder, names = stage(job)
+            cmd = command(engine, job, folder, names)
+        except (OSError, ValueError) as exc:
+            self._end(job, "hiba", f"Nem indult el: {exc}")
+            return
+        job.out_dir.mkdir(parents=True, exist_ok=True)
+        log_path = job.out_dir / f"_futas_{stamp}.log"
+        env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+        try:
+            proc = subprocess.Popen(cmd, cwd=str(engine.folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    encoding="utf-8", errors="replace", bufsize=1, env=env,
+                                    start_new_session=(os.name == "posix"))
+        except OSError as exc:
+            self._end(job, "hiba", f"Nem indult el: {exc}")
+            return
+        with self.lock:
+            self._proc = proc
+            job.message = f"{len(names)} videó elemzése…"
+        with log_path.open("w", encoding="utf-8") as fh:
+            fh.write(" ".join(cmd) + "\n")
+            for line in proc.stdout:  # type: ignore[union-attr]
+                line = line.rstrip()
+                fh.write(line + "\n")
+                with self.lock:
+                    job.log.append(line)
+        proc.stdout.close()  # type: ignore[union-attr]
+        rc = proc.wait()
+        with self.lock:
+            self._proc = None
+            job.returncode = rc
+            cancelled = job.id in self._cancel
+        if cancelled:
+            self._end(job, "leállítva", "Leállítva. A félkész eredmények a mappában maradtak.")
+        elif rc == 0:
+            self._end(job, "kész", f"Kész: {len(names)} videó. Eredmények: {job.out_dir.name}")
+        else:
+            self._end(job, "hiba", f"Az elemző hibával állt le (kód {rc}). A részletek a naplóban: {log_path.name}")
+
+    def _end(self, job: Job, state: str, message: str) -> None:
+        with self.lock:
+            job.state, job.message, job.ended = state, message, time.time()

@@ -15,7 +15,7 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 | Előkészítés | ✅ | ID cards with a QR code (PDF), ArUco marker sheet at exact size (PDF), recording file-name scheme |
 | Felvétel | ✅ | records from a connected camera (pick it by its picture, live preview); once card watching is started, recording starts when an ID card is shown, names the file from the card, stops on the same card again, the next animal's card, a button or a maximum length |
 | Kalibráció | optional | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection; without markers the analysis finds the ladder from its rungs as before |
-| Elemzés | planned | batch ladder / hot-plate analysis on the GPU |
+| Elemzés | ✅ | batch ladder (static / moving camera) and hot-plate analysis with the MouseAnalyzer engine on the GPU; recordings identified by file name or by the ID card at their start; jobs with live log |
 | Átnézés | planned | digital-twin replay and slip review |
 | Statisztika | planned | mixed models, Kaplan–Meier, FDR, figures and PDF report |
 
@@ -29,6 +29,12 @@ python -m mousekinetics --no-gui   # console only
 
 Closing the desktop window stops the program. Light / dark mode is chosen at the bottom of the sidebar.
 
+## Analysis engine
+
+The Elemzés step runs the batch scripts of a [MouseAnalyzer](https://github.com/Zalma613/mouseanalyzer) checkout with the
+same Python (its requirements must be installed). The folder is found automatically next to this one, from
+`MOUSEANALYZER_DIR`, or set once in the Elemzés step (stored in `~/.mousekinetics/settings.json`).
+
 ## Project folder
 
 ```
@@ -38,6 +44,8 @@ Closing the desktop window stops the program. Light / dark mode is chosen at the
   letramodell.json             optional own ladder model (otherwise the bundled default)
   felvetelek/<session>/        recordings from the Felvétel step (<project id>_<test>_<session>_<animal>_p<trial>.mp4)
   felvetelek.csv               one line per recording: file, animal, test, session, start, length, trigger, stop reason
+  elemzes.json                 extra video folders, recordings identified from their ID card
+  eredmenyek/<test>/<session>/ analysis results (Egyed_<animal>_… folders, summary tables, run logs)
   kalibracio/<video>.json      saved calibrations: homography image <-> ladder plane (mm), accuracy, camera check
 ```
 

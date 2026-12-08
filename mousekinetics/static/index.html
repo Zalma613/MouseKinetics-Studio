@@ -30,7 +30,7 @@
           <li><button class="step" type="button" data-page="elokeszites"><span class="step-no">2</span><span class="step-text"><span class="step-name">Előkészítés</span><span class="step-state" data-state-for="elokeszites">Kártyák, markerek</span></span></button></li>
           <li><button class="step" type="button" data-page="felvetel"><span class="step-no">3</span><span class="step-text"><span class="step-name">Felvétel</span><span class="step-state">Kamera, QR-indítás</span></span></button></li>
           <li><button class="step" type="button" data-page="kalibracio"><span class="step-no">4</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Nem kötelező</span></span></button></li>
-          <li><button class="step" type="button" data-page="elemzes" data-state="planned"><span class="step-no">5</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Tervezett</span></span></button></li>
+          <li><button class="step" type="button" data-page="elemzes"><span class="step-no">5</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Kötegelt, GPU</span></span></button></li>
           <li><button class="step" type="button" data-page="atnezes" data-state="planned"><span class="step-no">6</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Tervezett</span></span></button></li>
           <li><button class="step" type="button" data-page="statisztika" data-state="planned"><span class="step-no">7</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Tervezett</span></span></button></li>
         </ol>
@@ -491,10 +491,137 @@
         </nav>
       </section>
       <section class="page hidden" id="page-elemzes" aria-labelledby="h-elemzes">
-        <header class="page-head"><div><h1 id="h-elemzes">Elemzés</h1><p>Létra- és hotpad-felvételek kötegelt elemzése.</p></div></header>
-        <div class="planned"><p>Ez a lépés a következő kiadásokban érkezik:</p>
-          <ul><li>a videók automatikus szétválogatása a QR-kártyák alapján;</li><li>futtatás a gép GPU-ján, folyamatjelzővel;</li><li>eredmények a projektmappában.</li></ul></div>
-      
+        <header class="page-head">
+          <div>
+            <h1 id="h-elemzes">Elemzés</h1>
+            <p>A felvételek kötegelt elemzése a gép GPU-ján, a MouseAnalyzer motorjával. Hogy melyik videó melyik állaté, azt a program a fájlnévből vagy a felvétel elején mutatott ID-kártyából tudja.</p>
+            <p class="note">Marker nélküli felvételeken a létrát a fokokból és a piros kapukból ismeri fel, mint eddig. A Kalibráció lépés eredményét az elemzés még nem használja.</p>
+          </div>
+        </header>
+
+        <div class="section">
+          <div>
+            <h2>Elemző motor</h2>
+            <p class="lead" id="engineLead">A MouseAnalyzer mappája ezen a gépen. Egyszer kell megadni.</p>
+            <dl class="facts hidden" id="engineFacts"></dl>
+            <div class="fields">
+              <div class="field span-2">
+                <label for="inpEngine">MouseAnalyzer mappa</label>
+                <div class="path-row">
+                  <input type="text" id="inpEngine" placeholder="a MouseAnalyzer mappa teljes útvonala" autocomplete="off">
+                  <button class="btn" type="button" id="btnBrowseEngine">Tallózás</button>
+                </div>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn" type="button" id="btnSaveEngine">Mappa mentése</button>
+            </div>
+            <p class="status" id="stEngine" role="status"></p>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section wide">
+          <div>
+            <h2>Videók</h2>
+            <p class="lead">A Felvétel lépés videói maguktól megjelennek. Máshol tárolt videókhoz add hozzá a mappájukat.</p>
+            <ul class="source-list" id="lstSources"></ul>
+            <div class="actions" style="margin-top: 0">
+              <button class="btn" type="button" id="btnAddSource">Mappa hozzáadása</button>
+              <button class="btn btn-quiet" type="button" id="btnRescan">Frissítés</button>
+            </div>
+            <div class="fields filters">
+              <div class="field">
+                <label for="selVidTest">Teszt</label>
+                <select id="selVidTest"></select>
+              </div>
+              <div class="field">
+                <label for="selVidSession">Mérési alkalom</label>
+                <select id="selVidSession"></select>
+              </div>
+              <div class="field">
+                <label for="selVidStatus">Állapot</label>
+                <select id="selVidStatus">
+                  <option value="">Mind</option>
+                  <option value="új">Még nem elemzett</option>
+                  <option value="elemezve">Elemezve</option>
+                  <option value="ismeretlen">Ismeretlen állat</option>
+                </select>
+              </div>
+            </div>
+            <p class="summary-line" id="vidSummary"></p>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblVideos">
+                <thead><tr>
+                  <th scope="col" class="col-check"><input type="checkbox" id="chkVidAll" aria-label="Az összes látható videó kijelölése"></th>
+                  <th scope="col">Fájl</th><th scope="col">Állat</th><th scope="col">Teszt</th><th scope="col">Alkalom</th>
+                  <th scope="col">Próba</th><th scope="col">Azonosítva</th><th scope="col">Állapot</th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="empty hidden" id="vidEmpty">Még nincs videó. Vegyél fel a Felvétel lépésben, vagy adj hozzá egy mappát.</p>
+            <div class="actions">
+              <button class="btn" type="button" id="btnIdentify" disabled>Kijelöltek azonosítása ID-kártyáról</button>
+            </div>
+            <p class="status" id="stVideos" role="status"></p>
+          </div>
+        </div>
+
+        <div class="section">
+          <div>
+            <h2>Futtatás</h2>
+            <p class="lead">A kijelölt videókat a program tesztenként és mérési alkalmanként külön futásban elemzi, egymás után. Az eredmények a projektmappa eredmenyek mappájába kerülnek.</p>
+            <div class="fields">
+              <div class="field">
+                <label for="selKindLetra">Létra</label>
+                <select id="selKindLetra"></select>
+              </div>
+              <div class="field">
+                <label for="inpRuns">Futások videónként</label>
+                <input type="number" id="inpRuns" min="1" max="10" step="1" value="3">
+              </div>
+              <div class="field">
+                <label for="inpGateCm">Kapuk távolsága (cm)</label>
+                <input type="number" id="inpGateCm" min="1" max="500" step="1" value="60">
+              </div>
+              <div class="field"></div>
+              <div class="field">
+                <label for="inpCutoff">Hotpad: leghosszabb idő a lapon (s)</label>
+                <input type="number" id="inpCutoff" min="1" max="600" step="1" value="30">
+              </div>
+              <div class="field">
+                <label for="inpScoreCap">Hotpad: pontozás felső határa (s)</label>
+                <input type="number" id="inpScoreCap" min="0" max="600" step="1" value="20">
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnRun" disabled>Elemzés indítása</button>
+            </div>
+            <p class="status" id="stRun" role="status"></p>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section wide hidden" id="secJobs">
+          <div>
+            <h2>Futások</h2>
+            <ol class="job-list" id="lstJobs"></ol>
+          </div>
+        </div>
+
+        <div class="section wide hidden" id="secResults">
+          <div>
+            <h2>Eredmények</h2>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblResults">
+                <thead><tr><th scope="col">Teszt</th><th scope="col">Alkalom</th><th scope="col">Egyedek</th><th scope="col">Táblázatok</th><th scope="col"><span class="hidden">Mappa</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <nav class="page-foot" aria-label="Lépések">
           <button class="btn btn-quiet" type="button" data-goto="kalibracio">Vissza: Kalibráció</button>
           <button class="btn btn-primary btn-next" type="button" data-goto="atnezes">Tovább: Átnézés</button>

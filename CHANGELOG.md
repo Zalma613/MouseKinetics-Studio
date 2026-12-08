@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.4.0
+- New step Elemzés: batch analysis with the MouseAnalyzer engine on the computer's GPU (ladder with a static or a moving camera, hot plate)
+- Video list from the Felvétel step and any added folders; animal, test, session and trial from the file name, or from the ID card at the start of the recording (read once, remembered in `elemzes.json`)
+- Filters, selection, state of every video (not yet analysed / analysed / unknown animal)
+- Jobs per test and session, run one after the other, with live log, elapsed time and stop button; results in `eredmenyek/<test>/<session>/`
+- The engine folder is set once per computer (`~/.mousekinetics/settings.json`); calibration is not needed for the analysis
+
 ## v0.3.2
 - Felvétel: camera search shows a picture of every camera; clicking one opens its live preview
 - ID-card search starts only when the assistant starts it ("Kártyafigyelés indítása") and can be stopped again; preview alone never records
