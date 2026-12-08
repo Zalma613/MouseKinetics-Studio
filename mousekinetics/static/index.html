@@ -39,6 +39,7 @@
       <nav aria-label="Nyilvántartás" class="rail-extra">
         <p class="rail-label">Nyilvántartás</p>
         <button class="step" type="button" data-page="naplo"><span class="step-no step-icon" aria-hidden="true">N</span><span class="step-text"><span class="step-name">Napló</span><span class="step-state">Testsúly és más mérések</span></span></button>
+        <button class="step" type="button" data-page="jegyzokonyv"><span class="step-no step-icon" aria-hidden="true">J</span><span class="step-text"><span class="step-name">Jegyzőkönyv</span><span class="step-state">Mit, ki, mivel</span></span></button>
       </nav>
 
       <div class="rail-foot">
@@ -900,6 +901,75 @@
             <p class="status" id="stJrQ" role="status"></p>
           </div>
           <div></div>
+        </div>
+      </section>
+      <section class="page hidden" id="page-jegyzokonyv" aria-labelledby="h-jegyzokonyv">
+        <header class="page-head">
+          <div>
+            <h1 id="h-jegyzokonyv">Jegyzőkönyv</h1>
+            <p>Minden felvétel, kalibráció, elemzés, átnézés, statisztika és naplóbejegyzés bekerül ide: mikor, ki, melyik program- és motorverzióval, milyen beállításokkal. A videókat ujjlenyomat azonosítja, így később is ellenőrizhető, hogy pontosan melyik fájl került az elemzésbe.</p>
+          </div>
+        </header>
+
+        <div class="section">
+          <div>
+            <h2>Ki dolgozik ezen a gépen</h2>
+            <p class="lead">Ez a név kerül a jegyzőkönyvbe. Ha üres, a gép felhasználóneve. Az Átnézés és a Napló a saját „Ki” mezőjét használja.</p>
+            <div class="fields">
+              <div class="field">
+                <label for="inpAuditUser">Név</label>
+                <input type="text" id="inpAuditUser" autocomplete="off">
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn" type="button" id="btnAuditUser">Mentés</button>
+            </div>
+            <p class="status" id="stAuditUser" role="status"></p>
+            <dl class="facts" id="auditEnv"></dl>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section wide">
+          <div>
+            <h2>Események</h2>
+            <div class="fields filters">
+              <div class="field">
+                <label for="selAuditAction">Művelet</label>
+                <select id="selAuditAction"></select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="grid-table clickable" id="tblAudit">
+                <thead><tr><th scope="col">Idő</th><th scope="col">Művelet</th><th scope="col">Ki</th><th scope="col">Összefoglaló</th><th scope="col">Verzió</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="empty hidden" id="auditEmpty">Még nincs bejegyzés. Az első felvétellel, elemzéssel vagy átnézéssel indul.</p>
+            <details class="log-box hidden" id="auditDetail">
+              <summary id="auditDetailTitle">Részletek</summary>
+              <pre id="auditDetailText"></pre>
+            </details>
+            <div class="actions">
+              <a class="btn" href="/api/audit/export.csv" download>Jegyzőkönyv letöltése (CSV)</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="section wide">
+          <div>
+            <h2>Módszertani bekezdés</h2>
+            <p class="lead">A jegyzőkönyvből összeállított szöveg a cikk vagy a szakdolgozat módszertan-fejezetéhez. Csak azt írja le, ami ténylegesen megtörtént; átírható.</p>
+            <div class="speed" role="group" aria-label="Nyelv">
+              <button type="button" data-lang="hu" aria-pressed="true">Magyar</button>
+              <button type="button" data-lang="en" aria-pressed="false">English</button>
+            </div>
+            <textarea id="txtMethods" rows="7" class="methods"></textarea>
+            <div class="actions">
+              <button class="btn" type="button" id="btnCopyMethods">Másolás</button>
+            </div>
+            <p class="status" id="stMethods" role="status"></p>
+          </div>
         </div>
       </section>
     </main>

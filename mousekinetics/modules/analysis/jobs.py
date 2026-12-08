@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import collections
 import datetime as dt
+import json
 import os
 import shutil
 import signal
@@ -38,6 +39,8 @@ class Job:
     ended: float = 0.0
     returncode: Optional[int] = None
     message: str = ""
+    stamp: str = ""
+    record: dict[str, Any] = field(default_factory=dict)
     log: collections.deque = field(default_factory=lambda: collections.deque(maxlen=400))
 
     def to_json(self) -> dict[str, Any]:
@@ -165,6 +168,9 @@ class JobRunner:
         except (OSError, ValueError) as exc:
             self._end(job, "hiba", f"Nem indult el: {exc}")
             return
+        job.stamp = stamp
+        job.record = self._record(job, engine)
+        self._audit(job, "elemzes_indul", job.record)
         job.out_dir.mkdir(parents=True, exist_ok=True)
         log_path = job.out_dir / f"_futas_{stamp}.log"
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
@@ -201,3 +207,35 @@ class JobRunner:
     def _end(self, job: Job, state: str, message: str) -> None:
         with self.lock:
             job.state, job.message, job.ended = state, message, time.time()
+        if job.record:
+            rec = {**job.record, "state": state, "message": message, "returncode": job.returncode,
+                   "seconds": round(job.ended - job.started, 1)}
+            try:  # machine-readable record next to the results
+                (job.out_dir / f"_jegyzokonyv_{job.stamp}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+            except OSError:
+                pass
+            self._audit(job, "elemzes_kesz", rec)
+
+    @staticmethod
+    def _record(job: Job, engine: Engine) -> dict[str, Any]:
+        from ...core import audit  # noqa: PLC0415
+
+        vids = []
+        for v in job.videos:
+            try:
+                fp = audit.fingerprint(Path(v["path"]))
+            except OSError:
+                fp = ""
+            vids.append({"file": Path(v["path"]).name, "animal": v["animal"], "trial": v.get("trial", 1), "fingerprint": fp})
+        return {"job": job.id, "kind": job.kind, "kind_label": KIND_LABELS.get(job.kind, job.kind), "test": job.test,
+                "session": job.session, "videos": len(job.videos), "files": vids, "options": job.options,
+                "engine": {"bundled": engine.bundled, "version": engine.version}, "environment": audit.environment()}
+
+    @staticmethod
+    def _audit(job: Job, action: str, details: dict[str, Any]) -> None:
+        from ...core import audit  # noqa: PLC0415
+
+        try:
+            audit.log(job.out_dir.parents[2], action, details)  # <project>/eredmenyek/<test>/<session>
+        except (OSError, IndexError):
+            pass

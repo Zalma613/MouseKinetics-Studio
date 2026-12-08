@@ -79,6 +79,7 @@ const STEP_INFO = {
   atnezes: { label: "Átnézés", ready: "Események ellenőrzése" },
   statisztika: { label: "Statisztika", ready: "Csoportok, jelentés" },
   naplo: { label: "Napló", ready: "Testsúly és más mérések" },
+  jegyzokonyv: { label: "Jegyzőkönyv", ready: "Mit, ki, mivel" },
 };
 
 function lockReason(step) {
@@ -166,6 +167,7 @@ function showPage(name) {
   if (name === "atnezes" && state.project) loadReviewSubjects();
   if (name === "statisztika" && state.project) loadStats();
   if (name === "naplo" && state.project) loadJournal();
+  if (name === "jegyzokonyv" && state.project) loadAudit();
   const h = document.querySelector(`#page-${name} h1`);
   if (h) {
     h.tabIndex = -1;
@@ -2059,6 +2061,84 @@ function bindJournal() {
   });
 }
 
+/* ---------------------------------------------------------------- audit log */
+const au = { events: [], lang: "hu" };
+
+async function loadAudit() {
+  try {
+    const r = await (await api("/api/audit")).json();
+    au.events = r.events;
+    $("inpAuditUser").value = r.user_name;
+    $("inpAuditUser").placeholder = r.default_user || "név";
+    factsHtml($("auditEnv"), [["Studio", `v${r.environment.studio}`], ["Motor", `MouseAnalyzer ${r.environment.engine}`],
+      ["Python", r.environment.python], ["Rendszer", r.environment.platform]]);
+    const cur = $("selAuditAction").value;
+    fillSelect($("selAuditAction"), [{ value: "", label: "Mind" }, ...Object.entries(r.actions).map(([k, v]) => ({ value: k, label: v }))]);
+    $("selAuditAction").value = cur;
+    renderAudit();
+    loadMethods();
+  } catch (err) {
+    setStatus("stAuditUser", err.message, "error");
+  }
+}
+
+function renderAudit() {
+  const a = $("selAuditAction").value;
+  const rows = au.events.filter((e) => !a || e.action === a);
+  const body = $("tblAudit").tBodies[0];
+  body.innerHTML = "";
+  for (const e of rows) {
+    const tr = el("tr", { tabIndex: 0 });
+    for (const v of [e.time.replace("T", " "), e.label, e.who || "–", e.text, `v${e.studio}`]) tr.appendChild(el("td", { textContent: v }));
+    const show = () => {
+      $("auditDetail").classList.remove("hidden");
+      $("auditDetail").open = true;
+      $("auditDetailTitle").textContent = `Részletek: ${e.label}, ${e.time.replace("T", " ")}`;
+      $("auditDetailText").textContent = JSON.stringify({ ...e.details, studio: e.studio, engine: e.engine, ki: e.who }, null, 2);
+    };
+    tr.addEventListener("click", show);
+    tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter") show(); });
+    body.appendChild(tr);
+  }
+  $("auditEmpty").classList.toggle("hidden", au.events.length > 0);
+  $("tblAudit").closest(".table-wrap").classList.toggle("hidden", !au.events.length);
+}
+
+async function loadMethods() {
+  try {
+    const r = await (await api(`/api/audit/methods?lang=${au.lang}`)).json();
+    $("txtMethods").value = r.text;
+  } catch (_) { /* no project */ }
+}
+
+function bindAudit() {
+  $("selAuditAction").addEventListener("change", renderAudit);
+  $("btnAuditUser").addEventListener("click", async () => {
+    try {
+      await api("/api/audit/user", { method: "PUT", body: JSON.stringify({ name: $("inpAuditUser").value }) });
+      setStatus("stAuditUser", "Mentve.", "ok");
+    } catch (err) {
+      setStatus("stAuditUser", err.message, "error");
+    }
+  });
+  for (const b of document.querySelectorAll("[data-lang]")) {
+    b.addEventListener("click", () => {
+      au.lang = b.dataset.lang;
+      for (const o of document.querySelectorAll("[data-lang]")) o.setAttribute("aria-pressed", String(o === b));
+      loadMethods();
+    });
+  }
+  $("btnCopyMethods").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("txtMethods").value);
+      setStatus("stMethods", "Vágólapra másolva.", "ok");
+    } catch (_) {
+      $("txtMethods").select();
+      setStatus("stMethods", "Jelöld ki és másold (Cmd+C / Ctrl+C).");
+    }
+  });
+}
+
 function bind() {
   for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
@@ -2253,6 +2333,7 @@ document.addEventListener("DOMContentLoaded", () => {
   bindReview();
   bindStats();
   bindJournal();
+  bindAudit();
   setMode("create");
   fillSettings(null);
   showPage("projekt");

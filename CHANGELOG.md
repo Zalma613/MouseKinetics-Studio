@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.9.0
+- New page Jegyzőkönyv: every recording, calibration, analysis (start and end), review, statistics run and journal entry with time, person, studio and engine version and settings (`jegyzokonyv.jsonl`; repeated saves of the same item within 10 minutes update one entry)
+- Videos identified by a fingerprint (size + SHA-256 of the first and last 4 MB)
+- Machine-readable records next to the results: `_jegyzokonyv_<time>.json` per analysis run, `statisztika/jegyzokonyv.json` with the package versions used
+- Methods paragraph (Hungarian / English) written from what the log shows was done; CSV download of the log
+- The person's name for the log can be set once per computer
+
 ## v0.8.0
 - New page Napló (own entry in the side bar, under "Nyilvántartás"): regular measurements per animal, e.g. weekly body weight
 - Measuring day as a quick-entry table (Enter down, arrows anywhere, autosave), the previous value under every cell, warning outside the normal range or at a large change

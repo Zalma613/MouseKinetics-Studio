@@ -570,6 +570,17 @@ class TestAnalysis(unittest.TestCase):
         res = self.client.get("/api/analysis/results").json()["results"]
         self.assertEqual({(r["test"], r["session"]) for r in res}, {("letra", "t0"), ("letra", "t1"), ("hotpad", "t0")})
         self.assertEqual(self.client.post("/api/analysis/open", json={"folder": str(self.tmp)}).status_code, 400)
+        from mousekinetics.core import audit  # noqa: PLC0415
+
+        ev = audit.read(self.tmp / "p")
+        self.assertEqual([e["action"] for e in ev].count("elemzes_kesz"), 3)
+        done = next(e for e in ev if e["action"] == "elemzes_kesz" and e["details"]["kind"] == "hotpad")
+        self.assertEqual(done["details"]["state"], "kész")
+        self.assertEqual(done["details"]["files"][0]["file"], "EXP3_hotpad_t0_A1_p1.mp4")
+        self.assertRegex(done["details"]["files"][0]["fingerprint"], r"^5:[0-9a-f]{16}$")
+        self.assertTrue(list((self.tmp / "p" / "eredmenyek" / "hotpad" / "t0").glob("_jegyzokonyv_*.json")))
+        text = self.client.get("/api/audit/methods", params={"lang": "en"}).json()["text"]
+        self.assertIn("hot plate", text)
 
     def test_failure_and_cancel(self) -> None:
         self.client.put("/api/analysis/engine", json={"folder": str(self.engine)})
@@ -671,6 +682,10 @@ class TestReview(unittest.TestCase):
         self.assertIn("A1;1;1;1;0;1;0;2;igen;ZM", rows)  # confirmed + added
         self.assertIn("A1;2;1;0;1;0;0;0;igen;ZM", rows)  # rejected
         self.assertIn("A2;1;2;0;0;0;2;2;nem;", rows)  # not reviewed: engine count stays
+        self.client.put("/api/review/subject", json={"folder": subs["A1"]["folder"], "decisions": {ids[0]: "ok"}, "reviewer": "ZM"})
+        ev = self.client.get("/api/audit").json()["events"]
+        self.assertEqual([e["action"] for e in ev], ["atnezes", "projekt"])  # repeated saves update one entry
+        self.assertEqual((ev[0]["who"], ev[0]["details"]["summary"]["confirmed"]), ("ZM", 1))
         bad = self.client.get("/api/review/subject", params={"folder": str(self.tmp)})
         self.assertEqual(bad.status_code, 400)
 
@@ -844,6 +859,9 @@ class TestStats(unittest.TestCase):
         head = futas.splitlines()[0].split(";")
         run1 = next(r for r in a7 if r[head.index("Futas_Sorszam")] == "1")
         self.assertEqual(int(float(run1[head.index("Mancs_Labhiba_Db")])), self.a7_run1 - 1 + 2)  # 1 rejected, 2 added
+        st_ev = [e for e in self.client.get("/api/audit").json()["events"] if e["action"] == "statisztika"]
+        self.assertEqual(st_ev[0]["details"]["summary"]["versions"]["stats_engine"], "1.0")
+        self.assertTrue((self.root / "statisztika" / "jegyzokonyv.json").is_file())
         pdf = self.client.get("/api/stats/file", params={"name": res["report"]})
         self.assertEqual((pdf.status_code, pdf.headers["content-type"]), (200, "application/pdf"))
         self.assertEqual(self.client.get("/api/stats/file", params={"name": "../allatok.csv"}).status_code, 404)
@@ -904,3 +922,27 @@ class TestJournal(unittest.TestCase):
         p = open_project(self.tmp / "p")
         self.assertEqual(journal.nearest_values(p, "testsuly", "2027-01-30"), {"A1": 23.5, "A2": 21.0})
         self.assertEqual(journal.nearest_values(p, "testsuly", "2027-03-30"), {})
+
+
+class TestAudit(unittest.TestCase):
+    def test_log_coalesce_fingerprint_export(self) -> None:
+        from mousekinetics.core import audit  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp(prefix="mks_audit_"))
+        try:
+            with mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(tmp / "s")}):
+                audit.log(tmp, "naplo", {"date": "2027-01-01", "cells": 1}, who="ZM", key="2027-01-01")
+                audit.log(tmp, "naplo", {"date": "2027-01-01", "cells": 5}, who="ZM", key="2027-01-01")
+                audit.log(tmp, "naplo", {"date": "2027-01-01", "cells": 6}, who="KA", key="2027-01-01")  # other person: new entry
+                ev = audit.read(tmp)
+                self.assertEqual([(e["who"], e["details"]["cells"]) for e in ev], [("ZM", 5), ("KA", 6)])
+                self.assertIn("first_time", ev[0])
+                self.assertEqual(audit.summary_text(ev[0]), "2027-01-01: 5 érték")
+                f = tmp / "v.bin"
+                f.write_bytes(b"a" * (9 * 1024 * 1024))
+                fp1 = audit.fingerprint(f)
+                f.write_bytes(b"a" * (9 * 1024 * 1024 - 1) + b"b")
+                self.assertNotEqual(fp1, audit.fingerprint(f))
+                self.assertIn("még nincs", audit.methods_text(tmp))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)

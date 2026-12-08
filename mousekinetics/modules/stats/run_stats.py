@@ -275,6 +275,13 @@ def main() -> int:
     summary = se.run_round(cfg, out_dir)
     map_back(out_dir, back)
     summary.update(info)
+    versions = {"stats_engine": getattr(se, "STATS_ENGINE_VERSION", "")}
+    for mod in ("numpy", "pandas", "scipy", "statsmodels", "matplotlib"):
+        try:
+            versions[mod] = __import__(mod).__version__
+        except Exception:  # noqa: BLE001 - optional package
+            versions[mod] = ""
+    summary["versions"] = versions
     (out_dir / "osszefoglalo.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     log("Kész: " + ", ".join(f"{k}={v}" for k, v in summary.items()))
     return 0

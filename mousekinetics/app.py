@@ -16,7 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .core import dialogs
+from .core import audit, dialogs
+from .core import settings as ana_settings
 from .core.animals import (
     TEMPLATE_COLUMNS,
     included,
@@ -139,6 +140,8 @@ def project_create(req: CreateReq) -> dict[str, Any]:
     _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
+    audit.log(p.folder, "projekt", {"name": p.name, "code": p.code, "tests": list(p.tests),
+                                    "sessions": [s.key for s in p.sessions], "environment": audit.environment()})
     return _project_json(p)
 
 
@@ -455,6 +458,7 @@ def calib_save(req: SaveReq) -> dict[str, Any]:
     scan = calib.scan_id_card(vp)
     card = Card(**scan["card"]) if scan.get("found") else None
     out = calib.save_calibration(p.folder / CALIB_DIR, calib.video_info(vp), req.t_s, idx, fit, setup, drift, card)
+    audit.log(p.folder, "kalibracio", {"video": vp.name, "file": out.name, "rms_mm": fit.summary()["rms_mm"], "frame": idx})
     return {"file": out.name, "drift": drift, **_calib_json(p)}
 
 
@@ -829,7 +833,10 @@ def review_save(req: ReviewSave) -> dict[str, Any]:
         review.save_decisions(p, req.folder, req.decisions, [a.model_dump() for a in req.added], req.reviewer)
     except ValueError as exc:
         raise _bad(exc) from exc
-    return _review_detail(p, req.folder)
+    d = _review_detail(p, req.folder)
+    audit.log(p.folder, "atnezes", {"animal": d["animal"], "test": d["test"], "session": d["session"], "summary": d["summary"]},
+              who=req.reviewer, key=d["folder"])
+    return d
 
 
 @app.get("/api/review/video")
@@ -1000,10 +1007,14 @@ class DayReq(BaseModel):
 
 @app.put("/api/journal/day")
 def journal_save(req: DayReq) -> dict[str, Any]:
+    p = _project()
     try:
-        return jr.save_day(_project(), req.date, req.values, req.recorder)
+        d = jr.save_day(p, req.date, req.values, req.recorder)
     except ValueError as exc:
         raise _bad(exc) from exc
+    audit.log(p.folder, "naplo", {"date": d["date"], "cells": sum(len(v) for v in d["values"].values())},
+              who=req.recorder, key=d["date"])
+    return d
 
 
 @app.get("/api/journal/series")
@@ -1019,3 +1030,43 @@ def journal_export() -> Response:
     p = _project()
     return Response(content=jr.export_wide(p).encode("utf-8"), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{clean_part(p.code) or "projekt"}_naplo.csv"'})
+
+
+# ------------------------------------------------------------------------------------- audit log
+@app.get("/api/audit")
+def audit_state() -> dict[str, Any]:
+    p = _project()
+    ev = audit.read(p.folder)
+    rows = [{"time": e.get("time", ""), "first_time": e.get("first_time", ""), "action": e.get("action", ""),
+             "label": audit.ACTIONS.get(e.get("action", ""), e.get("action", "")), "who": e.get("who", ""),
+             "studio": e.get("studio", ""), "engine": e.get("engine", ""), "text": audit.summary_text(e), "details": e.get("details", {})}
+            for e in reversed(ev)]
+    return {"events": rows, "user_name": str(ana_settings.load().get("user_name") or ""), "default_user": audit.user_name(),
+            "environment": audit.environment(), "actions": audit.ACTIONS}
+
+
+class UserReq(BaseModel):
+    name: str = Field(default="", max_length=60)
+
+
+@app.put("/api/audit/user")
+def audit_user(req: UserReq) -> dict[str, Any]:
+    ana_settings.save({"user_name": req.name.strip()})
+    return {"user_name": req.name.strip(), "default_user": audit.user_name()}
+
+
+@app.get("/api/audit/methods")
+def audit_methods(lang: str = "hu") -> dict[str, Any]:
+    return {"text": audit.methods_text(_project().folder, "en" if lang == "en" else "hu")}
+
+
+@app.get("/api/audit/export.csv")
+def audit_export() -> Response:
+    p = _project()
+    lines = ["Ido;Muvelet;Ki;Studio;Motor;Osszefoglalo;Reszletek"]
+    for e in audit.read(p.folder):
+        cells = [e.get("time", ""), audit.ACTIONS.get(e.get("action", ""), e.get("action", "")), e.get("who", ""), e.get("studio", ""),
+                 e.get("engine", ""), audit.summary_text(e), json.dumps(e.get("details", {}), ensure_ascii=False)]
+        lines.append(";".join('"' + str(c).replace('"', '""') + '"' for c in cells))
+    return Response(content=("﻿" + "\n".join(lines) + "\n").encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{clean_part(p.code) or "projekt"}_jegyzokonyv.csv"'})

@@ -323,9 +323,22 @@ class Recorder:
         a.rec.seconds = round(a.rec.seconds, 2)
         self.history.insert(0, a.rec)
         self._append_log(a.rec)
+        threading.Thread(target=self._audit, args=(a.rec, a.path), daemon=True).start()
         self.active = None
         if self.source is not None:
             self._set_idle(f"Mentve: {Path(a.rec.file).name} ({reason}). ")
+
+    def _audit(self, rec: Recording, path: Path) -> None:
+        from ...core import audit  # noqa: PLC0415
+
+        try:
+            fp = audit.fingerprint(path)
+        except OSError:
+            fp = ""
+        try:
+            audit.log(self.settings.folder, "felvetel", {**rec.__dict__, "fingerprint": fp, "fps": round(self.fps, 2)})
+        except OSError:
+            pass
 
     def _append_log(self, rec: Recording) -> None:
         log = self.settings.folder / LOG_FILE

@@ -1,0 +1,192 @@
+"""Jegyzőkönyv: what was done in a project, when, by whom, with which program and engine versions and settings.
+
+Kept as JSON lines in ``<project>/jegyzokonyv.jsonl`` (one event per line, appended). Repeated saves of the same
+thing in a short time (the review and the journal save on every change) update the last line instead of adding new
+ones. Videos are identified by a fingerprint: size + SHA-256 of their first and last 4 MB, fast even for large files.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import getpass
+import hashlib
+import json
+import platform
+import sys
+import threading
+from pathlib import Path
+from typing import Any, Optional
+
+from . import settings
+
+LOG_FILE = "jegyzokonyv.jsonl"
+COALESCE_S = 600
+_LOCK = threading.Lock()
+
+ACTIONS = {
+    "projekt": "Projekt létrehozva",
+    "felvetel": "Felvétel",
+    "kalibracio": "Kalibráció mentve",
+    "elemzes_indul": "Elemzés indítva",
+    "elemzes_kesz": "Elemzés befejezve",
+    "atnezes": "Átnézés",
+    "statisztika": "Statisztika",
+    "naplo": "Napló",
+}
+
+
+def studio_version() -> str:
+    from .. import __version__  # noqa: PLC0415
+
+    return __version__
+
+
+def engine_version() -> str:
+    f = Path(__file__).resolve().parents[1] / "engine" / "engine_version.json"
+    try:
+        return json.loads(f.read_text(encoding="utf-8")).get("version", "")
+    except (OSError, ValueError):
+        return ""
+
+
+def user_name() -> str:
+    """The name set in the studio, else the computer's account name."""
+    name = str(settings.load().get("user_name") or "").strip()
+    if name:
+        return name
+    try:
+        return getpass.getuser()
+    except Exception:  # noqa: BLE001 - no account name available
+        return ""
+
+
+def fingerprint(path: Path, chunk: int = 4 * 1024 * 1024) -> str:
+    p = Path(path)
+    size = p.stat().st_size
+    h = hashlib.sha256(str(size).encode())
+    with p.open("rb") as fh:
+        h.update(fh.read(chunk))
+        if size > 2 * chunk:
+            fh.seek(size - chunk)
+            h.update(fh.read(chunk))
+    return f"{size}:{h.hexdigest()[:16]}"
+
+
+def environment() -> dict[str, str]:
+    return {"studio": studio_version(), "engine": engine_version(), "python": sys.version.split()[0],
+            "platform": f"{platform.system()} {platform.release()}"}
+
+
+def log(folder: Path, action: str, details: dict[str, Any], who: str = "", key: Optional[str] = None) -> dict[str, Any]:
+    """Add an event. With ``key``, an event with the same action and key from the last 10 minutes is updated."""
+    now = dt.datetime.now()
+    entry = {"time": now.isoformat(timespec="seconds"), "action": action, "who": who or user_name(),
+             "studio": studio_version(), "engine": engine_version(), "details": details}
+    if key:
+        entry["key"] = key
+    f = Path(folder) / LOG_FILE
+    with _LOCK:
+        lines = f.read_text(encoding="utf-8").splitlines() if f.is_file() else []
+        if key and lines:
+            try:
+                last = json.loads(lines[-1])
+                age = (now - dt.datetime.fromisoformat(last["time"])).total_seconds()
+                if last.get("action") == action and last.get("key") == key and last.get("who") == entry["who"] and age < COALESCE_S:
+                    entry["first_time"] = last.get("first_time", last["time"])
+                    lines[-1] = json.dumps(entry, ensure_ascii=False)
+                    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    return entry
+            except (ValueError, KeyError):
+                pass
+        with f.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
+
+
+def read(folder: Path) -> list[dict[str, Any]]:
+    f = Path(folder) / LOG_FILE
+    out = []
+    if not f.is_file():
+        return out
+    for line in f.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def summary_text(e: dict[str, Any]) -> str:
+    """One line of plain Hungarian for the table."""
+    d = e.get("details", {})
+    a = e.get("action")
+    if a == "projekt":
+        return f"{d.get('name', '')} ({d.get('code', '')}), tesztek: {', '.join(d.get('tests', []))}"
+    if a == "felvetel":
+        return f"{d.get('file', '')} · {d.get('animal', '')} · {d.get('seconds', 0)} s · {d.get('trigger', '')}"
+    if a == "kalibracio":
+        return f"{d.get('video', '')} · rms {d.get('rms_mm', '–')} mm"
+    if a in ("elemzes_indul", "elemzes_kesz"):
+        base = f"{d.get('kind_label', d.get('kind', ''))} · {d.get('session', '')} · {d.get('videos', 0)} videó"
+        return base + (f" · {d.get('state', '')}" if a == "elemzes_kesz" else "")
+    if a == "atnezes":
+        s = d.get("summary", {})
+        return (f"{d.get('animal', '')} ({d.get('test', '')}, {d.get('session', '')}): {s.get('confirmed', 0)} megerősítve, "
+                f"{s.get('rejected', 0)} elvetve, {s.get('added', 0)} hozzáadva, {s.get('open', 0)} nyitott")
+    if a == "statisztika":
+        s = d.get("summary", {})
+        return f"{', '.join(d.get('sessions', []))} · {s.get('tests', 0)} teszt, {s.get('significant_q05', 0)} szignifikáns (q<0,05)"
+    if a == "naplo":
+        return f"{d.get('date', '')}: {d.get('cells', 0)} érték"
+    return ""
+
+
+def methods_text(folder: Path, lang: str = "hu") -> str:
+    """A methods paragraph from what the log shows was actually done."""
+    ev = read(folder)
+    by = {}
+    for e in ev:
+        by.setdefault(e["action"], []).append(e)
+    studio = sorted({e.get("studio", "") for e in ev if e.get("studio")})
+    engine = sorted({e.get("engine", "") for e in ev if e.get("engine")})
+    kinds = sorted({e["details"].get("kind", "") for e in by.get("elemzes_kesz", []) if e["details"].get("state") == "kész"})
+    n_videos = sum(e["details"].get("videos", 0) for e in by.get("elemzes_kesz", []) if e["details"].get("state") == "kész")
+    reviewed = {(e["details"].get("test"), e["details"].get("session"), e["details"].get("animal")) for e in by.get("atnezes", [])}
+    reviewers = sorted({e.get("who", "") for e in by.get("atnezes", []) if e.get("who")})
+    stats = by.get("statisztika", [])
+    rec = by.get("felvetel", [])
+    sv = ", ".join(studio) or "?"
+    ev_ = ", ".join(engine) or "?"
+    if lang == "en":
+        parts = []
+        if rec:
+            parts.append(f"Recordings ({len(rec)} videos) were made with MouseKinetics Studio; each was started by the animal's QR-coded ID "
+                         "card and named from it automatically.")
+        if kinds:
+            k = {"letra": "horizontal ladder (static camera)", "letra-mozgo": "horizontal ladder (moving camera)", "hotpad": "hot plate"}
+            parts.append(f"Videos ({n_videos}) were analysed with MouseKinetics Studio {sv} using the bundled MouseAnalyzer engine "
+                         f"{ev_} ({', '.join(k.get(x, x) for x in kinds)}), with pose estimation on the computer's GPU.")
+        if reviewed:
+            parts.append(f"Every automatically detected event of {len(reviewed)} recordings was reviewed on the video by "
+                         f"{len(reviewers) or 'one'} reviewer(s) and confirmed or rejected; missed events were added by hand.")
+        if stats:
+            parts.append("Ladder measures were compared with linear mixed models (measure ~ time × group + (1 | animal), likelihood-ratio "
+                         "test of the interaction); hot-plate latencies, right-censored at the scoring cap, with Kaplan–Meier curves and "
+                         "log-rank tests. All p values were corrected together (Benjamini–Hochberg FDR).")
+        return " ".join(parts) or "No analysis has been logged in this project yet."
+    parts = []
+    if rec:
+        parts.append(f"A felvételek ({len(rec)} videó) a MouseKinetics Studióval készültek; mindegyiket az állat QR-kódos ID-kártyája "
+                     "indította, és a fájl nevét is a kártyából kapta.")
+    if kinds:
+        k = {"letra": "létra, álló kamera", "letra-mozgo": "létra, mozgó kamera", "hotpad": "hotpad"}
+        parts.append(f"A videókat ({n_videos}) a MouseKinetics Studio {sv} verziójával, a beépített MouseAnalyzer {ev_} motorral "
+                     f"elemeztük ({', '.join(k.get(x, x) for x in kinds)}); a testhelyzet-becslés a számítógép GPU-ján futott.")
+    if reviewed:
+        parts.append(f"{len(reviewed)} felvétel minden automatikusan talált eseményét a videón átnéztük ({len(reviewers) or 1} átnéző), "
+                     "megerősítettük vagy elvetettük; a kimaradt eseményeket kézzel vettük fel.")
+    if stats:
+        parts.append("A létra-mutatókat lineáris kevert modellel hasonlítottuk össze (mutató ~ idő × csoport + (1 | állat), a kölcsönhatás "
+                     "likelihood-arány tesztje); a pontozási felső határnál cenzúrázott hotpad-időket Kaplan–Meier görbével és log-rank "
+                     "próbával. Minden p-értéket együtt korrigáltunk (Benjamini–Hochberg FDR).")
+    return " ".join(parts) or "Ebben a projektben még nincs naplózott elemzés."

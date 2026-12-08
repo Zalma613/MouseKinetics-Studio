@@ -150,6 +150,8 @@ class StatsRunner:
         self.log: collections.deque = collections.deque(maxlen=300)
         self.started = 0.0
         self._thread: Optional[threading.Thread] = None
+        self._project: Optional[Project] = None
+        self._settings: dict[str, Any] = {}
 
     def start(self, python: str, p: Project, s: dict[str, Any]) -> None:
         with self.lock:
@@ -175,6 +177,7 @@ class StatsRunner:
         out.mkdir(parents=True, exist_ok=True)
         job_file = out / "_feladat.json"
         job_file.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._project, self._settings = p, s
         self._thread = threading.Thread(target=self._run, args=([python, str(RUNNER), str(job_file)],), daemon=True)
         self._thread.start()
 
@@ -195,6 +198,24 @@ class StatsRunner:
         with self.lock:
             self.state = "kész" if rc == 0 else "hiba"
             self.message = "Kész." if rc == 0 else f"A statisztika hibával állt le (kód {rc}). A részletek a naplóban."
+        self._audit(rc)
+
+    def _audit(self, rc: int) -> None:
+        from ...core import audit  # noqa: PLC0415
+
+        p = self._project
+        summ: dict[str, Any] = {}
+        try:
+            summ = json.loads((p.folder / OUT_DIR / "osszefoglalo.json").read_text(encoding="utf-8")) if rc == 0 else {}
+        except (OSError, ValueError):
+            pass
+        rec = {**self._settings, "summary": summ, "state": "kész" if rc == 0 else "hiba", "environment": audit.environment()}
+        try:
+            if rc == 0:
+                (p.folder / OUT_DIR / "jegyzokonyv.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+            audit.log(p.folder, "statisztika", rec)
+        except OSError:
+            pass
 
     def wait(self, timeout: float = 120) -> None:
         if self._thread is not None:
