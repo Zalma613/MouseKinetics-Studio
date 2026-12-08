@@ -1,0 +1,178 @@
+"""Tests for MouseKinetics Studio v0.1 (project, naming, ID cards, ArUco sheet, API)."""
+
+from __future__ import annotations
+
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from mousekinetics import __version__  # noqa: E402
+from mousekinetics.core.animals import parse_animals, template_rows  # noqa: E402
+from mousekinetics.core.naming import RecordingName, clean_part, parse_filename  # noqa: E402
+from mousekinetics.core.project import create_project, open_project  # noqa: E402
+from mousekinetics.modules.prep import aruco_sheet, qr_cards  # noqa: E402
+
+
+def _render_pdf_page(pdf: bytes, dpi: int = 150) -> np.ndarray | None:
+    """First page as a grey image (needs pdftoppm or PyMuPDF; None when neither is available)."""
+    try:
+        import fitz  # noqa: PLC0415
+
+        doc = fitz.open(stream=pdf, filetype="pdf")
+        pix = doc[0].get_pixmap(dpi=dpi, colorspace=fitz.csGRAY)
+        return np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width).copy()
+    except ImportError:
+        pass
+    exe = shutil.which("pdftoppm")
+    if not exe:
+        return None
+    import subprocess  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "p.pdf"
+        src.write_bytes(pdf)
+        subprocess.run([exe, "-r", str(dpi), "-gray", "-png", "-f", "1", "-l", "1", str(src), str(Path(tmp) / "o")], check=True)
+        out = sorted(Path(tmp).glob("o*.png"))
+        return cv2.imread(str(out[0]), cv2.IMREAD_GRAYSCALE) if out else None
+
+
+class TestNaming(unittest.TestCase):
+    def test_roundtrip(self) -> None:
+        n = RecordingName("K3", "létra", "5. hét", "B14", 2, "mov")
+        self.assertEqual(n.filename(), "K3_letra_5-het_B14_p2.mov")
+        back = parse_filename("/x/y/" + n.filename())
+        self.assertEqual((back.round, back.test, back.time, back.animal, back.trial), ("K3", "letra", "5-het", "B14", 2))
+        self.assertIsNone(parse_filename("valami video.MOV"))
+        self.assertEqual(clean_part("  a/b  c "), "a-b-c")
+        with self.assertRaises(ValueError):
+            RecordingName("K3", "", "t0", "A1").filename()
+
+
+class TestAnimalsAndProject(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_parse_and_duplicates(self) -> None:
+        cols, rows = parse_animals("Egyed_ID;Csoport;Bevon\nA1;A;igen\nA2;A;nem\n")
+        self.assertEqual(cols, ["Egyed_ID", "Csoport", "Bevon"])
+        self.assertEqual(len(rows), 2)
+        with self.assertRaises(ValueError):
+            parse_animals("Egyed_ID;Csoport\nA1;A\na1;B\n")
+        with self.assertRaises(ValueError):
+            parse_animals("ID;Csoport\n1;A\n")
+        self.assertEqual(len(template_rows(3, 4)), 12)
+
+    def test_create_and_open(self) -> None:
+        p = create_project(self.tmp / "kor", "Teszt kör", "K9", ["letra"], ["t0", "t1"])
+        self.assertTrue((p.folder / "allatok.csv").is_file())
+        q = open_project(self.tmp / "kor")
+        self.assertEqual((q.name, q.round_code, q.timepoints), ("Teszt kör", "K9", ["t0", "t1"]))
+        cols, rows = q.animals()
+        self.assertEqual(len(rows), 10)
+        with self.assertRaises(FileExistsError):
+            create_project(self.tmp / "kor", "Megint")
+        with self.assertRaises(FileNotFoundError):
+            open_project(self.tmp)
+
+
+class TestPrep(unittest.TestCase):
+    def test_payload_roundtrip(self) -> None:
+        c = qr_cards.Card("B14", "Csop-B", "letra", "t1", "K3", "2027-01-12")
+        self.assertEqual(qr_cards.parse_card_payload(qr_cards.card_payload(c)), c)
+        self.assertIsNone(qr_cards.parse_card_payload("valami más"))
+
+    def test_id_card_qr_is_readable_from_the_printed_page(self) -> None:
+        cards = [qr_cards.Card(f"A{i}", "Csop-A", "letra", "t0", "K1", "2027-01-05") for i in range(1, 4)]
+        pdf = qr_cards.id_cards_pdf(cards)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+        page = _render_pdf_page(pdf)
+        if page is None:
+            self.skipTest("nincs PDF-renderelő (pdftoppm / PyMuPDF)")
+        h, w = page.shape
+        crop = page[: int(h * 88 / 297), : w // 2]  # first card: 24.5-86.5 mm from the top
+        text, _, _ = cv2.QRCodeDetector().detectAndDecode(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR))
+        self.assertEqual(qr_cards.parse_card_payload(text), cards[0])
+
+    def test_empty_cards_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            qr_cards.id_cards_pdf([])
+
+    def test_aruco_markers_are_detected_with_their_ids(self) -> None:
+        det = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50), cv2.aruco.DetectorParameters())
+        for mid in (0, 5, 13):
+            img = aruco_sheet.marker_image("DICT_4X4_50", mid)
+            _, ids, _ = det.detectMarkers(img)
+            self.assertIsNotNone(ids)
+            self.assertEqual(int(ids.ravel()[0]), mid)
+
+    def test_aruco_sheet_exact_size(self) -> None:
+        pdf = aruco_sheet.aruco_sheet_pdf([0, 1, 2], size_mm=30.0)
+        page = _render_pdf_page(pdf, dpi=254)  # 10 px / mm
+        if page is None:
+            self.skipTest("nincs PDF-renderelő (pdftoppm / PyMuPDF)")
+        det = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50), cv2.aruco.DetectorParameters())
+        corners, ids, _ = det.detectMarkers(page)
+        self.assertEqual(sorted(int(i) for i in ids.ravel()), [0, 1, 2])
+        side_px = np.mean([np.linalg.norm(c[0][0] - c[0][1]) for c in corners])
+        self.assertAlmostEqual(side_px / 10.0, 30.0, delta=0.6)
+
+    def test_aruco_bad_input(self) -> None:
+        with self.assertRaises(ValueError):
+            aruco_sheet.aruco_sheet_pdf([60], "DICT_4X4_50")
+        with self.assertRaises(ValueError):
+            aruco_sheet.aruco_sheet_pdf([0], size_mm=5)
+
+
+class TestApi(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.app_mod = app_mod
+        self.client = TestClient(app_mod.app)
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_api_"))
+        app_mod._STATE["project"] = None
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_flow(self) -> None:
+        h = self.client.get("/api/health").json()
+        self.assertEqual(h["version"], __version__)
+        self.assertIn("letra", h["aruco_presets"])
+        self.assertEqual(self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "timepoint": "t0"}).status_code, 409)
+        r = self.client.post("/api/project/create", json={"folder": str(self.tmp / "k"), "name": "Próba", "round_code": "K2",
+                                                          "tests": ["létra"], "timepoints": ["t0"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["tests"], ["letra"])
+        r = self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport;Bevon\nX1;X;igen\nX2;X;nem\n"})
+        self.assertEqual(r.json()["included"], 1)
+        r = self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "timepoint": "t0"})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.content.startswith(b"%PDF"))
+        r = self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "timepoint": "t0", "animals": ["X2"]})
+        self.assertEqual(r.status_code, 400)  # excluded animal -> no card
+        r = self.client.post("/api/prep/aruco.pdf", json={"preset": "hotpad"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.client.post("/api/prep/aruco.pdf", json={}).status_code, 400)
+        r = self.client.post("/api/prep/filename", json={"test": "letra", "timepoint": "t0", "animal": "X1"})
+        self.assertEqual(r.json()["filename"], "K2_letra_t0_X1_p1.MOV")
+        self.assertEqual(self.client.get("/api/templates/animals.csv").status_code, 200)
+        self.assertEqual(self.client.get("/").status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

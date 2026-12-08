@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MouseKinetics Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">MK</div>
+        <div>
+          <h1>MouseKinetics Studio <span class="muted" id="lblVersion"></span></h1>
+          <p class="subtitle">Előkészítés, kalibráció, elemzés, átnézés és statisztika egy helyen</p>
+        </div>
+      </div>
+      <div class="topbar-status">
+        <span class="badge" id="badgeProject">Projekt: nincs megnyitva</span>
+        <span class="badge" id="badgeDevice">Eszköz: …</span>
+      </div>
+    </header>
+
+    <nav class="tabbar" role="tablist" aria-label="Modulok">
+      <button class="tab" role="tab" type="button" id="tab-projekt" aria-controls="page-projekt" aria-selected="true">Projekt</button>
+      <button class="tab" role="tab" type="button" id="tab-elokeszites" aria-controls="page-elokeszites" aria-selected="false">Előkészítés</button>
+      <button class="tab" role="tab" type="button" id="tab-kalibracio" aria-controls="page-kalibracio" aria-selected="false">Kalibráció</button>
+      <button class="tab" role="tab" type="button" id="tab-elemzes" aria-controls="page-elemzes" aria-selected="false">Elemzés</button>
+      <button class="tab" role="tab" type="button" id="tab-atnezes" aria-controls="page-atnezes" aria-selected="false">Átnézés</button>
+      <button class="tab" role="tab" type="button" id="tab-statisztika" aria-controls="page-statisztika" aria-selected="false">Statisztika</button>
+    </nav>
+
+    <!-- Projekt -->
+    <main id="page-projekt" role="tabpanel" aria-labelledby="tab-projekt" class="page-grid">
+      <section class="panel">
+        <div class="panel-header"><div class="panel-title"><h2>Projekt megnyitása</h2></div></div>
+        <div class="form-grid">
+          <label for="inpOpenFolder">Projektmappa</label>
+          <input type="text" id="inpOpenFolder" placeholder="a kör mappájának teljes útvonala">
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="button" id="btnOpen">Megnyitás</button>
+        </div>
+        <p class="small-note status-line" id="stOpen" role="status"></p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header"><div class="panel-title"><h2>Új projekt (kör)</h2></div></div>
+        <div class="form-grid">
+          <label for="inpNewFolder">Mappa</label>
+          <input type="text" id="inpNewFolder" placeholder="új vagy üres mappa útvonala">
+          <label for="inpNewName">Név</label>
+          <input type="text" id="inpNewName" placeholder="pl. Kísérlet 3">
+          <label for="inpNewRound">Körkód</label>
+          <input type="text" id="inpNewRound" value="K1">
+          <label for="inpNewTests">Tesztek</label>
+          <input type="text" id="inpNewTests" value="letra, hotpad">
+          <label for="inpNewTimes">Időpontok</label>
+          <input type="text" id="inpNewTimes" value="t0, t1">
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="button" id="btnCreate">Létrehozás</button>
+        </div>
+        <p class="small-note">A mappába egy <code>mousekinetics_project.json</code> és egy kitölthető <code>allatok.csv</code> kerül.</p>
+        <p class="small-note status-line" id="stCreate" role="status"></p>
+      </section>
+
+      <section class="panel" id="panelAnimals">
+        <div class="panel-header">
+          <div class="panel-title"><h2>Állattábla (<code>allatok.csv</code>)</h2></div>
+          <span class="badge" id="badgeAnimals">0 állat</span>
+        </div>
+        <label for="txtAnimals" class="small-note">Pontosvesszővel elválasztva; kötelező oszlop: <code>Egyed_ID</code>. <code>Bevon=nem</code> esetén az állat kimarad.</label>
+        <textarea id="txtAnimals" spellcheck="false" disabled></textarea>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="button" id="btnSaveAnimals" disabled>Mentés</button>
+          <a class="btn btn-secondary" href="/api/templates/animals.csv" download>Üres sablon letöltése</a>
+        </div>
+        <p class="small-note status-line" id="stAnimals" role="status"></p>
+      </section>
+    </main>
+
+    <!-- Előkészítés -->
+    <main id="page-elokeszites" role="tabpanel" aria-labelledby="tab-elokeszites" class="page-grid hidden">
+      <section class="panel">
+        <div class="panel-header"><div class="panel-title"><h2>ID-kártyák QR-kóddal</h2></div></div>
+        <p class="small-note">Minden felvétel elején 2–3 másodpercig tartsátok a kamera elé. A QR-kódból a program felismeri az állatot.</p>
+        <div class="form-grid">
+          <label for="selCardTest">Teszt</label>
+          <select id="selCardTest"></select>
+          <label for="selCardTime">Időpont</label>
+          <select id="selCardTime"></select>
+          <label for="inpCardDate">Dátum</label>
+          <input type="text" id="inpCardDate" placeholder="ÉÉÉÉ-HH-NN (üresen: ma)">
+          <label for="inpCardAnimals">Csak ezek az állatok</label>
+          <input type="text" id="inpCardAnimals" placeholder="üresen: minden bevont állat; pl. A1, A2">
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="button" id="btnCards" disabled>ID-kártyák PDF</button>
+        </div>
+        <p class="small-note status-line" id="stCards" role="status"></p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header"><div class="panel-title"><h2>ArUco markerlap</h2></div></div>
+        <p class="small-note">Nyomtatás 100 %-os (tényleges) méretben, matt papírra. A lapon lévő 50 mm-es skálával ellenőrizhető.</p>
+        <div class="form-grid">
+          <label for="selArucoPreset">Készlet</label>
+          <select id="selArucoPreset"></select>
+          <label for="inpArucoIds">Egyedi ID-k</label>
+          <input type="text" id="inpArucoIds" placeholder="üresen: a készlet ID-i; pl. 0, 1, 2">
+          <label for="selArucoDict">Szótár</label>
+          <select id="selArucoDict"></select>
+          <label for="inpArucoSize">Méret (mm)</label>
+          <input type="number" id="inpArucoSize" value="25" min="10" max="150" step="1">
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="button" id="btnAruco">Markerlap PDF</button>
+        </div>
+        <p class="small-note status-line" id="stAruco" role="status"></p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header"><div class="panel-title"><h2>Fájlnév-séma</h2></div></div>
+        <p class="small-note">Ha az ID-kártya elmaradt: <code>&lt;kör&gt;_&lt;teszt&gt;_&lt;időpont&gt;_&lt;állat&gt;_p&lt;próba&gt;</code>. Ismétlés: <code>p2</code>, <code>p3</code>.</p>
+        <div class="form-grid">
+          <label for="selNameTest">Teszt</label>
+          <select id="selNameTest"></select>
+          <label for="selNameTime">Időpont</label>
+          <select id="selNameTime"></select>
+          <label for="inpNameAnimal">Állat</label>
+          <input type="text" id="inpNameAnimal" placeholder="pl. A1">
+          <label for="inpNameTrial">Próba</label>
+          <input type="number" id="inpNameTrial" value="1" min="1" max="99">
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-secondary" type="button" id="btnName" disabled>Név előállítása</button>
+        </div>
+        <p class="small-note status-line mono" id="stName" role="status"></p>
+      </section>
+    </main>
+
+    <main id="page-kalibracio" role="tabpanel" aria-labelledby="tab-kalibracio" class="hidden">
+      <section class="panel placeholder-page"><h2>Kalibráció</h2><p class="muted">Hamarosan: ArUco-alapú automatikus létra-kalibráció.</p></section>
+    </main>
+    <main id="page-elemzes" role="tabpanel" aria-labelledby="tab-elemzes" class="hidden">
+      <section class="panel placeholder-page"><h2>Elemzés</h2><p class="muted">Hamarosan: kötegelt létra- és hotpad-elemzés GPU-val.</p></section>
+    </main>
+    <main id="page-atnezes" role="tabpanel" aria-labelledby="tab-atnezes" class="hidden">
+      <section class="panel placeholder-page"><h2>Átnézés</h2><p class="muted">Hamarosan: digitális iker és félrelépés-ellenőrzés.</p></section>
+    </main>
+    <main id="page-statisztika" role="tabpanel" aria-labelledby="tab-statisztika" class="hidden">
+      <section class="panel placeholder-page"><h2>Statisztika</h2><p class="muted">Hamarosan: csoport-összehasonlítás és PDF-jelentés.</p></section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

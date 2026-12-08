@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+build/
+dist/
+*.spec
+.DS_Store
+.venv/
+
+# Experimental data and outputs never enter the repository
+allatok.csv
+mousekinetics_project.json
+statisztika*/
+*_eredmenyek/
+*.MOV
+*.mov
+*.MTS
+*.mts
+*.mp4
+*.avi
+*.xlsx
+*.csv
+!mousekinetics/**/*.csv
+docs/*_valtozasnaplo.pdf

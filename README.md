@@ -1,0 +1,57 @@
+# MouseKinetics Studio
+
+Local all-in-one workstation for rodent behavioural experiments (horizontal ladder, hot plate):
+preparation, calibration, analysis, review and statistics in one window.
+
+The program runs on your own computer: a Python backend listens on `127.0.0.1` only, and the user
+interface opens in the browser. Analyses use the local GPU when there is one (Apple Metal / NVIDIA
+CUDA). Experimental data stays in your own project folders and is never part of this repository.
+
+## Modules
+
+| Tab | Status | What it does |
+|---|---|---|
+| Projekt | ✅ | open / create a project (one experimental round), edit the animal table (`allatok.csv`) |
+| Előkészítés | ✅ | ID cards with a QR code (PDF), ArUco marker sheet at exact size (PDF), recording file-name scheme |
+| Kalibráció | planned | ArUco-based automatic ladder calibration |
+| Elemzés | planned | batch ladder / hot-plate analysis on the GPU |
+| Átnézés | planned | digital-twin replay and slip review |
+| Statisztika | planned | mixed models, Kaplan–Meier, FDR, figures and PDF report |
+
+## Run from source
+
+```bash
+pip install -r requirements.txt
+python -m mousekinetics            # opens http://127.0.0.1:8010/ in the browser
+```
+
+## Project folder
+
+```
+<round folder>/
+  mousekinetics_project.json   name, round code, tests, time points
+  allatok.csv                  Egyed_ID;Csoport;Allapot;Dozis;Bevon;Megjegyzes
+```
+
+`Bevon=nem` excludes an animal everywhere (cards, analyses, statistics).
+
+## ID cards and markers
+
+- **ID card:** shown to the camera for 2–3 s at the start of every recording. The QR text is
+  `MKS1|<round>|<test>|<time point>|<animal ID>|<group>|<date>`.
+- **File-name scheme** (when a card was missed): `<round>_<test>_<time point>_<animal>_p<trial>.<ext>`,
+  e.g. `K3_letra_t1_B14_p1.MOV`; repeats are `p2`, `p3`.
+- **ArUco sheet:** `DICT_4X4_50`, 25 mm markers with a 5 mm white border by default; print at 100 %
+  (actual size) on matte paper and check the 50 mm scale bar on the sheet. Presets: ladder (IDs 0–5,
+  start / middle / goal, top and bottom of the side rail) and hot plate (IDs 10–13, plate corners).
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+ruff check --select E9,F,B --ignore B008 .
+```
+
+## Changelog
+
+See [`CHANGELOG.md`](CHANGELOG.md).
