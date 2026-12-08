@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import io
 import json
@@ -10,15 +11,21 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .core.animals import TEMPLATE_COLUMNS, included, parse_animals, template_rows, write_animals
+from .core import dialogs
+from .core.animals import (
+    TEMPLATE_COLUMNS,
+    included,
+    parse_animals,
+    template_rows,
+    write_animals,
+)
 from .core.device import detect_device
 from .core.naming import RecordingName, clean_part, parse_filename
-from .core import dialogs
 from .core.project import (
     ANIMALS_FILE,
     CALIB_DIR,
@@ -31,6 +38,7 @@ from .core.project import (
 from .modules.calib import calibrate as calib
 from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
+from .modules.record import recorder as rec
 
 PKG_DIR = Path(__file__).resolve().parent
 STATIC_DIR = PKG_DIR / "static"
@@ -108,6 +116,7 @@ def project_open(req: OpenReq) -> dict[str, Any]:
         p = open_project(Path(req.folder))
     except (FileNotFoundError, ValueError) as exc:
         raise _bad(exc) from exc
+    _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
     return _project_json(p)
@@ -121,6 +130,7 @@ def project_create(req: CreateReq) -> dict[str, Any]:
         p = create_project(Path(req.folder.strip()), req.name, req.code, req.tests, [s.model_dump() for s in req.sessions])
     except (FileExistsError, OSError, ValueError) as exc:
         raise _bad(exc) from exc
+    _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
     return _project_json(p)
@@ -440,3 +450,145 @@ def calib_save(req: SaveReq) -> dict[str, Any]:
     card = Card(**scan["card"]) if scan.get("found") else None
     out = calib.save_calibration(p.folder / CALIB_DIR, calib.video_info(vp), req.t_s, idx, fit, setup, drift, card)
     return {"file": out.name, "drift": drift, **_calib_json(p)}
+
+
+# ------------------------------------------------------------------------------------- recording
+REC_DIR = "felvetelek"
+_REC: dict[str, Any] = {"recorder": None}
+
+
+def _make_source(index: int, width: int, height: int, fps: float):
+    """Camera frame source (replaced by a synthetic source in tests)."""
+    return rec.CameraSource(index, width, height, fps)
+
+
+def _release_camera() -> None:
+    r = _REC["recorder"]
+    if r is not None:
+        r.stop_camera()
+    _REC["recorder"] = None
+
+
+def _recorder() -> rec.Recorder:
+    r = _REC["recorder"]
+    if r is None:
+        raise HTTPException(status_code=409, detail="A kamera nincs elindítva")
+    return r
+
+
+@app.get("/api/record/cameras")
+def record_cameras() -> dict[str, Any]:
+    r = _REC["recorder"]
+    if r is not None and r.source is not None:
+        raise HTTPException(status_code=409, detail="Előbb állítsd le a futó kamerát")
+    cams = rec.list_cameras()
+    return {"cameras": cams}
+
+
+class CameraReq(BaseModel):
+    index: int = Field(default=0, ge=0, le=16)
+    width: int = Field(default=1920, ge=160, le=7680)
+    height: int = Field(default=1080, ge=120, le=4320)
+    fps: float = Field(default=30.0, ge=1, le=240)
+    stop_on_same_card: bool = True
+    max_seconds: float = Field(default=600.0, ge=5, le=7200)
+    auto: bool = True
+
+
+@app.post("/api/record/camera")
+def record_camera_start(req: CameraReq) -> dict[str, Any]:
+    p = _project()
+    _release_camera()
+    folder = p.folder
+    settings = rec.RecSettings(project_code=p.code, folder=folder, stop_on_same_card=req.stop_on_same_card,
+                               max_seconds=req.max_seconds)
+    r = rec.Recorder(settings, lambda key: folder / REC_DIR / key)
+    r.armed_auto = req.auto
+    try:
+        r.start(_make_source(req.index, req.width, req.height, req.fps))
+    except RuntimeError as exc:
+        raise _bad(exc) from exc
+    _REC["recorder"] = r
+    return r.status()
+
+
+@app.delete("/api/record/camera")
+def record_camera_stop() -> dict[str, Any]:
+    r = _REC["recorder"]
+    if r is not None:
+        r.stop_camera()
+    return record_status() if r is None else r.status()
+
+
+class RecSettingsReq(BaseModel):
+    auto: bool = True
+    stop_on_same_card: bool = True
+    max_seconds: float = Field(default=600.0, ge=5, le=7200)
+
+
+@app.post("/api/record/settings")
+def record_settings(req: RecSettingsReq) -> dict[str, Any]:
+    r = _recorder()
+    r.set_auto(req.auto)
+    with r.lock:
+        r.settings.stop_on_same_card = req.stop_on_same_card
+        r.settings.max_seconds = req.max_seconds
+    return r.status()
+
+
+class ManualReq(BaseModel):
+    animal: str
+    test: str
+    session: str
+
+
+@app.post("/api/record/start")
+def record_start(req: ManualReq) -> dict[str, Any]:
+    p = _project()
+    s = _session_or_400(p, req.session)
+    if not clean_part(req.animal) or not clean_part(req.test):
+        raise HTTPException(status_code=400, detail="Add meg az állatot és a tesztet")
+    try:
+        _recorder().manual_start(clean_part(req.animal), clean_part(req.test), s.key)
+    except RuntimeError as exc:
+        raise _bad(exc) from exc
+    return _recorder().status()
+
+
+@app.post("/api/record/stop")
+def record_stop() -> dict[str, Any]:
+    r = _recorder()
+    r.stop_recording()
+    return r.status()
+
+
+@app.get("/api/record/status")
+def record_status() -> dict[str, Any]:
+    r = _REC["recorder"]
+    if r is None:
+        return {"state": "off", "message": "A kamera nincs elindítva.", "warning": "", "history": [], "recording": None}
+    return r.status()
+
+
+@app.get("/api/record/stream.mjpg")
+async def record_stream() -> StreamingResponse:
+    async def frames():
+        while True:
+            r = _REC["recorder"]
+            if r is None or r.source is None:
+                break
+            jpg = await asyncio.to_thread(r.preview_jpeg)
+            if jpg:
+                yield b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n"
+            await asyncio.sleep(0.08)
+
+    return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame",
+                             headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/record/preview.jpg")
+def record_preview() -> Response:
+    jpg = _recorder().preview_jpeg()
+    if not jpg:
+        raise HTTPException(status_code=404, detail="Még nincs kép")
+    return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

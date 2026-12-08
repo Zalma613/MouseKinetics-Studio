@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const STEPS = ["projekt", "elokeszites", "kalibracio", "elemzes", "atnezes", "statisztika"];
+const STEPS = ["projekt", "elokeszites", "felvetel", "kalibracio", "elemzes", "atnezes", "statisztika"];
 const COL_LABELS = { Egyed_ID: "Állat", Csoport: "Csoport", Bevon: "Bevonva", Megjegyzes: "Megjegyzés", Dozis: "Dózis" };
 const TEST_LABELS = { letra: "Létra", hotpad: "Hotpad" };
 const COL_PLACEHOLDERS = { Egyed_ID: "pl. A1", Csoport: "pl. Kontroll", Megjegyzes: "", Dozis: "pl. 0" };
@@ -73,7 +73,8 @@ async function downloadPdf(path, body, statusId, fallbackName) {
 const STEP_INFO = {
   projekt: { label: "Projekt" },
   elokeszites: { label: "Előkészítés", ready: "Kártyák, markerek" },
-  kalibracio: { label: "Kalibráció", ready: "Létra bemérése" },
+  felvetel: { label: "Felvétel", ready: "Kamera, QR-indítás" },
+  kalibracio: { label: "Kalibráció", ready: "Nem kötelező" },
   elemzes: { label: "Elemzés", planned: true },
   atnezes: { label: "Átnézés", planned: true },
   statisztika: { label: "Statisztika", planned: true },
@@ -99,6 +100,8 @@ function updateGates() {
     if (step === "projekt") continue;
     if (STEP_INFO[step].planned) st.textContent = "Tervezett";
     else if (why) st.textContent = state.project ? "Állat kell hozzá" : "Projekt kell hozzá";
+    else if (step === "felvetel" && rc.status && rc.status.state === "recording") st.textContent = "Felvétel folyamatban";
+    else if (step === "felvetel" && rc.status && rc.status.state === "armed") st.textContent = "Kamera bekapcsolva";
     else if (step === "kalibracio" && cal.saved.length) st.textContent = `${cal.saved.length} mentett kalibráció`;
     else st.textContent = STEP_INFO[step].ready;
   }
@@ -246,8 +249,9 @@ function applyProject(p, keepTable = false) {
 
   const tests = p.tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }));
   const sessions = p.sessions.map((s) => ({ value: s.key, label: s.date ? `${s.name} (${s.date})` : s.name }));
-  for (const id of ["selCardTest", "selNameTest"]) fillSelect($(id), tests);
-  for (const id of ["selCardSession", "selNameSession"]) fillSelect($(id), sessions);
+  for (const id of ["selCardTest", "selNameTest", "selRecTest"]) fillSelect($(id), tests);
+  for (const id of ["selCardSession", "selNameSession", "selRecSession"]) fillSelect($(id), sessions);
+  fillRecAnimals();
   updatePrepAvailability();
   updateCardPreview();
   updateFilename();
@@ -396,6 +400,7 @@ function markDuplicates() {
 }
 
 function renderSummary() {
+  if ($("selRecAnimal")) fillRecAnimals();
   const named = state.rows.filter((r) => (r.Egyed_ID || "").trim());
   const inc = named.filter(isIncluded).length;
   const groups = new Set(named.map((r) => r.Csoport).filter(Boolean));
@@ -697,6 +702,133 @@ async function loadHealth() {
   }
 }
 
+
+/* ---------------------------------------------------------------- recording */
+const rc = { status: null, timer: null, liveOn: false };
+
+function fillRecAnimals() {
+  const ids = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r)).map((r) => r.Egyed_ID.trim());
+  fillSelect($("selRecAnimal"), ids.map((a) => ({ value: a, label: a })));
+}
+
+function fmtDuration(s) {
+  const t = Math.round(Number(s) || 0);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+}
+
+function renderRec(st) {
+  rc.status = st;
+  const on = st.state !== "off";
+  $("btnCamStart").classList.toggle("hidden", on);
+  $("btnCamStop").classList.toggle("hidden", !on);
+  for (const id of ["selCamera", "btnFindCameras", "selCamSize", "selCamFps"]) $(id).disabled = on;
+  for (const id of ["secLive", "secManual"]) $(id).classList.toggle("hidden", !on);
+  if (on && !rc.liveOn) {
+    $("imgLive").src = `/api/record/stream.mjpg?t=${Date.now()}`;
+    rc.liveOn = true;
+  } else if (!on && rc.liveOn) {
+    $("imgLive").removeAttribute("src");
+    rc.liveOn = false;
+  }
+  $("recState").dataset.state = st.state;
+  $("recMessage").textContent = st.message || "";
+  $("recWarning").textContent = st.warning || "";
+  $("btnRecStop").disabled = st.state !== "recording";
+  const r = st.recording;
+  $("recFacts").classList.toggle("hidden", !r);
+  if (r) {
+    factsHtml($("recFacts"), [
+      ["Fájl", r.file.split(/[\\/]/).pop()], ["Állat", r.animal], ["Teszt", TEST_LABELS[r.test] || r.test],
+      ["Hossz", fmtDuration(r.seconds)], ["Indító", r.trigger],
+    ]);
+  }
+  const hist = st.history || [];
+  $("secRecHistory").classList.toggle("hidden", !hist.length);
+  const body = $("tblRecHistory").tBodies[0];
+  body.innerHTML = "";
+  for (const h of hist) {
+    const tr = el("tr");
+    for (const v of [h.file.split(/[\\/]/).pop(), h.animal, h.session, fmtDuration(h.seconds), h.trigger, h.stop_reason]) tr.appendChild(el("td", { textContent: v }));
+    body.appendChild(tr);
+  }
+  updateGates();
+}
+
+async function pollRec() {
+  clearTimeout(rc.timer);
+  try {
+    renderRec(await (await api("/api/record/status")).json());
+  } catch (_) { /* server busy: try again */ }
+  if (rc.status && rc.status.state !== "off") rc.timer = setTimeout(pollRec, 500);
+}
+
+function recSettingsBody() {
+  return {
+    auto: $("chkRecAuto").checked,
+    stop_on_same_card: $("chkRecSameStop").checked,
+    max_seconds: Math.max(1, Number($("inpRecMax").value) || 10) * 60,
+  };
+}
+
+function bindRecording() {
+  $("btnFindCameras").addEventListener("click", async () => {
+    setStatus("stCamera", "Kamerák keresése…");
+    try {
+      const { cameras } = await (await api("/api/record/cameras")).json();
+      fillSelect($("selCamera"), cameras.map((c) => ({ value: String(c.index), label: `${c.label} (${c.width} × ${c.height})` })));
+      setStatus("stCamera", cameras.length ? `${cameras.length} kamera található.` : "Nem található kamera. Csatlakoztasd, és engedélyezd a kamerahozzáférést.", cameras.length ? "ok" : "error");
+    } catch (err) {
+      setStatus("stCamera", err.message, "error");
+    }
+  });
+  $("btnCamStart").addEventListener("click", async () => {
+    const [w, h] = $("selCamSize").value.split("x").map(Number);
+    setStatus("stCamera", "Kamera indítása…");
+    try {
+      const body = { index: Number($("selCamera").value) || 0, width: w, height: h, fps: Number($("selCamFps").value), ...recSettingsBody() };
+      renderRec(await (await api("/api/record/camera", { method: "POST", body: JSON.stringify(body) })).json());
+      setStatus("stCamera", "");
+      pollRec();
+    } catch (err) {
+      setStatus("stCamera", err.message, "error");
+    }
+  });
+  $("btnCamStop").addEventListener("click", async () => {
+    try {
+      await api("/api/record/camera", { method: "DELETE" });
+    } catch (err) {
+      setStatus("stCamera", err.message, "error");
+    }
+    pollRec();
+  });
+  for (const id of ["chkRecAuto", "chkRecSameStop", "inpRecMax"]) {
+    $(id).addEventListener("change", async () => {
+      if (!rc.status || rc.status.state === "off") return;
+      try {
+        renderRec(await (await api("/api/record/settings", { method: "POST", body: JSON.stringify(recSettingsBody()) })).json());
+      } catch (err) {
+        setStatus("stCamera", err.message, "error");
+      }
+    });
+  }
+  $("btnRecStop").addEventListener("click", async () => {
+    try {
+      renderRec(await (await api("/api/record/stop", { method: "POST" })).json());
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
+  $("btnRecManual").addEventListener("click", async () => {
+    const body = { animal: $("selRecAnimal").value, test: $("selRecTest").value, session: $("selRecSession").value };
+    try {
+      renderRec(await (await api("/api/record/start", { method: "POST", body: JSON.stringify(body) })).json());
+      setStatus("stRecManual", "");
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
+}
+
 function bind() {
   for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
@@ -886,10 +1018,12 @@ function bind() {
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
   bind();
+  bindRecording();
   setMode("create");
   fillSettings(null);
   showPage("projekt");
   updatePrepAvailability();
   updateGates();
+  pollRec(); // a camera may still be running from before a page reload
   loadHealth(); // device detection can take a few seconds (PyTorch import); never blocks the controls
 });

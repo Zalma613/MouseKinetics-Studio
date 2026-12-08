@@ -1,0 +1,393 @@
+"""Camera recording that starts when an ID card is shown.
+
+States: ``off`` (no camera) -> ``armed`` (preview, waiting for a card) -> ``recording`` -> ``armed`` ...
+
+- A valid card of this project, seen in two consecutive checks, starts a recording named after the card
+  (``<project>_<test>_<session>_<animal>_p<next trial>.mp4``). The card is still in view for a moment, so
+  the recording itself also begins with the card.
+- The same card shown again (after it was out of view for a while) stops the recording; another animal's
+  card stops it and starts the next one at once. Manual stop and a maximum length also stop it.
+- A manual start (animal / test / session chosen in the interface) works without a card.
+
+Frames come from a ``FrameSource`` (a camera, or a synthetic source in tests). The capture loop writes every
+frame; QR detection runs in its own thread on the newest frame a few times per second.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Optional, Protocol
+
+import cv2
+import numpy as np
+
+from ...core.naming import RecordingName
+from ..prep.qr_cards import Card, parse_card_payload
+
+LOG_FILE = "felvetelek.csv"
+
+
+class FrameSource(Protocol):
+    def read(self) -> tuple[bool, Optional[np.ndarray]]: ...
+    def release(self) -> None: ...
+    @property
+    def fps(self) -> float: ...
+
+
+class CameraSource:
+    def __init__(self, index: int, width: int = 1920, height: int = 1080, fps: float = 30.0) -> None:
+        self.cap = cv2.VideoCapture(index)
+        if not self.cap.isOpened():
+            raise RuntimeError(f"a(z) {index + 1}. kamera nem nyitható meg; macOS-en engedélyezd a kamerát a Rendszerbeállítások > Adatvédelem > Kamera alatt annak az alkalmazásnak, amelyből a programot indítottad")
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        self.cap.set(cv2.CAP_PROP_FPS, fps)
+        self._fps = float(self.cap.get(cv2.CAP_PROP_FPS) or fps) or fps
+
+    def read(self) -> tuple[bool, Optional[np.ndarray]]:
+        return self.cap.read()
+
+    def release(self) -> None:
+        self.cap.release()
+
+    @property
+    def fps(self) -> float:
+        return self._fps
+
+
+def list_cameras(max_index: int = 6) -> list[dict[str, Any]]:
+    """Probe camera indexes; opening a camera may show the OS permission prompt the first time."""
+    out = []
+    for i in range(max_index):
+        cap = cv2.VideoCapture(i)
+        try:
+            if not cap.isOpened():
+                continue
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            out.append({"index": i, "label": f"Kamera {i + 1}", "width": int(frame.shape[1]), "height": int(frame.shape[0])})
+        finally:
+            cap.release()
+    return out
+
+
+@dataclass
+class RecSettings:
+    project_code: str
+    folder: Path
+    stop_on_same_card: bool = True
+    max_seconds: float = 600.0
+    min_seconds: float = 3.0
+    card_absent_s: float = 1.5  # the card must leave the view this long before it can stop the recording
+
+
+@dataclass
+class Recording:
+    file: str
+    animal: str
+    test: str
+    session: str
+    trigger: str
+    started: str
+    seconds: float = 0.0
+    frames: int = 0
+    stop_reason: str = ""
+
+
+@dataclass
+class _Active:
+    rec: Recording
+    writer: Any
+    path: Path
+    card_payload: Optional[str]
+    t0: float
+    last_card_seen: float
+    card_left: bool = False
+
+
+class Recorder:
+    def __init__(self, settings: RecSettings, session_dir: Callable[[str], Path]) -> None:
+        self.settings = settings
+        self.session_dir = session_dir  # session key -> output folder
+        self.lock = threading.Lock()
+        self.source: Optional[FrameSource] = None
+        self.state = "off"
+        self.armed_auto = True
+        self.message = "A kamera nincs elindítva."
+        self.latest: Optional[np.ndarray] = None
+        self.latest_t = 0.0
+        self.last_card: Optional[Card] = None
+        self.last_card_payload: Optional[str] = None
+        self._pending_payload: Optional[str] = None
+        self._ignore_payload: Optional[str] = None  # the card that just stopped a recording, until it leaves the view
+        self._ignore_seen = 0.0
+        self.warning = ""
+        self._warning_t = 0.0
+        self._fps_probe: list[float] = []
+        self.active: Optional[_Active] = None
+        self.history: list[Recording] = []
+        self.fps = 30.0
+        self._stop_evt = threading.Event()
+        self._threads: list[threading.Thread] = []
+        self._qr = cv2.QRCodeDetector()
+
+    # ------------------------------------------------------------------ camera
+    def start(self, source: FrameSource) -> None:
+        self.stop_camera()
+        self.source = source
+        self.fps = max(1.0, min(120.0, float(getattr(source, "fps", 30.0) or 30.0)))
+        self._fps_probe = []
+        self._stop_evt.clear()
+        self.state = "armed"
+        self.message = "Kártyára vár." if self.armed_auto else "Kézi indításra vár."
+        self._threads = [threading.Thread(target=self._capture_loop, daemon=True),
+                         threading.Thread(target=self._detect_loop, daemon=True)]
+        for t in self._threads:
+            t.start()
+
+    def stop_camera(self) -> None:
+        self._stop_evt.set()
+        for t in self._threads:
+            t.join(timeout=3)
+        self._threads = []
+        with self.lock:
+            self._finish("kamera leállítva")
+        if self.source is not None:
+            self.source.release()
+        self.source = None
+        self.state = "off"
+        self.message = "A kamera nincs elindítva."
+        self.latest = None
+
+    # ------------------------------------------------------------------ loops
+    def _capture_loop(self) -> None:
+        while not self._stop_evt.is_set():
+            ok, frame = self.source.read() if self.source else (False, None)
+            if not ok or frame is None:
+                time.sleep(0.01)
+                continue
+            now = time.monotonic()
+            with self.lock:
+                self.latest, self.latest_t = frame, now
+                if len(self._fps_probe) < 40:  # measure the real frame rate on the first frames
+                    self._fps_probe.append(now)
+                    if len(self._fps_probe) == 40 and self.active is None:
+                        span = self._fps_probe[-1] - self._fps_probe[0]
+                        if span > 0:
+                            measured = 39.0 / span
+                            if abs(measured - self.fps) / self.fps > 0.1:
+                                self.fps = round(measured, 2)
+                a = self.active
+                if a is not None:
+                    a.writer.write(frame)
+                    a.rec.frames += 1
+                    a.rec.seconds = now - a.t0
+                    if a.rec.seconds >= self.settings.max_seconds:
+                        self._finish("elérte a maximális hosszt")
+
+    def _detect_loop(self) -> None:
+        last_t = 0.0
+        while not self._stop_evt.is_set():
+            time.sleep(0.05)
+            with self.lock:
+                frame, t = self.latest, self.latest_t
+            if frame is None or t == last_t:
+                continue
+            last_t = t
+            payload = self._decode(frame)
+            with self.lock:
+                self.on_card(payload, time.monotonic())
+
+    def _decode(self, frame: np.ndarray) -> Optional[str]:
+        small = frame
+        if frame.shape[1] > 1280:
+            f = 1280.0 / frame.shape[1]
+            small = cv2.resize(frame, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        try:
+            text, _, _ = self._qr.detectAndDecode(small)
+        except cv2.error:
+            return None
+        return text if text and parse_card_payload(text) else None
+
+    # ------------------------------------------------------------------ state machine (called with the lock held)
+    def _warn(self, text: str, now: float) -> None:
+        self.warning, self._warning_t = text, now
+
+    def on_card(self, payload: Optional[str], now: float) -> None:
+        if self.warning and now - self._warning_t > 4.0:
+            self.warning = ""
+        if self._ignore_payload is not None:
+            if payload == self._ignore_payload:
+                self._ignore_seen = now
+                return
+            if now - self._ignore_seen >= self.settings.card_absent_s:
+                self._ignore_payload = None
+        a = self.active
+        if a is not None and a.card_payload:
+            if payload == a.card_payload:
+                if a.card_left and self.settings.stop_on_same_card and now - a.t0 >= self.settings.min_seconds:
+                    self._finish("a kártya újra megjelent")
+                    self._ignore_payload, self._ignore_seen = payload, now
+                    self._pending_payload = None
+                    return
+                a.last_card_seen = now
+            elif now - a.last_card_seen >= self.settings.card_absent_s:
+                a.card_left = True
+        if payload is None:
+            self._pending_payload = None
+            return
+        card = parse_card_payload(payload)
+        self.last_card, self.last_card_payload = card, payload
+        if card.round and card.round.upper() != self.settings.project_code.upper():
+            self._warn(f"A kártya egy másik projekthez tartozik ({card.round}), nem indítok felvételt.", now)
+            return
+        if not self.armed_auto or (a is not None and payload == a.card_payload):
+            return
+        if self._pending_payload != payload:  # require two consecutive sightings
+            self._pending_payload = payload
+            return
+        if a is not None:
+            self._finish("új kártya: következő állat")
+        try:
+            self._begin(card.animal, card.test, card.time, "QR-kártya", payload, now)
+        except RuntimeError as exc:
+            self._warn(str(exc), now)
+        self._pending_payload = None
+
+    def _next_name(self, animal: str, test: str, session: str) -> Path:
+        folder = self.session_dir(session)
+        folder.mkdir(parents=True, exist_ok=True)
+        trial = 1
+        while True:
+            name = RecordingName(self.settings.project_code, test, session, animal, trial, "mp4").filename()
+            if not (folder / name).exists():
+                return folder / name
+            trial += 1
+
+    def _open_writer(self, path: Path, size: tuple[int, int]) -> Any:
+        for fourcc in ("avc1", "mp4v"):
+            w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), self.fps, size)
+            if w.isOpened():
+                return w
+            w.release()
+        raise RuntimeError("a videófájl nem hozható létre (nincs megfelelő kodek)")
+
+    def _begin(self, animal: str, test: str, session: str, trigger: str, payload: Optional[str], now: float) -> None:
+        frame = self.latest
+        if frame is None:
+            self.message = "Nincs kép a kamerából."
+            return
+        path = self._next_name(animal, test, session)
+        writer = self._open_writer(path, (frame.shape[1], frame.shape[0]))
+        rec = Recording(file=str(path.relative_to(self.settings.folder)), animal=animal, test=test, session=session,
+                        trigger=trigger, started=dt.datetime.now().isoformat(timespec="seconds"))
+        self.active = _Active(rec, writer, path, payload, now, now)
+        self.state = "recording"
+        self.message = f"Felvétel: {animal} · {test} · {session}"
+
+    def _finish(self, reason: str) -> None:
+        a = self.active
+        if a is None:
+            return
+        a.writer.release()
+        a.rec.stop_reason = reason
+        a.rec.seconds = round(a.rec.seconds, 2)
+        self.history.insert(0, a.rec)
+        self._append_log(a.rec)
+        self.active = None
+        if self.source is not None:
+            self.state = "armed"
+            self.message = f"Mentve: {Path(a.rec.file).name} ({reason}). " + ("Kártyára vár." if self.armed_auto else "")
+
+    def _append_log(self, rec: Recording) -> None:
+        log = self.settings.folder / LOG_FILE
+        new = not log.exists()
+        with log.open("a", newline="", encoding="utf-8-sig" if new else "utf-8") as fh:
+            w = csv.writer(fh, delimiter=";")
+            if new:
+                w.writerow(["Fajl", "Egyed_ID", "Teszt", "Meresi_alkalom", "Inditas", "Hossz_mp", "Kepkocka", "Indito", "Leallas_oka"])
+            w.writerow([rec.file, rec.animal, rec.test, rec.session, rec.started, f"{rec.seconds:.2f}", rec.frames, rec.trigger, rec.stop_reason])
+
+    # ------------------------------------------------------------------ public controls
+    def manual_start(self, animal: str, test: str, session: str) -> None:
+        with self.lock:
+            if self.source is None:
+                raise RuntimeError("előbb indítsd el a kamerát")
+            if self.active is not None:
+                self._finish("kézi újraindítás")
+            self._begin(animal, test, session, "kézi", None, time.monotonic())
+
+    def stop_recording(self) -> None:
+        with self.lock:
+            self._finish("kézi leállítás")
+
+    def set_auto(self, on: bool) -> None:
+        with self.lock:
+            self.armed_auto = on
+            if self.state == "armed":
+                self.message = "Kártyára vár." if on else "Kézi indításra vár."
+
+    def status(self) -> dict[str, Any]:
+        with self.lock:
+            a = self.active
+            return {
+                "state": self.state, "message": self.message, "warning": self.warning, "auto": self.armed_auto,
+                "fps": round(self.fps, 2),
+                "recording": None if a is None else {**a.rec.__dict__, "seconds": round(a.rec.seconds, 1)},
+                "last_card": None if self.last_card is None else self.last_card.__dict__,
+                "history": [r.__dict__ for r in self.history[:50]],
+                "settings": {"stop_on_same_card": self.settings.stop_on_same_card, "max_seconds": self.settings.max_seconds},
+            }
+
+    def preview_jpeg(self, max_w: int = 960) -> Optional[bytes]:
+        with self.lock:
+            frame = None if self.latest is None else self.latest.copy()
+            rec = self.active is not None
+            elapsed = self.active.rec.seconds if self.active else 0.0
+        if frame is None:
+            return None
+        f = min(1.0, max_w / frame.shape[1])
+        img = cv2.resize(frame, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else frame
+        if rec:
+            cv2.circle(img, (22, 22), 9, (40, 40, 230), -1, cv2.LINE_AA)
+            cv2.putText(img, f"REC {int(elapsed // 60):02d}:{int(elapsed % 60):02d}", (38, 29), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                        (255, 255, 255), 2, cv2.LINE_AA)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        return buf.tobytes() if ok else None
+
+
+@dataclass
+class SyntheticSource:
+    """Test source: a grey frame, with an ID card QR pasted in during the given time windows."""
+
+    windows: list[tuple[float, float, str]] = field(default_factory=list)  # (start_s, end_s, payload)
+    size: tuple[int, int] = (640, 480)
+    rate: float = 25.0
+    t0: float = field(default_factory=time.monotonic)
+
+    @property
+    def fps(self) -> float:
+        return self.rate
+
+    def read(self) -> tuple[bool, Optional[np.ndarray]]:
+        from ..prep.qr_cards import qr_matrix  # noqa: PLC0415
+
+        time.sleep(1.0 / self.rate)
+        t = time.monotonic() - self.t0
+        frame = np.full((self.size[1], self.size[0], 3), 140, np.uint8)
+        for a, b, payload in self.windows:
+            if a <= t < b:
+                m = np.array(qr_matrix(payload))
+                q = np.kron(np.where(m, 0, 255).astype(np.uint8), np.ones((6, 6), np.uint8))
+                q = cv2.copyMakeBorder(q, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
+                frame[20:20 + q.shape[0], 20:20 + q.shape[1]] = q[:, :, None]
+        return True, frame
+
+    def release(self) -> None:
+        pass

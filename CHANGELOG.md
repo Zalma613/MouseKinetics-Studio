@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.3.0
+- New step Felvétel: live view from a connected camera (webcam, USB camera, iPhone as camera on macOS), resolution and frame-rate choice
+- Recording starts when an ID card of the project is shown; the file is named from the card and the trial number counts up (`p1`, `p2`, …)
+- Stops when the same card is shown again, on the stop button or at a maximum length; another animal's card closes the recording and starts the next one; cards of other projects are ignored with a warning
+- Manual start without a card (animal, test, session); recordings go to `felvetelek/<session>/`, with a `felvetelek.csv` log
+- Kalibráció is marked optional: recordings without markers are analysed from the ladder's rungs, as before
+
 ## v0.2.0
 - Kalibráció: ladder model per project (default or imported `ladder_model.json`), marker layout table (ID, x, y in mm), marker size and dictionary
 - Video loading with resolution / fps / duration and ID-card QR detection in the first 10 s

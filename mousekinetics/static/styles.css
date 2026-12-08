@@ -996,3 +996,53 @@ h1[tabindex="-1"]:focus {
 .badge-warn {
   color: var(--warn);
 }
+
+/* ------------------------------------------------------------------ recording */
+.page-head p.note {
+  margin-top: var(--s3);
+  padding-left: var(--s3);
+  border-left: 3px solid var(--accent);
+  color: var(--text);
+}
+
+.rec-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 0 var(--s3);
+  font-weight: 500;
+}
+
+.rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.rec-state[data-state="armed"] .rec-dot {
+  background: var(--accent);
+}
+
+.rec-state[data-state="recording"] .rec-dot {
+  background: var(--danger);
+  animation: rec-blink 1.2s steps(2, start) infinite;
+}
+
+@keyframes rec-blink {
+  to { visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec-state[data-state="recording"] .rec-dot { animation: none; }
+}
+
+.live-view {
+  max-width: 960px;
+  aspect-ratio: 16 / 9;
+}
+
+.live-view img {
+  height: 100%;
+  object-fit: contain;
+}

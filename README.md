@@ -13,7 +13,8 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 |---|---|---|
 | Projekt | ✅ | open / create a project (one experiment), measurement sessions, animal table with spreadsheet-style entry (`allatok.csv`) |
 | Előkészítés | ✅ | ID cards with a QR code (PDF), ArUco marker sheet at exact size (PDF), recording file-name scheme |
-| Kalibráció | ✅ | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection |
+| Felvétel | ✅ | records from a connected camera; starts when an ID card is shown, names the file from the card, stops on the same card again, the next animal's card, a button or a maximum length |
+| Kalibráció | optional | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection; without markers the analysis finds the ladder from its rungs as before |
 | Elemzés | planned | batch ladder / hot-plate analysis on the GPU |
 | Átnézés | planned | digital-twin replay and slip review |
 | Statisztika | planned | mixed models, Kaplan–Meier, FDR, figures and PDF report |
@@ -35,6 +36,8 @@ Closing the desktop window stops the program. Light / dark mode is chosen at the
   mousekinetics_project.json   name, project identifier (short code), tests, measurement sessions (name + date)
   allatok.csv                  Egyed_ID;Csoport;Bevon;Megjegyzes (+ any extra columns, e.g. Dozis)
   letramodell.json             optional own ladder model (otherwise the bundled default)
+  felvetelek/<session>/        recordings from the Felvétel step (<project id>_<test>_<session>_<animal>_p<trial>.mp4)
+  felvetelek.csv               one line per recording: file, animal, test, session, start, length, trigger, stop reason
   kalibracio/<video>.json      saved calibrations: homography image <-> ladder plane (mm), accuracy, camera check
 ```
 
@@ -44,7 +47,8 @@ Ladder plane: millimetres on the camera-facing side, `x` along the ladder from t
 
 ## ID cards and markers
 
-- **ID card:** shown to the camera for 2–3 s at the start of every recording. The QR text is
+- **ID card:** shown to the camera for 2–3 s at the start of every recording. In the Felvétel step the
+  card itself starts the recording; showing it again (after it left the view) stops it. The QR text is
   `MKS1|<project id>|<test>|<session>|<animal ID>|<group>|<date>`.
 - **File-name scheme** (when a card was missed): `<project id>_<test>_<session>_<animal>_p<trial>.<ext>`,
   e.g. `EXP3_letra_Kiindulas_B14_p1.MOV`; repeats are `p2`, `p3`.

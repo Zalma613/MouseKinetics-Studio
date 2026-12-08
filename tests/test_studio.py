@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -330,3 +331,122 @@ class TestApi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRecording(unittest.TestCase):
+    """QR-triggered recording: the state machine step by step, then the threads with a synthetic camera."""
+
+    def setUp(self) -> None:
+        from mousekinetics.modules.record import recorder  # noqa: PLC0415
+
+        self.rec = recorder
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_rec_"))
+        card = lambda a, code="EXP3": qr_cards.card_payload(qr_cards.Card(a, "K", "letra", "t0", code, "2027-01-12"))  # noqa: E731
+        self.pA, self.pB, self.pX = card("A1"), card("A2"), card("Z9", "MAS")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _recorder(self):
+        r = self.rec.Recorder(self.rec.RecSettings("EXP3", self.tmp, min_seconds=2.0, card_absent_s=1.0),
+                              lambda s: self.tmp / "felvetelek" / s)
+        r.latest = np.zeros((120, 160, 3), np.uint8)
+        return r
+
+    def test_state_machine(self) -> None:
+        r = self._recorder()
+        r.on_card(self.pA, 0.0)
+        self.assertIsNone(r.active)  # one sighting is not enough
+        r.on_card(self.pA, 0.1)
+        self.assertEqual(r.active.rec.file, str(Path("felvetelek/t0/EXP3_letra_t0_A1_p1.mp4")))
+        r.on_card(self.pA, 0.5)  # card still in view: keeps recording
+        r.on_card(None, 1.0)
+        r.on_card(None, 2.5)  # card gone long enough
+        r.on_card(self.pA, 3.0)
+        self.assertIsNone(r.active)
+        self.assertEqual(r.history[0].stop_reason, "a kártya újra megjelent")
+        r.on_card(self.pA, 3.1)
+        r.on_card(self.pA, 3.2)
+        self.assertIsNone(r.active)  # the stopping card does not restart until it leaves the view
+        r.on_card(None, 4.5)
+        r.on_card(self.pB, 4.6)
+        r.on_card(self.pB, 4.7)
+        self.assertEqual(r.active.rec.animal, "A2")
+        r.on_card(self.pA, 5.0)
+        r.on_card(self.pA, 5.1)  # another animal's card: next recording at once
+        self.assertEqual(r.active.rec.file, str(Path("felvetelek/t0/EXP3_letra_t0_A1_p2.mp4")))
+        self.assertEqual(r.history[0].stop_reason, "új kártya: következő állat")
+        r.on_card(self.pX, 6.0)
+        r.on_card(self.pX, 6.1)
+        self.assertEqual(r.active.rec.animal, "A1")  # other project's card ignored
+        self.assertIn("másik projekt", r.warning)
+        r.stop_recording()
+        log = (self.tmp / self.rec.LOG_FILE).read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual(len(log), 4)
+        self.assertTrue(log[0].startswith("Fajl;Egyed_ID"))
+
+    def test_manual_and_auto_off(self) -> None:
+        r = self._recorder()
+        r.set_auto(False)
+        r.on_card(self.pA, 0.0)
+        r.on_card(self.pA, 0.1)
+        self.assertIsNone(r.active)
+        with self.assertRaises(RuntimeError):
+            r.manual_start("A1", "letra", "t0")  # camera not started
+        r.source = object()
+        r.manual_start("A9", "letra", "t0")
+        self.assertEqual(r.active.rec.trigger, "kézi")
+        r.stop_recording()
+        self.assertEqual(r.history[0].stop_reason, "kézi leállítás")
+
+    def test_threads_write_a_playable_video(self) -> None:
+        src = self.rec.SyntheticSource(windows=[(0.3, 1.0, self.pA), (3.0, 3.6, self.pA)], rate=25.0)
+        r = self.rec.Recorder(self.rec.RecSettings("EXP3", self.tmp, min_seconds=1.5, card_absent_s=1.0),
+                              lambda s: self.tmp / "felvetelek" / s)
+        r.start(src)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and not r.history:
+            time.sleep(0.1)
+        r.stop_camera()
+        self.assertEqual(len(r.history), 1, r.status())
+        h = r.history[0]
+        self.assertEqual(h.stop_reason, "a kártya újra megjelent")
+        cap = cv2.VideoCapture(str(self.tmp / h.file))
+        n = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        cap.release()
+        self.assertGreater(n, 25)
+        self.assertAlmostEqual(h.seconds, h.frames / 25.0, delta=0.6)
+
+    def test_api(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        client = TestClient(app_mod.app)
+        app_mod._STATE["project"] = None
+        self.assertEqual(client.post("/api/record/camera", json={}).status_code, 409)  # no project
+        client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "P", "code": "EXP3",
+                                                 "tests": ["letra"], "sessions": [{"name": "t0"}]})
+        self.assertEqual(client.get("/api/record/status").json()["state"], "off")
+        self.assertEqual(client.post("/api/record/stop").status_code, 409)
+        src = self.rec.SyntheticSource(rate=25.0)
+        with mock.patch.object(app_mod, "_make_source", return_value=src):
+            st = client.post("/api/record/camera", json={"index": 0, "auto": False}).json()
+        try:
+            self.assertEqual(st["state"], "armed")
+            deadline = time.monotonic() + 3
+            while client.get("/api/record/preview.jpg").status_code != 200 and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(client.post("/api/record/start", json={"animal": "A1", "test": "letra", "session": "nincs"}).status_code, 400)
+            st = client.post("/api/record/start", json={"animal": "A1", "test": "letra", "session": "t0"}).json()
+            self.assertEqual(st["state"], "recording")
+            time.sleep(0.4)
+            st = client.post("/api/record/stop").json()
+            self.assertEqual(st["history"][0]["file"], str(Path("felvetelek/t0/EXP3_letra_t0_A1_p1.mp4")))
+            st = client.post("/api/record/settings", json={"auto": True, "stop_on_same_card": False, "max_seconds": 60}).json()
+            self.assertTrue(st["auto"])
+            self.assertFalse(st["settings"]["stop_on_same_card"])
+        finally:
+            self.assertEqual(client.delete("/api/record/camera").json()["state"], "off")
+            app_mod._release_camera()
+        self.assertTrue((self.tmp / "p" / "felvetelek.csv").exists())

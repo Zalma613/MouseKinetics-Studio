@@ -28,10 +28,11 @@
         <ol class="steps">
           <li><button class="step" type="button" data-page="projekt"><span class="step-no">1</span><span class="step-text"><span class="step-name">Projekt</span><span class="step-state" data-state-for="projekt">Nincs megnyitva</span></span></button></li>
           <li><button class="step" type="button" data-page="elokeszites"><span class="step-no">2</span><span class="step-text"><span class="step-name">Előkészítés</span><span class="step-state" data-state-for="elokeszites">Kártyák, markerek</span></span></button></li>
-          <li><button class="step" type="button" data-page="kalibracio"><span class="step-no">3</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Létra bemérése</span></span></button></li>
-          <li><button class="step" type="button" data-page="elemzes" data-state="planned"><span class="step-no">4</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Tervezett</span></span></button></li>
-          <li><button class="step" type="button" data-page="atnezes" data-state="planned"><span class="step-no">5</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Tervezett</span></span></button></li>
-          <li><button class="step" type="button" data-page="statisztika" data-state="planned"><span class="step-no">6</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Tervezett</span></span></button></li>
+          <li><button class="step" type="button" data-page="felvetel"><span class="step-no">3</span><span class="step-text"><span class="step-name">Felvétel</span><span class="step-state">Kamera, QR-indítás</span></span></button></li>
+          <li><button class="step" type="button" data-page="kalibracio"><span class="step-no">4</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Nem kötelező</span></span></button></li>
+          <li><button class="step" type="button" data-page="elemzes" data-state="planned"><span class="step-no">5</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Tervezett</span></span></button></li>
+          <li><button class="step" type="button" data-page="atnezes" data-state="planned"><span class="step-no">6</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Tervezett</span></span></button></li>
+          <li><button class="step" type="button" data-page="statisztika" data-state="planned"><span class="step-no">7</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Tervezett</span></span></button></li>
         </ol>
       </nav>
 
@@ -272,16 +273,132 @@
 
         <nav class="page-foot" aria-label="Lépések">
           <button class="btn btn-quiet" type="button" data-goto="projekt">Vissza: Projekt</button>
-          <button class="btn btn-primary btn-next" type="button" data-goto="kalibracio">Tovább: Kalibráció</button>
+          <button class="btn btn-primary btn-next" type="button" data-goto="felvetel">Tovább: Felvétel</button>
         </nav>
       </section>
 
       <!-- 3–6 planned -->
+      <section class="page hidden" id="page-felvetel" aria-labelledby="h-felvetel">
+        <header class="page-head">
+          <div>
+            <h1 id="h-felvetel">Felvétel</h1>
+            <p>Felvétel a gépre kötött kamerával. Ha a kamera meglát egy ID-kártyát, a program elindítja a felvételt, és a kártyáról nevezi el a fájlt. A videók a projektmappa felvetelek mappájába kerülnek, mérési alkalmanként külön.</p>
+          </div>
+        </header>
+
+        <div class="section">
+          <div>
+            <h2>Kamera</h2>
+            <p class="lead">Válaszd ki a kamerát. macOS-en az első indításkor a rendszer engedélyt kér a kamerához.</p>
+            <div class="fields">
+              <div class="field span-2">
+                <label for="selCamera">Kamera</label>
+                <div class="path-row">
+                  <select id="selCamera"><option value="0">Kamera 1</option></select>
+                  <button class="btn" type="button" id="btnFindCameras">Kamerák keresése</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="selCamSize">Felbontás</label>
+                <select id="selCamSize">
+                  <option value="1920x1080">1920 × 1080</option>
+                  <option value="1280x720">1280 × 720</option>
+                  <option value="3840x2160">3840 × 2160</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="selCamFps">Képkocka/s</label>
+                <select id="selCamFps"><option value="30">30</option><option value="60">60</option><option value="25">25</option></select>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnCamStart">Kamera indítása</button>
+              <button class="btn hidden" type="button" id="btnCamStop">Kamera leállítása</button>
+            </div>
+            <p class="status" id="stCamera" role="status"></p>
+          </div>
+          <div>
+            <h2>Indítás és leállítás</h2>
+            <fieldset class="checks">
+              <legend>Automatikus vezérlés</legend>
+              <label><input type="checkbox" id="chkRecAuto" checked> Felvétel indítása, ha a kamera meglát egy ID-kártyát</label>
+              <label><input type="checkbox" id="chkRecSameStop" checked> Leállítás, ha ugyanaz a kártya újra megjelenik</label>
+            </fieldset>
+            <div class="fields" style="margin-top: var(--s4)">
+              <div class="field">
+                <label for="inpRecMax">Leghosszabb felvétel (perc)</label>
+                <input type="number" id="inpRecMax" min="1" max="120" step="1" value="10">
+              </div>
+            </div>
+            <p class="lead" style="margin-top: var(--s3)">Másik állat kártyája lezárja a futó felvételt, és azonnal indítja a következőt.</p>
+          </div>
+        </div>
+
+        <div class="section wide hidden" id="secLive">
+          <div>
+            <h2>Élőkép</h2>
+            <p class="rec-state" id="recState" data-state="armed" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="recMessage">Kártyára vár.</span></p>
+            <p class="status error" id="recWarning"></p>
+            <figure class="frame-view live-view">
+              <img id="imgLive" alt="A kamera élőképe">
+            </figure>
+            <dl class="facts hidden" id="recFacts"></dl>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnRecStop" disabled>Felvétel leállítása</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section hidden" id="secManual">
+          <div>
+            <h2>Kézi indítás</h2>
+            <p class="lead">Kártya nélkül is indíthatsz felvételt. A próba sorszámát a program a mappában lévő fájlokból adja.</p>
+            <div class="fields">
+              <div class="field">
+                <label for="selRecAnimal">Állat</label>
+                <select id="selRecAnimal"></select>
+              </div>
+              <div class="field">
+                <label for="selRecTest">Teszt</label>
+                <select id="selRecTest"></select>
+              </div>
+              <div class="field span-2">
+                <label for="selRecSession">Mérési alkalom</label>
+                <select id="selRecSession"></select>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn" type="button" id="btnRecManual">Felvétel indítása</button>
+            </div>
+            <p class="status" id="stRecManual" role="status"></p>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section wide hidden" id="secRecHistory">
+          <div>
+            <h2>Felvételek ebben a munkamenetben</h2>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblRecHistory">
+                <thead><tr><th scope="col">Fájl</th><th scope="col">Állat</th><th scope="col">Alkalom</th><th scope="col">Hossz</th><th scope="col">Indító</th><th scope="col">Leállás oka</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="lead">A teljes lista a projektmappa felvetelek.csv fájljában van.</p>
+          </div>
+        </div>
+
+        <nav class="page-foot" aria-label="Lépések">
+          <button class="btn btn-quiet" type="button" data-goto="elokeszites">Vissza: Előkészítés</button>
+          <button class="btn btn-primary btn-next" type="button" data-goto="kalibracio">Tovább: Kalibráció</button>
+        </nav>
+      </section>
       <section class="page hidden" id="page-kalibracio" aria-labelledby="h-kalibracio">
         <header class="page-head">
           <div>
             <h1 id="h-kalibracio">Kalibráció</h1>
             <p>A program a létrán lévő ArUco-markerekből kiszámolja, hol van a felvételen a létra milliméterre pontosan. Egy kalibráció egy kamerabeállításra érvényes.</p>
+            <p class="note">Nem kötelező. Marker nélküli felvételeken az elemzés a létrát a korábbi módon, a fokokból és a kapukból ismeri fel; a kalibráció csak pontosabb, milliméteres eredményt ad.</p>
           </div>
         </header>
 
@@ -373,7 +490,7 @@
         </div>
 
         <nav class="page-foot" aria-label="Lépések">
-          <button class="btn btn-quiet" type="button" data-goto="elokeszites">Vissza: Előkészítés</button>
+          <button class="btn btn-quiet" type="button" data-goto="felvetel">Vissza: Felvétel</button>
           <button class="btn btn-primary btn-next" type="button" data-goto="elemzes">Tovább: Elemzés</button>
         </nav>
       </section>
