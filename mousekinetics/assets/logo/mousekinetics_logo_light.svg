@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 320" width="980" height="320">
+  <g transform="translate(24, 40) scale(0.46875)">
+    <rect x="16" y="16" width="480" height="480" rx="108" fill="#121214"/>
+    <rect x="17" y="17" width="478" height="478" rx="107" fill="none" stroke="#27272a" stroke-width="3"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 80 132 L 80 80 L 132 80 M 380 80 L 432 80 L 432 132 M 80 380 L 80 432 L 132 432 M 380 432 L 432 432 L 432 380" stroke="#71717a" stroke-width="8"/>
+    <path d="M 110 100 L 110 120 M 100 110 L 120 110" stroke="#a1a1aa" stroke-width="5"/>
+  </g>
+  <g transform="translate(264.0, 264.0) rotate(-45) scale(0.95)">
+    <path d="M -114 -7 C -146 -12, -166 28, -206 24 C -208 20, -204 16, -200 17 C -166 19, -148 -18, -114 7 Z" fill="#ffffff"/>
+    <path d="M 168 0 C 162 -16, 138 -32, 106 -38 C 114 -68, 90 -84, 68 -72 C 56 -65, 54 -48, 62 -36 C 24 -58, -38 -62, -82 -40 C -108 -26, -122 -12, -122 0 C -122 12, -108 26, -82 40 C -38 62, 24 58, 62 36 C 54 48, 56 65, 68 72 C 90 84, 114 68, 106 38 C 138 32, 162 16, 168 0 Z" fill="#ffffff"/>
+  </g>
+  <g fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="368.8,159.2 328.5,199.5 274.7,253.3 223.7,304.3 187.4,340.6"/>
+    <path d="M 187.4 340.6 C 157.9 356.7, 167.3 393.0, 143.1 414.5"/>
+    <line x1="328.5" y1="199.5" x2="289.5" y2="176.7"/>
+    <line x1="328.5" y1="199.5" x2="351.3" y2="238.5"/>
+  </g>
+  <g fill="none" stroke="#18181b" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="368.8,159.2 328.5,199.5 274.7,253.3 223.7,304.3 187.4,340.6"/>
+    <path d="M 187.4 340.6 C 157.9 356.7, 167.3 393.0, 143.1 414.5"/>
+    <line x1="328.5" y1="199.5" x2="289.5" y2="176.7"/>
+    <line x1="328.5" y1="199.5" x2="351.3" y2="238.5"/>
+  </g>
+  <g>
+    <circle cx="368.8" cy="159.2" r="6.8" fill="#18181b" stroke="#ffffff" stroke-width="3.2"/>
+    <circle cx="368.8" cy="159.2" r="2.3" fill="#ffffff"/>
+    <circle cx="289.5" cy="176.7" r="7.0" fill="#18181b" stroke="#ffffff" stroke-width="3.2"/>
+    <circle cx="289.5" cy="176.7" r="2.4" fill="#ffffff"/>
+    <circle cx="351.3" cy="238.5" r="7.0" fill="#18181b" stroke="#ffffff" stroke-width="3.2"/>
+    <circle cx="351.3" cy="238.5" r="2.4" fill="#ffffff"/>
+    <circle cx="328.5" cy="199.5" r="8.5" fill="#18181b" stroke="#ffffff" stroke-width="3.2"/>
+    <circle cx="328.5" cy="199.5" r="2.9" fill="#ffffff"/>
+    <circle cx="274.7" cy="253.3" r="8.8" fill="#18181b" stroke="#ffffff" stroke-width="3.2"/>
+    <circle cx="274.7" cy="253.3" r="3.0" fill="#ffffff"/>
+    <circle cx="223.7" cy="304.3" r="8.5" fill="#18181b" stroke="#ffffff" stroke-width="3.2"/>
+    <circle cx="223.7" cy="304.3" r="2.9" fill="#ffffff"/>
+    <circle cx="187.4" cy="340.6" r="6.8" fill="#18181b" stroke="#ffffff" stroke-width="3.2"/>
+    <circle cx="187.4" cy="340.6" r="2.3" fill="#ffffff"/>
+    <circle cx="143.1" cy="414.5" r="5.1" fill="#18181b" stroke="#ffffff" stroke-width="3.2"/>
+    <circle cx="143.1" cy="414.5" r="2.0" fill="#ffffff"/>
+  </g>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif">
+    <text x="300" y="168" font-size="88" letter-spacing="-2.5">
+      <tspan font-weight="700" fill="#121214">Mouse</tspan><tspan font-weight="300" fill="#52525b">Kinetics</tspan>
+    </text>
+    <text x="304" y="218" font-size="25" font-weight="600" letter-spacing="8" fill="#71717a">STUDIO</text>
+  </g>
+</svg>

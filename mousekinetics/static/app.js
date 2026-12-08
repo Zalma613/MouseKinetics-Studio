@@ -1,7 +1,14 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const state = { project: null, columns: [], rows: [], presets: {}, dirty: false };
+const STEPS = ["projekt", "elokeszites", "kalibracio", "elemzes", "atnezes", "statisztika"];
+const COL_LABELS = { Egyed_ID: "Állat", Csoport: "Csoport", Bevon: "Bevonva", Megjegyzes: "Megjegyzés", Dozis: "Dózis" };
+const TEST_LABELS = { letra: "Létra", hotpad: "Hotpad" };
+const COL_PLACEHOLDERS = { Egyed_ID: "pl. A1", Csoport: "pl. Kontroll", Megjegyzes: "", Dozis: "pl. 0" };
+const state = {
+  project: null, columns: [], rows: [], presets: {}, saving: false, mode: "create",
+  today: (() => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); })(),
+};
 
 /* ---------------------------------------------------------------- helpers */
 function setStatus(id, text, kind) {
@@ -17,7 +24,8 @@ async function api(path, options = {}) {
     let msg = `A kérés nem sikerült (${res.status}).`;
     try {
       const j = await res.json();
-      msg = typeof j.detail === "string" ? j.detail : msg;
+      if (typeof j.detail === "string") msg = j.detail;
+      else if (Array.isArray(j.detail) && j.detail[0] && j.detail[0].msg) msg = j.detail[0].msg;
     } catch (_) { /* not JSON */ }
     throw new Error(msg.charAt(0).toUpperCase() + msg.slice(1));
   }
@@ -32,20 +40,15 @@ function debounce(fn, ms) {
   };
 }
 
-function splitList(text) {
-  return text.split(",").map((s) => s.trim()).filter(Boolean);
-}
+const splitList = (text) => text.split(",").map((s) => s.trim()).filter(Boolean);
+const isIncluded = (r) => !["nem", "0", "false", "n", "no"].includes((r.Bevon || "igen").trim().toLowerCase());
+const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
 
-function fillSelect(sel, values) {
+function fillSelect(sel, items) {
   const keep = sel.value;
   sel.innerHTML = "";
-  for (const v of values) {
-    const o = document.createElement("option");
-    o.value = v;
-    o.textContent = v;
-    sel.appendChild(o);
-  }
-  if (values.includes(keep)) sel.value = keep;
+  for (const it of items) sel.appendChild(el("option", { value: it.value, textContent: it.label }));
+  if (items.some((it) => it.value === keep)) sel.value = keep;
 }
 
 async function downloadPdf(path, body, statusId, fallbackName) {
@@ -54,9 +57,7 @@ async function downloadPdf(path, body, statusId, fallbackName) {
     const res = await api(path, { method: "POST", body: JSON.stringify(body) });
     const blob = await res.blob();
     const m = (res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = m ? m[1] : fallbackName;
+    const a = el("a", { href: URL.createObjectURL(blob), download: m ? m[1] : fallbackName });
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -67,124 +68,259 @@ async function downloadPdf(path, body, statusId, fallbackName) {
   }
 }
 
-const isIncluded = (r) => !["nem", "0", "false", "n", "no"].includes((r.Bevon || "igen").trim().toLowerCase());
-
 /* ---------------------------------------------------------------- navigation */
 function showPage(name) {
   for (const btn of document.querySelectorAll(".step")) {
     if (btn.dataset.page === name) btn.setAttribute("aria-current", "step");
     else btn.removeAttribute("aria-current");
   }
-  for (const page of document.querySelectorAll(".page")) {
-    page.classList.toggle("hidden", page.id !== `page-${name}`);
-  }
+  for (const page of document.querySelectorAll(".page")) page.classList.toggle("hidden", page.id !== `page-${name}`);
   window.scrollTo(0, 0);
+  const h = document.querySelector(`#page-${name} h1`);
+  if (h) {
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+  }
 }
 
-/* ---------------------------------------------------------------- project */
-function applyProject(p) {
-  state.project = p;
-  state.columns = p.animal_columns.length ? [...p.animal_columns] : ["Egyed_ID", "Csoport", "Bevon"];
-  if (!state.columns.includes("Bevon")) state.columns.push("Bevon");
-  state.rows = p.animals.map((r) => ({ ...r }));
-  state.dirty = false;
+/* ---------------------------------------------------------------- project settings form */
+function setMode(mode) {
+  state.mode = mode;
+  const edit = mode === "edit";
+  $("noProject").classList.toggle("hidden", edit);
+  $("fieldFolder").classList.toggle("hidden", edit);
+  $("btnSwitchProject").classList.toggle("hidden", !edit);
+  $("secAnimals").classList.toggle("hidden", !edit);
+  $("hSettings").textContent = edit ? "Projektbeállítások" : "Új projekt";
+  $("leadSettings").textContent = edit
+    ? `Mappa: ${state.project.folder}`
+    : "A mappába egy beállításfájl és egy üres állattábla kerül.";
+  $("btnSaveSettings").textContent = edit ? "Beállítások mentése" : "Projekt létrehozása";
+}
 
-  $("footProject").textContent = `${p.name} (${p.round_code})`;
+function sessionRow(s = { name: "", date: "" }) {
+  const tr = el("tr");
+  const tdName = el("td");
+  const name = el("input", { type: "text", value: s.name || "", placeholder: "pl. Kiindulás" });
+  name.setAttribute("aria-label", "Mérési alkalom neve");
+  tdName.appendChild(name);
+  const tdDate = el("td");
+  const date = el("input", { type: "date", value: s.date || "" });
+  date.setAttribute("aria-label", "Mérési alkalom dátuma");
+  tdDate.appendChild(date);
+  const tdDel = el("td", { className: "col-del" });
+  const del = el("button", { type: "button", className: "icon-btn", textContent: "×" });
+  del.setAttribute("aria-label", "Mérési alkalom törlése");
+  del.addEventListener("click", () => {
+    tr.remove();
+    if (!$("tblSessions").tBodies[0].rows.length) addSession();
+  });
+  tdDel.appendChild(del);
+  tr.append(tdName, tdDate, tdDel);
+  return tr;
+}
+
+function addSession(s) {
+  const tr = sessionRow(s);
+  $("tblSessions").tBodies[0].appendChild(tr);
+  return tr;
+}
+
+function readSettings() {
+  const tests = [...document.querySelectorAll(".chkTest")].filter((c) => c.checked).map((c) => c.value)
+    .concat(splitList($("inpOtherTests").value));
+  const sessions = [...$("tblSessions").tBodies[0].rows].map((tr) => {
+    const [n, d] = tr.querySelectorAll("input");
+    return { name: n.value.trim(), date: d.value };
+  }).filter((s) => s.name);
+  return { name: $("inpName").value.trim(), code: $("inpCode").value.trim(), tests, sessions };
+}
+
+function fillSettings(p) {
+  $("inpName").value = p ? p.name : "";
+  $("inpCode").value = p ? p.code : "";
+  const known = ["letra", "hotpad"];
+  for (const c of document.querySelectorAll(".chkTest")) c.checked = p ? p.tests.includes(c.value) : true;
+  $("inpOtherTests").value = p ? p.tests.filter((t) => !known.includes(t)).join(", ") : "";
+  $("tblSessions").tBodies[0].innerHTML = "";
+  const sess = p && p.sessions.length ? p.sessions : [{ name: "Kiindulás", date: state.today }];
+  for (const s of sess) addSession(s);
+}
+
+/* ---------------------------------------------------------------- project state */
+function applyProject(p, keepTable = false) {
+  state.project = p;
+  if (!keepTable) {
+    state.columns = p.animal_columns.length ? [...p.animal_columns] : ["Egyed_ID", "Csoport", "Bevon", "Megjegyzes"];
+    for (const c of ["Csoport", "Bevon"]) if (!state.columns.includes(c)) state.columns.push(c);
+    state.rows = p.animals.map((r) => ({ ...r }));
+    renderAnimals();
+  }
+  $("footProject").textContent = `${p.name} (${p.code})`;
   $("footProject").title = p.folder;
   document.querySelector('[data-state-for="projekt"]').textContent = p.name;
   document.querySelector('.step[data-page="projekt"]').dataset.state = "done";
+  setMode("edit");
+  if (!keepTable) fillSettings(p);
 
-  for (const id of ["selCardTest", "selNameTest"]) fillSelect($(id), p.tests);
-  for (const id of ["selCardTime", "selNameTime"]) fillSelect($(id), p.timepoints);
-  $("secAnimals").classList.remove("hidden");
-  renderAnimals();
+  const tests = p.tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }));
+  const sessions = p.sessions.map((s) => ({ value: s.key, label: s.date ? `${s.name} (${s.date})` : s.name }));
+  for (const id of ["selCardTest", "selNameTest"]) fillSelect($(id), tests);
+  for (const id of ["selCardSession", "selNameSession"]) fillSelect($(id), sessions);
   updatePrepAvailability();
   updateCardPreview();
   updateFilename();
+  renderSummary();
+}
+
+/* ---------------------------------------------------------------- animal sheet */
+function dataColumns() {
+  // Bevon is shown as the checkbox column, after the text columns
+  return state.columns.filter((c) => c !== "Bevon");
 }
 
 function renderAnimals() {
   const tbl = $("tblAnimals");
   tbl.innerHTML = "";
   const head = tbl.createTHead().insertRow();
-  for (const c of state.columns) {
-    const th = document.createElement("th");
-    th.scope = "col";
-    th.textContent = c === "Egyed_ID" ? "Állat (ID)" : c;
-    head.appendChild(th);
-  }
-  const thDel = document.createElement("th");
-  thDel.scope = "col";
-  thDel.innerHTML = '<span class="hidden">Törlés</span>';
+  for (const c of dataColumns()) head.appendChild(el("th", { scope: "col", textContent: COL_LABELS[c] || c }));
+  head.appendChild(el("th", { scope: "col", textContent: "Bevonva", className: "col-check" }));
+  const thDel = el("th", { scope: "col" });
+  thDel.appendChild(el("span", { className: "hidden", textContent: "Törlés" }));
   head.appendChild(thDel);
-
   const body = tbl.createTBody();
-  state.rows.forEach((row, i) => {
-    const tr = body.insertRow();
-    tr.classList.toggle("excluded", !isIncluded(row));
-    for (const c of state.columns) {
-      const td = tr.insertCell();
-      if (c === "Egyed_ID") td.className = "col-id";
-      let input;
-      if (c === "Bevon") {
-        input = document.createElement("select");
-        for (const v of ["igen", "nem"]) {
-          const o = document.createElement("option");
-          o.value = v;
-          o.textContent = v;
-          input.appendChild(o);
-        }
-        input.value = isIncluded(row) ? "igen" : "nem";
-      } else {
-        input = document.createElement("input");
-        input.type = "text";
-        input.value = row[c] || "";
-      }
-      input.setAttribute("aria-label", `${c}, ${i + 1}. sor`);
-      input.addEventListener("input", () => {
-        row[c] = input.value.trim();
-        state.dirty = true;
-        if (c === "Bevon") tr.classList.toggle("excluded", !isIncluded(row));
-        renderSummary();
-      });
-      td.appendChild(input);
-    }
-    const del = tr.insertCell();
-    del.className = "col-del";
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "icon-btn";
-    b.textContent = "×";
-    b.setAttribute("aria-label", `${row.Egyed_ID || "üres"} sor törlése`);
-    b.addEventListener("click", () => {
-      state.rows.splice(i, 1);
-      state.dirty = true;
-      renderAnimals();
-    });
-    del.appendChild(b);
-  });
+  for (const row of state.rows) body.appendChild(animalRow(row));
+  body.appendChild(animalRow(null)); // ghost row: typing into it creates the next animal
+  markDuplicates();
   renderSummary();
+}
+
+function animalRow(row) {
+  const ghost = row === null;
+  const tr = el("tr", { className: ghost ? "ghost" : "" });
+  tr._row = row;
+  if (!ghost) tr.classList.toggle("excluded", !isIncluded(row));
+  dataColumns().forEach((c) => {
+    const td = el("td", { className: c === "Egyed_ID" ? "col-id" : "" });
+    const inp = el("input", { type: "text", value: ghost ? "" : (row[c] || ""), placeholder: ghost ? (COL_PLACEHOLDERS[c] ?? "") : "" });
+    inp.dataset.col = c;
+    inp.setAttribute("aria-label", COL_LABELS[c] || c);
+    inp.addEventListener("input", () => onCellInput(tr, c, inp.value));
+    inp.addEventListener("keydown", onSheetKey);
+    td.appendChild(inp);
+    tr.appendChild(td);
+  });
+  const tdChk = el("td", { className: "col-check" });
+  const chk = el("input", { type: "checkbox", checked: ghost ? true : isIncluded(row) });
+  chk.dataset.col = "Bevon";
+  chk.setAttribute("aria-label", "Bevonva az elemzésbe");
+  chk.addEventListener("change", () => {
+    if (!tr._row) return;
+    tr._row.Bevon = chk.checked ? "igen" : "nem";
+    tr.classList.toggle("excluded", !chk.checked);
+    scheduleSave();
+  });
+  chk.addEventListener("keydown", onSheetKey);
+  tdChk.appendChild(chk);
+  tr.appendChild(tdChk);
+  const tdDel = el("td", { className: "col-del" });
+  const del = el("button", { type: "button", className: "icon-btn", textContent: "×", tabIndex: -1 });
+  del.setAttribute("aria-label", "Sor törlése");
+  del.addEventListener("click", () => {
+    if (!tr._row) return;
+    state.rows.splice(state.rows.indexOf(tr._row), 1);
+    tr.remove();
+    markDuplicates();
+    scheduleSave();
+  });
+  tdDel.appendChild(del);
+  tr.appendChild(tdDel);
+  return tr;
+}
+
+function onCellInput(tr, col, value) {
+  if (!tr._row) {
+    // first keystroke in the ghost row: it becomes a real animal, a new ghost row appears below
+    const row = Object.fromEntries(state.columns.map((c) => [c, ""]));
+    row.Bevon = "igen";
+    state.rows.push(row);
+    tr._row = row;
+    tr.classList.remove("ghost");
+    for (const inp of tr.querySelectorAll('input[type="text"]')) inp.placeholder = "";
+    tr.parentNode.appendChild(animalRow(null));
+  }
+  tr._row[col] = value.trim();
+  if (col === "Egyed_ID") markDuplicates();
+  scheduleSave();
+}
+
+function cellAt(r, c) {
+  const rows = $("tblAnimals").tBodies[0].rows;
+  if (r < 0 || r >= rows.length) return null;
+  const cells = rows[r].querySelectorAll("input");
+  return cells[Math.max(0, Math.min(c, cells.length - 1))] || null;
+}
+
+function onSheetKey(e) {
+  const inp = e.target;
+  const tr = inp.closest("tr");
+  const r = tr.sectionRowIndex;
+  const cells = [...tr.querySelectorAll("input")];
+  const c = cells.indexOf(inp);
+  const isText = inp.type === "text";
+  const atStart = !isText || (inp.selectionStart === 0 && inp.selectionEnd === 0);
+  const atEnd = !isText || inp.selectionEnd === inp.value.length;
+  let target = null;
+  if (e.key === "Enter" || (e.key === "ArrowDown" && !e.altKey)) {
+    if (e.key === "Enter" && inp.type === "checkbox") return; // Enter is not a toggle; Space is
+    target = cellAt(r + (e.key === "Enter" && e.shiftKey ? -1 : 1), c);
+    if (e.key === "Enter" && !e.shiftKey && tr.nextElementSibling && tr.nextElementSibling.classList.contains("ghost") && c > 0) {
+      target = cellAt(r + 1, 0); // finished a row: start the next one at its first cell
+    }
+  } else if (e.key === "ArrowUp") {
+    target = cellAt(r - 1, c);
+  } else if (e.key === "ArrowLeft" && atStart) {
+    target = cells[c - 1] || null;
+  } else if (e.key === "ArrowRight" && atEnd) {
+    target = cells[c + 1] || null;
+  } else {
+    return;
+  }
+  if (target) {
+    e.preventDefault();
+    target.focus();
+    if (target.type === "text") target.select();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+  }
+}
+
+function markDuplicates() {
+  const seen = new Map();
+  for (const tr of $("tblAnimals").tBodies[0].rows) {
+    if (!tr._row) continue;
+    const id = (tr._row.Egyed_ID || "").toUpperCase();
+    tr.classList.remove("dup");
+    if (!id) continue;
+    if (seen.has(id)) {
+      tr.classList.add("dup");
+      seen.get(id).classList.add("dup");
+    } else {
+      seen.set(id, tr);
+    }
+  }
 }
 
 function renderSummary() {
   const named = state.rows.filter((r) => (r.Egyed_ID || "").trim());
   const inc = named.filter(isIncluded).length;
   const groups = new Set(named.map((r) => r.Csoport).filter(Boolean));
-  const el = $("animalSummary");
-  el.innerHTML = "";
-  const parts = [[named.length, "állat"], [inc, "bevonva"], [groups.size, "csoport"]];
-  for (const [n, label] of parts) {
-    const s = document.createElement("span");
-    const b = document.createElement("b");
-    b.textContent = String(n);
-    s.append(b, ` ${label}`);
-    el.appendChild(s);
-  }
-  if (state.dirty) {
-    const s = document.createElement("span");
-    s.style.color = "var(--warn)";
-    s.textContent = "Nincs mentve";
-    el.appendChild(s);
+  const box = $("animalSummary");
+  box.innerHTML = "";
+  for (const [n, label] of [[named.length, "állat"], [inc, "bevonva"], [groups.size, "csoport"]]) {
+    const s = el("span");
+    s.append(el("b", { textContent: String(n) }), ` ${label}`);
+    box.appendChild(s);
   }
   $("footAnimals").textContent = state.project ? `${inc} bevonva / ${named.length}` : "–";
 }
@@ -198,24 +334,32 @@ function rowsToCsv() {
   return lines.join("\n") + "\n";
 }
 
-async function saveAnimals(csvText) {
+const scheduleSave = debounce(async () => {
+  renderSummary();
+  const dups = $("tblAnimals").querySelectorAll("tr.dup").length;
+  const missing = state.rows.some((r) => !(r.Egyed_ID || "").trim() && Object.values(r).some((v) => v && v !== "igen"));
+  if (dups) {
+    setStatus("stAnimals", "Két sorban ugyanaz az állatazonosító – javítsd, utána mentődik.", "error");
+    return;
+  }
+  if (missing) {
+    setStatus("stAnimals", "Egy sorból hiányzik az állatazonosító – ez a sor nem mentődik.", "error");
+  }
   try {
-    const p = await (await api("/api/project/animals", { method: "PUT", body: JSON.stringify({ csv_text: csvText }) })).json();
-    applyProject(p);
-    setStatus("stAnimals", "Állattábla mentve.", "ok");
-    return true;
+    const p = await (await api("/api/project/animals", { method: "PUT", body: JSON.stringify({ csv_text: rowsToCsv() }) })).json();
+    applyProject(p, true);
+    if (!missing) setStatus("stAnimals", "Mentve.", "ok");
   } catch (err) {
     setStatus("stAnimals", err.message, "error");
-    return false;
   }
-}
+}, 600);
 
 /* ---------------------------------------------------------------- preparation */
 function updatePrepAvailability() {
   const has = Boolean(state.project);
   $("needProject").classList.toggle("hidden", has);
-  for (const id of ["btnCards", "selCardTest", "selCardTime", "inpCardDate", "inpCardAnimals",
-    "selNameTest", "selNameTime", "inpNameAnimal", "inpNameTrial"]) {
+  for (const id of ["btnCards", "selCardTest", "selCardSession", "inpCardAnimals",
+    "selNameTest", "selNameSession", "inpNameAnimal", "inpNameTrial"]) {
     $(id).disabled = !has;
   }
   if (!has) $("outName").textContent = "Előbb nyiss meg egy projektet.";
@@ -227,10 +371,9 @@ const updateCardPreview = debounce(() => {
     && (!only.length || only.includes(r.Egyed_ID.toUpperCase())));
   const q = new URLSearchParams({
     animal: first ? first.Egyed_ID : "A1",
-    group: first ? (first.Csoport || "") : "",
-    test: $("selCardTest").value || "",
-    timepoint: $("selCardTime").value || "",
-    date: $("inpCardDate").value.trim(),
+    group: first ? (first.Csoport || "") : "Kontroll",
+    test: $("selCardTest").value || "letra",
+    session: $("selCardSession").value || "",
   });
   $("imgCard").src = `/api/prep/card-preview.svg?${q}`;
 }, 200);
@@ -248,13 +391,11 @@ const updateMarkerPreview = debounce(() => {
   const strip = $("markerStrip");
   strip.innerHTML = "";
   for (const id of ids.slice(0, 6)) {
-    const fig = document.createElement("figure");
-    const img = document.createElement("img");
-    img.src = `/api/prep/aruco-preview.svg?marker_id=${id}&dictionary=${encodeURIComponent(dict)}`;
-    img.alt = `ArUco marker ${id}`;
-    const cap = document.createElement("span");
-    cap.textContent = `ID ${id}`;
-    fig.append(img, cap);
+    const fig = el("figure");
+    fig.append(
+      el("img", { src: `/api/prep/aruco-preview.svg?marker_id=${id}&dictionary=${encodeURIComponent(dict)}`, alt: `ArUco marker ${id}` }),
+      el("span", { textContent: `ID ${id}` }),
+    );
     strip.appendChild(fig);
   }
   const size = Number($("inpArucoSize").value) || 25;
@@ -275,7 +416,7 @@ const updateFilename = debounce(async () => {
     const r = await (await api("/api/prep/filename", {
       method: "POST",
       body: JSON.stringify({
-        test: $("selNameTest").value, timepoint: $("selNameTime").value, animal, trial: Number($("inpNameTrial").value) || 1,
+        test: $("selNameTest").value, session: $("selNameSession").value, animal, trial: Number($("inpNameTrial").value) || 1,
       }),
     })).json();
     $("outName").textContent = r.filename;
@@ -292,16 +433,9 @@ async function loadHealth() {
     $("footVersion").textContent = `v${h.version}`;
     $("footDevice").textContent = h.device.label;
     $("footDevice").title = h.device.label;
-    fillSelect($("selArucoDict"), h.aruco_dictionaries);
+    fillSelect($("selArucoDict"), h.aruco_dictionaries.map((d) => ({ value: d, label: d })));
     state.presets = h.aruco_presets;
-    const sel = $("selArucoPreset");
-    sel.innerHTML = "";
-    for (const [key, p] of Object.entries(h.aruco_presets)) {
-      const o = document.createElement("option");
-      o.value = key;
-      o.textContent = p.label;
-      sel.appendChild(o);
-    }
+    fillSelect($("selArucoPreset"), Object.entries(h.aruco_presets).map(([k, p]) => ({ value: k, label: p.label })));
     updateMarkerPreview();
   } catch (_) {
     $("footDevice").textContent = "nem elérhető";
@@ -317,55 +451,79 @@ function bind() {
     try {
       const p = await (await api("/api/project/open", { method: "POST", body: JSON.stringify({ folder: $("inpOpenFolder").value.trim() }) })).json();
       applyProject(p);
-      setStatus("stOpen", `Megnyitva: ${p.name}`, "ok");
+      setStatus("stOpen", "");
+      setStatus("stSettings", `Megnyitva: ${p.name}`, "ok");
     } catch (err) {
       setStatus("stOpen", err.message, "error");
     }
   });
 
-  $("btnCreate").addEventListener("click", async () => {
-    const body = {
-      folder: $("inpNewFolder").value.trim(),
-      name: $("inpNewName").value.trim(),
-      round_code: $("inpNewRound").value.trim(),
-      tests: splitList($("inpNewTests").value),
-      timepoints: splitList($("inpNewTimes").value),
-    };
-    if (!body.folder || !body.name) {
-      setStatus("stCreate", "Add meg a mappát és a nevet.", "error");
-      return;
-    }
-    setStatus("stCreate", "Létrehozás…");
+  $("btnSwitchProject").addEventListener("click", () => {
+    setMode("create");
+    fillSettings(null);
+    $("inpFolder").value = "";
+    setStatus("stSettings", "");
+    $("inpOpenFolder").focus();
+  });
+
+  $("btnAddSession").addEventListener("click", () => {
+    const tr = addSession({ name: "", date: "" });
+    tr.querySelector("input").focus();
+  });
+
+  $("btnSaveSettings").addEventListener("click", async () => {
+    const body = readSettings();
     try {
-      const p = await (await api("/api/project/create", { method: "POST", body: JSON.stringify(body) })).json();
-      applyProject(p);
-      setStatus("stCreate", `Létrehozva: ${p.name}. Az állattáblát lent töltheted ki.`, "ok");
+      let p;
+      if (state.mode === "create") {
+        body.folder = $("inpFolder").value.trim();
+        if (!body.folder) throw new Error("Add meg a mappát.");
+        p = await (await api("/api/project/create", { method: "POST", body: JSON.stringify(body) })).json();
+        applyProject(p);
+        setStatus("stSettings", `Létrehozva: ${p.name}. Most írd be az állatokat lent.`, "ok");
+        const first = $("tblAnimals").querySelector("input");
+        if (first) first.focus();
+      } else {
+        p = await (await api("/api/project/settings", { method: "PUT", body: JSON.stringify(body) })).json();
+        applyProject(p, true);
+        setStatus("stSettings", "Beállítások mentve.", "ok");
+      }
     } catch (err) {
-      setStatus("stCreate", err.message, "error");
+      setStatus("stSettings", err.message, "error");
     }
   });
 
-  $("btnAddRow").addEventListener("click", () => {
-    state.rows.push(Object.fromEntries(state.columns.map((c) => [c, c === "Bevon" ? "igen" : ""])));
-    state.dirty = true;
+  $("btnAddCol").addEventListener("click", () => {
+    const name = $("inpNewCol").value.trim().replaceAll(";", " ");
+    if (!name) return;
+    if (state.columns.map((c) => c.toLowerCase()).includes(name.toLowerCase())) {
+      setStatus("stAnimals", `Már van ${name} oszlop.`, "error");
+      return;
+    }
+    const at = state.columns.indexOf("Bevon");
+    state.columns.splice(at < 0 ? state.columns.length : at, 0, name);
+    $("inpNewCol").value = "";
     renderAnimals();
-    const first = $("tblAnimals").querySelector("tbody tr:last-child input");
-    if (first) first.focus();
+    scheduleSave();
   });
-  $("btnSaveAnimals").addEventListener("click", () => saveAnimals(rowsToCsv()));
   $("btnPaste").addEventListener("click", async () => {
-    const text = $("txtPaste").value.replaceAll("\t", ";");
-    if (await saveAnimals(text)) $("txtPaste").value = "";
+    try {
+      const p = await (await api("/api/project/animals", { method: "PUT", body: JSON.stringify({ csv_text: $("txtPaste").value }) })).json();
+      applyProject(p);
+      $("txtPaste").value = "";
+      setStatus("stAnimals", "Beillesztve és mentve.", "ok");
+    } catch (err) {
+      setStatus("stAnimals", err.message, "error");
+    }
   });
 
   $("btnCards").addEventListener("click", () => {
     const only = splitList($("inpCardAnimals").value);
     downloadPdf("/api/prep/idcards.pdf", {
-      test: $("selCardTest").value, timepoint: $("selCardTime").value, date: $("inpCardDate").value.trim(),
-      animals: only.length ? only : null,
+      test: $("selCardTest").value, session: $("selCardSession").value, animals: only.length ? only : null,
     }, "stCards", "id_kartyak.pdf");
   });
-  for (const id of ["selCardTest", "selCardTime", "inpCardDate", "inpCardAnimals"]) $(id).addEventListener("input", updateCardPreview);
+  for (const id of ["selCardTest", "selCardSession", "inpCardAnimals"]) $(id).addEventListener("input", updateCardPreview);
 
   $("btnAruco").addEventListener("click", () => {
     const ids = splitList($("inpArucoIds").value).map(Number).filter((n) => Number.isInteger(n));
@@ -375,16 +533,13 @@ function bind() {
     }, "stAruco", "aruco.pdf");
   });
   for (const id of ["selArucoPreset", "inpArucoIds", "selArucoDict", "inpArucoSize"]) $(id).addEventListener("input", updateMarkerPreview);
-
-  for (const id of ["selNameTest", "selNameTime", "inpNameAnimal", "inpNameTrial"]) $(id).addEventListener("input", updateFilename);
-
-  window.addEventListener("beforeunload", (e) => {
-    if (state.dirty) e.preventDefault();
-  });
+  for (const id of ["selNameTest", "selNameSession", "inpNameAnimal", "inpNameTrial"]) $(id).addEventListener("input", updateFilename);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   bind();
+  setMode("create");
+  fillSettings(null);
   showPage("projekt");
   updatePrepAvailability();
   loadHealth(); // device detection can take a few seconds (PyTorch import); never blocks the controls

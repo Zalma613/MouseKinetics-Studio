@@ -6,13 +6,14 @@
 
 :root {
   color-scheme: dark;
-  --bg: #13171d;          /* window */
-  --surface: #1a1f27;     /* sections, rail */
-  --surface-2: #212833;   /* inputs, hover */
-  --line: #2b3340;
-  --line-strong: #3a4556;
-  --text: #e7ebf0;
-  --text-dim: #8e98a8;
+  /* neutral zinc greys, matching the logo; one teal accent */
+  --bg: #121214;          /* window (the icon's tile colour) */
+  --surface: #18181b;     /* rail, previews */
+  --surface-2: #232327;   /* inputs, hover */
+  --line: #2c2c31;
+  --line-strong: #3f3f46;
+  --text: #f4f4f5;
+  --text-dim: #a1a1aa;
   --accent: #5bc0be;      /* teal: the active step, primary actions, focus */
   --accent-strong: #7fd4d2;
   --accent-ink: #0d2a2a;
@@ -98,21 +99,13 @@ code {
 }
 
 .wordmark {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s2);
-  padding: 0 var(--s2);
+  padding: 0 var(--s1);
 }
 
-.wordmark strong {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.wordmark span {
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
+.wordmark img {
+  display: block;
+  width: 196px;
+  height: auto;
 }
 
 /* the workflow rail: a real sequence, so it is numbered */
@@ -375,7 +368,7 @@ textarea {
 
 input::placeholder,
 textarea::placeholder {
-  color: #6b7586;
+  color: #63636b;
 }
 
 input:hover,
@@ -627,6 +620,145 @@ details.paste[open] summary {
   word-break: break-all;
 }
 
+/* ------------------------------------------------------------------ project form extras */
+.span-2 {
+  grid-column: 1 / -1;
+}
+
+fieldset.checks {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s5);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.checks legend {
+  width: 100%;
+  margin-bottom: var(--s1);
+  padding: 0;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+fieldset.checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+fieldset.checks input[type="text"] {
+  flex: 1 1 220px;
+}
+
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+input[type="date"] {
+  color-scheme: dark;
+  width: 100%;
+  padding: 7px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.sub {
+  margin: var(--s5) 0 var(--s1);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.hint-line {
+  margin: 0 0 var(--s3);
+  max-width: 70ch;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+
+.table-wrap.narrow {
+  max-width: 720px;
+}
+
+.inline-input {
+  width: 220px !important;
+}
+
+/* spreadsheet-like animal table */
+.sheet td {
+  padding: 0;
+  border-right: 1px solid var(--line);
+}
+
+.sheet td:last-child {
+  border-right: 0;
+}
+
+.sheet td input[type="text"] {
+  border-radius: 0;
+  padding: 8px 10px;
+}
+
+.sheet td input[type="text"]:focus {
+  background: var(--surface-2);
+  border-color: var(--accent);
+  outline: none;
+}
+
+.sheet td.col-check {
+  width: 92px;
+  text-align: center;
+}
+
+.sheet tr.ghost td input[type="text"] {
+  font-style: italic;
+}
+
+.sheet tr.ghost td input[type="text"]:not(:focus)::placeholder {
+  color: #4f4f57;
+}
+
+.sheet tr.ghost .col-check input,
+.sheet tr.ghost .icon-btn {
+  visibility: hidden;
+}
+
+.sheet tr.excluded td input[type="text"] {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
+
+.sheet tr.dup td.col-id input {
+  color: var(--danger);
+}
+
+.sheet td.col-del {
+  width: 40px;
+}
+
+.page-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-top: var(--s4);
+  padding-top: var(--s5);
+}
+
+.page-foot .btn-next {
+  margin-left: auto;
+}
+
 /* ------------------------------------------------------------------ responsive + motion */
 @media (max-width: 1100px) {
   .section {
@@ -691,4 +823,8 @@ details.paste[open] summary {
       transform: translateY(4px);
     }
   }
+}
+
+h1[tabindex="-1"]:focus {
+  outline: none;
 }

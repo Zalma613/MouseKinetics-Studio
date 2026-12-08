@@ -10,7 +10,8 @@ import csv
 import io
 from pathlib import Path
 
-TEMPLATE_COLUMNS = ["Egyed_ID", "Csoport", "Allapot", "Dozis", "Bevon", "Megjegyzes"]
+BASE_COLUMNS = ["Egyed_ID", "Csoport", "Bevon", "Megjegyzes"]
+TEMPLATE_COLUMNS = ["Egyed_ID", "Csoport", "Dozis", "Bevon", "Megjegyzes"]
 
 
 def template_rows(n_groups: int = 2, per_group: int = 5, prefixes: list[str] | None = None) -> list[dict[str, str]]:
@@ -19,7 +20,7 @@ def template_rows(n_groups: int = 2, per_group: int = 5, prefixes: list[str] | N
     rows = []
     for g in prefixes[:n_groups]:
         for i in range(1, per_group + 1):
-            rows.append({"Egyed_ID": f"{g}{i}", "Csoport": g, "Allapot": "", "Dozis": "", "Bevon": "igen", "Megjegyzes": ""})
+            rows.append({"Egyed_ID": f"{g}{i}", "Csoport": g, "Dozis": "", "Bevon": "igen", "Megjegyzes": ""})
     return rows
 
 
@@ -29,6 +30,7 @@ def read_animals(path: Path) -> tuple[list[str], list[dict[str, str]]]:
 
 
 def parse_animals(text: str) -> tuple[list[str], list[dict[str, str]]]:
+    text = text.replace("\t", ";")  # pasted from a spreadsheet
     sample = text[:2048]
     delim = ";" if sample.count(";") >= sample.count(",") else ","
     reader = csv.DictReader(io.StringIO(text), delimiter=delim)

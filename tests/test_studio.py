@@ -75,16 +75,38 @@ class TestAnimalsAndProject(unittest.TestCase):
         self.assertEqual(len(template_rows(3, 4)), 12)
 
     def test_create_and_open(self) -> None:
-        p = create_project(self.tmp / "kor", "Teszt kör", "K9", ["letra"], ["t0", "t1"])
+        sessions = [{"name": "Kiindulás", "date": "2027-01-12"}, {"name": "2. hét", "date": "2027-01-26"}]
+        p = create_project(self.tmp / "proj", "Teszt projekt", "EXP9", ["létra"], sessions)
         self.assertTrue((p.folder / "allatok.csv").is_file())
-        q = open_project(self.tmp / "kor")
-        self.assertEqual((q.name, q.round_code, q.timepoints), ("Teszt kör", "K9", ["t0", "t1"]))
+        q = open_project(self.tmp / "proj")
+        self.assertEqual((q.name, q.code, q.tests), ("Teszt projekt", "EXP9", ["letra"]))
+        self.assertEqual([s.key for s in q.sessions], ["Kiindulas", "2-het"])
+        self.assertEqual(q.session("2. hét").date, "2027-01-26")
         cols, rows = q.animals()
-        self.assertEqual(len(rows), 10)
+        self.assertEqual(rows, [])  # a new project starts with an empty animal table
+        self.assertIn("Egyed_ID", cols)
         with self.assertRaises(FileExistsError):
-            create_project(self.tmp / "kor", "Megint")
+            create_project(self.tmp / "proj", "Megint")
         with self.assertRaises(FileNotFoundError):
             open_project(self.tmp)
+
+    def test_settings_validation(self) -> None:
+        with self.assertRaises(ValueError):
+            create_project(self.tmp / "a", "X", "EXP1", ["letra"], [{"name": "t0", "date": "2027-13-40"}])
+        with self.assertRaises(ValueError):
+            create_project(self.tmp / "b", "X", "EXP1", ["letra"], [{"name": "Első"}, {"name": "elso"}])
+        with self.assertRaises(ValueError):
+            create_project(self.tmp / "c", "X", "", ["letra"], [{"name": "t0"}])
+        with self.assertRaises(ValueError):
+            create_project(self.tmp / "d", "X", "EXP1", [], [{"name": "t0"}])
+        self.assertFalse((self.tmp / "a").exists())  # nothing written for an invalid project
+
+    def test_legacy_project_file(self) -> None:
+        (self.tmp / "old").mkdir()
+        (self.tmp / "old" / "mousekinetics_project.json").write_text(
+            '{"name": "Régi", "round_code": "K1", "tests": ["letra"], "timepoints": ["t0", "t1"]}', encoding="utf-8")
+        q = open_project(self.tmp / "old")
+        self.assertEqual((q.code, [s.name for s in q.sessions]), ("K1", ["t0", "t1"]))
 
 
 class TestPrep(unittest.TestCase):
@@ -161,31 +183,47 @@ class TestApi(unittest.TestCase):
         h = self.client.get("/api/health").json()
         self.assertEqual(h["version"], __version__)
         self.assertIn("letra", h["aruco_presets"])
-        self.assertEqual(self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "timepoint": "t0"}).status_code, 409)
-        r = self.client.post("/api/project/create", json={"folder": str(self.tmp / "k"), "name": "Próba", "round_code": "K2",
-                                                          "tests": ["létra"], "timepoints": ["t0"]})
+        self.assertEqual(self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "session": "t0"}).status_code, 409)
+        r = self.client.post("/api/project/create", json={
+            "folder": str(self.tmp / "k"), "name": "Próba", "code": "EXP2", "tests": ["létra"],
+            "sessions": [{"name": "Kiindulás", "date": "2027-01-12"}]})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["tests"], ["letra"])
-        r = self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport;Bevon\nX1;X;igen\nX2;X;nem\n"})
-        self.assertEqual(r.json()["included"], 1)
-        r = self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "timepoint": "t0"})
+        self.assertEqual(r.json()["sessions"][0]["key"], "Kiindulas")
+        self.assertEqual(r.json()["animals"], [])
+        bad = self.client.post("/api/project/create", json={"folder": str(self.tmp / "z"), "name": "", "code": "X",
+                                                            "tests": ["letra"], "sessions": [{"name": "t0"}]})
+        self.assertEqual(bad.status_code, 400)
+        r = self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID\tCsoport\tBevon\nX1\tX\tigen\nX2\tX\tnem\n"})
+        self.assertEqual(r.json()["included"], 1)  # tab-separated paste from a spreadsheet works
+        r = self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "session": "Kiindulás"})
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.content.startswith(b"%PDF"))
-        r = self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "timepoint": "t0", "animals": ["X2"]})
+        self.assertIn("Kiindulas", r.headers["content-disposition"])
+        self.assertEqual(self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "session": "nincs"}).status_code, 400)
+        r = self.client.post("/api/prep/idcards.pdf", json={"test": "letra", "session": "Kiindulas", "animals": ["X2"]})
         self.assertEqual(r.status_code, 400)  # excluded animal -> no card
+        r = self.client.put("/api/project/settings", json={"name": "Próba 2", "code": "EXP2", "tests": ["letra", "hotpad"],
+                                                           "sessions": [{"name": "Kiindulás", "date": "2027-01-12"},
+                                                                        {"name": "Záró", "date": "2027-02-20"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(r.json()["sessions"]), 2)
         r = self.client.post("/api/prep/aruco.pdf", json={"preset": "hotpad"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.client.post("/api/prep/aruco.pdf", json={}).status_code, 400)
-        r = self.client.post("/api/prep/filename", json={"test": "letra", "timepoint": "t0", "animal": "X1"})
-        self.assertEqual(r.json()["filename"], "K2_letra_t0_X1_p1.MOV")
+        r = self.client.post("/api/prep/filename", json={"test": "letra", "session": "Zaro", "animal": "X1"})
+        self.assertEqual(r.json()["filename"], "EXP2_letra_Zaro_X1_p1.MOV")
         self.assertEqual(self.client.get("/api/templates/animals.csv").status_code, 200)
         self.assertEqual(self.client.get("/").status_code, 200)
-        svg = self.client.get("/api/prep/card-preview.svg", params={"animal": "X1", "group": "X", "test": "letra", "timepoint": "t0"})
+        svg = self.client.get("/api/prep/card-preview.svg", params={"animal": "X1", "group": "X", "test": "letra", "session": "Zaro"})
         self.assertEqual(svg.headers["content-type"], "image/svg+xml")
         self.assertIn(">X1<", svg.text)
+        self.assertIn("2027-02-20", svg.text)
         self.assertEqual(self.client.get("/api/prep/aruco-preview.svg", params={"marker_id": 3}).status_code, 200)
         self.assertEqual(self.client.get("/api/prep/aruco-preview.svg", params={"marker_id": 99}).status_code, 400)
         self.assertEqual(self.client.get("/static/fonts/fonts.css").status_code, 200)
+        self.assertEqual(self.client.get("/brand/mousekinetics_logo_dark.svg").status_code, 200)
+        self.assertEqual(self.client.get("/favicon.ico").status_code, 200)
 
 
 if __name__ == "__main__":

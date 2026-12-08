@@ -4,12 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MouseKinetics Studio</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <div class="shell">
     <aside class="rail" aria-label="Munkafolyamat">
-      <div class="wordmark"><strong>MouseKinetics</strong><span>Studio</span></div>
+      <div class="wordmark"><img src="/brand/mousekinetics_logo_dark.svg" alt="MouseKinetics Studio" width="196" height="64"></div>
 
       <nav aria-label="Lépések">
         <ol class="steps">
@@ -38,59 +40,73 @@
         <header class="page-head">
           <div>
             <h1 id="h-projekt">Projekt</h1>
-            <p>Egy projekt egy kísérleti kör: egy mappa a gépeden, benne a beállítások és az állattábla. Minden további lépés ebből dolgozik.</p>
+            <p>Egy projekt egy kísérlet: egy mappa a gépeden, benne a beállítások és az állattábla. Minden további lépés ebből dolgozik.</p>
           </div>
+          <button class="btn btn-quiet hidden" type="button" id="btnSwitchProject">Másik projekt</button>
         </header>
 
-        <div class="section">
-          <div>
-            <h2>Meglévő projekt megnyitása</h2>
-            <p class="lead">Add meg a kör mappájának teljes útvonalát.</p>
-            <div class="fields">
-              <div class="field" style="grid-column: 1 / -1">
-                <label for="inpOpenFolder">Projektmappa</label>
-                <input type="text" id="inpOpenFolder" placeholder="a mappa teljes útvonala" autocomplete="off">
+        <div id="noProject">
+          <div class="section">
+            <div>
+              <h2>Meglévő projekt megnyitása</h2>
+              <p class="lead">Add meg a projekt mappájának teljes útvonalát.</p>
+              <div class="fields">
+                <div class="field span-2">
+                  <label for="inpOpenFolder">Projektmappa</label>
+                  <input type="text" id="inpOpenFolder" placeholder="a mappa teljes útvonala" autocomplete="off">
+                </div>
               </div>
+              <div class="actions">
+                <button class="btn btn-primary" type="button" id="btnOpen">Projekt megnyitása</button>
+              </div>
+              <p class="status" id="stOpen" role="status"></p>
             </div>
-            <div class="actions">
-              <button class="btn btn-primary" type="button" id="btnOpen">Projekt megnyitása</button>
-            </div>
-            <p class="status" id="stOpen" role="status"></p>
+            <div></div>
           </div>
-          <div></div>
         </div>
 
         <div class="section">
           <div>
-            <h2>Új projekt</h2>
-            <p class="lead">A mappába egy beállításfájl és egy kitölthető állattábla kerül. A teszteket és az időpontokat vesszővel válaszd el.</p>
+            <h2 id="hSettings">Új projekt</h2>
+            <p class="lead" id="leadSettings">A mappába egy beállításfájl és egy üres állattábla kerül.</p>
             <div class="fields">
-              <div class="field" style="grid-column: 1 / -1">
-                <label for="inpNewFolder">Mappa</label>
-                <input type="text" id="inpNewFolder" placeholder="új vagy üres mappa útvonala" autocomplete="off">
+              <div class="field span-2" id="fieldFolder">
+                <label for="inpFolder">Mappa</label>
+                <input type="text" id="inpFolder" placeholder="új vagy üres mappa útvonala" autocomplete="off">
               </div>
               <div class="field">
-                <label for="inpNewName">Név</label>
-                <input type="text" id="inpNewName" placeholder="pl. Kísérlet 3">
+                <label for="inpName">Projekt neve</label>
+                <input type="text" id="inpName" placeholder="pl. Létra és hotpad, 2027 tavasz">
               </div>
               <div class="field">
-                <label for="inpNewRound">Körkód</label>
-                <input type="text" id="inpNewRound" value="K1">
-                <span class="hint">A fájlnevek és a kártyák elején szerepel.</span>
+                <label for="inpCode">Projektazonosító</label>
+                <input type="text" id="inpCode" placeholder="pl. EXP3" maxlength="24">
+                <span class="hint">Rövid kód, ez kerül a fájlnevek és az ID-kártyák elejére.</span>
               </div>
-              <div class="field">
-                <label for="inpNewTests">Tesztek</label>
-                <input type="text" id="inpNewTests" value="letra, hotpad">
-              </div>
-              <div class="field">
-                <label for="inpNewTimes">Időpontok</label>
-                <input type="text" id="inpNewTimes" value="t0, t1">
-              </div>
+              <fieldset class="field span-2 checks">
+                <legend>Tesztek</legend>
+                <label><input type="checkbox" class="chkTest" value="letra" checked> Létra</label>
+                <label><input type="checkbox" class="chkTest" value="hotpad" checked> Hotpad</label>
+                <input type="text" id="inpOtherTests" placeholder="egyéb teszt (vesszővel elválasztva)" aria-label="Egyéb tesztek">
+              </fieldset>
+            </div>
+
+            <h3 class="sub">Mérési alkalmak</h3>
+            <p class="hint-line">Minden alkalom, amikor felvételt készítetek, pl. Kiindulás, 2. hét, Záró mérés. A dátum a kártyára kerül.</p>
+            <div class="table-wrap narrow">
+              <table class="grid-table" id="tblSessions">
+                <thead><tr><th scope="col">Név</th><th scope="col">Dátum</th><th scope="col"><span class="hidden">Törlés</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
             </div>
             <div class="actions">
-              <button class="btn btn-primary" type="button" id="btnCreate">Projekt létrehozása</button>
+              <button class="btn" type="button" id="btnAddSession">Alkalom hozzáadása</button>
             </div>
-            <p class="status" id="stCreate" role="status"></p>
+
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnSaveSettings">Projekt létrehozása</button>
+            </div>
+            <p class="status" id="stSettings" role="status"></p>
           </div>
           <div></div>
         </div>
@@ -98,27 +114,32 @@
         <div class="section wide hidden" id="secAnimals">
           <div>
             <h2>Állattábla</h2>
-            <p class="lead">Minden állat egy sor. A kizárt állatokra nem készül kártya, és kimaradnak az elemzésekből.</p>
+            <p class="lead">Írd be az állatokat soronként. Enterrel és a nyilakkal lehet a cellák között mozogni, a módosítások maguktól mentődnek. A kivett pipájú állatokra nem készül kártya, és kimaradnak az elemzésekből.</p>
             <p class="summary-line" id="animalSummary"></p>
             <div class="table-wrap">
-              <table class="grid-table" id="tblAnimals" aria-describedby="animalSummary"></table>
+              <table class="grid-table sheet" id="tblAnimals" aria-describedby="animalSummary"></table>
             </div>
             <div class="actions">
-              <button class="btn" type="button" id="btnAddRow">Sor hozzáadása</button>
-              <button class="btn btn-primary" type="button" id="btnSaveAnimals">Állattábla mentése</button>
-              <a class="btn btn-quiet" href="/api/templates/animals.csv" download>Üres sablon letöltése</a>
+              <label for="inpNewCol" class="hidden">Új oszlop neve</label>
+              <input type="text" id="inpNewCol" class="inline-input" placeholder="új oszlop, pl. Dózis">
+              <button class="btn" type="button" id="btnAddCol">Oszlop hozzáadása</button>
+              <a class="btn btn-quiet" href="/api/templates/animals.csv" download>Minta letöltése</a>
             </div>
             <p class="status" id="stAnimals" role="status"></p>
             <details class="paste">
               <summary>Beillesztés táblázatkezelőből</summary>
               <label for="txtPaste" class="hidden">Beillesztett táblázat</label>
-              <textarea id="txtPaste" spellcheck="false" placeholder="Egyed_ID;Csoport;Allapot;Dozis;Bevon&#10;A1;A;;;igen"></textarea>
+              <textarea id="txtPaste" spellcheck="false" placeholder="Egyed_ID;Csoport;Bevon&#10;A1;Kontroll;igen"></textarea>
               <div class="actions">
                 <button class="btn" type="button" id="btnPaste">Beillesztett adatok betöltése</button>
               </div>
             </details>
           </div>
         </div>
+
+        <nav class="page-foot" aria-label="Következő lépés">
+          <button class="btn btn-primary btn-next" type="button" data-goto="elokeszites">Tovább: Előkészítés</button>
+        </nav>
       </section>
 
       <!-- 2 Előkészítés -->
@@ -138,20 +159,15 @@
         <div class="section">
           <div>
             <h2>ID-kártyák</h2>
-            <p class="lead">Minden felvétel elején 2–3 másodpercig tartsátok a kamera elé. A QR-kódban benne van a kör, a teszt, az időpont és az állat.</p>
+            <p class="lead">Minden felvétel elején 2–3 másodpercig tartsátok a kamera elé. A QR-kódban benne van a projekt, a teszt, a mérési alkalom és az állat.</p>
             <div class="fields">
               <div class="field">
                 <label for="selCardTest">Teszt</label>
                 <select id="selCardTest"></select>
               </div>
               <div class="field">
-                <label for="selCardTime">Időpont</label>
-                <select id="selCardTime"></select>
-              </div>
-              <div class="field">
-                <label for="inpCardDate">Dátum</label>
-                <input type="text" id="inpCardDate" placeholder="ÉÉÉÉ-HH-NN">
-                <span class="hint">Üresen a mai nap.</span>
+                <label for="selCardSession">Mérési alkalom</label>
+                <select id="selCardSession"></select>
               </div>
               <div class="field">
                 <label for="inpCardAnimals">Csak ezek az állatok</label>
@@ -214,8 +230,8 @@
                 <select id="selNameTest"></select>
               </div>
               <div class="field">
-                <label for="selNameTime">Időpont</label>
-                <select id="selNameTime"></select>
+                <label for="selNameSession">Mérési alkalom</label>
+                <select id="selNameSession"></select>
               </div>
               <div class="field">
                 <label for="inpNameAnimal">Állat</label>
@@ -231,6 +247,11 @@
           </div>
           <div></div>
         </div>
+
+        <nav class="page-foot" aria-label="Lépések">
+          <button class="btn btn-quiet" type="button" data-goto="projekt">Vissza: Projekt</button>
+          <button class="btn btn-primary btn-next" type="button" data-goto="kalibracio">Tovább: Kalibráció</button>
+        </nav>
       </section>
 
       <!-- 3–6 planned -->
@@ -238,21 +259,40 @@
         <header class="page-head"><div><h1 id="h-kalibracio">Kalibráció</h1><p>A létra bemérése a felvételen.</p></div></header>
         <div class="planned"><p>Ez a lépés a következő kiadásokban érkezik:</p>
           <ul><li>a markerek automatikus felismerése a videóban;</li><li>milliméter-skála és fokpozíciók kézi pontkijelölés nélkül;</li><li>figyelmeztetés, ha a kamera elmozdult.</li></ul></div>
+      
+        <nav class="page-foot" aria-label="Lépések">
+          <button class="btn btn-quiet" type="button" data-goto="elokeszites">Vissza: Előkészítés</button>
+          <button class="btn btn-primary btn-next" type="button" data-goto="elemzes">Tovább: Elemzés</button>
+        </nav>
       </section>
       <section class="page hidden" id="page-elemzes" aria-labelledby="h-elemzes">
         <header class="page-head"><div><h1 id="h-elemzes">Elemzés</h1><p>Létra- és hotpad-felvételek kötegelt elemzése.</p></div></header>
         <div class="planned"><p>Ez a lépés a következő kiadásokban érkezik:</p>
           <ul><li>a videók automatikus szétválogatása a QR-kártyák alapján;</li><li>futtatás a gép GPU-ján, folyamatjelzővel;</li><li>eredmények a projektmappában.</li></ul></div>
+      
+        <nav class="page-foot" aria-label="Lépések">
+          <button class="btn btn-quiet" type="button" data-goto="kalibracio">Vissza: Kalibráció</button>
+          <button class="btn btn-primary btn-next" type="button" data-goto="atnezes">Tovább: Átnézés</button>
+        </nav>
       </section>
       <section class="page hidden" id="page-atnezes" aria-labelledby="h-atnezes">
         <header class="page-head"><div><h1 id="h-atnezes">Átnézés</h1><p>A program által talált események ellenőrzése.</p></div></header>
         <div class="planned"><p>Ez a lépés a következő kiadásokban érkezik:</p>
           <ul><li>videó és digitális iker egymás alatt;</li><li>félrelépések megerősítése vagy elvetése;</li><li>futások kiválasztása és exportálás.</li></ul></div>
+      
+        <nav class="page-foot" aria-label="Lépések">
+          <button class="btn btn-quiet" type="button" data-goto="elemzes">Vissza: Elemzés</button>
+          <button class="btn btn-primary btn-next" type="button" data-goto="statisztika">Tovább: Statisztika</button>
+        </nav>
       </section>
       <section class="page hidden" id="page-statisztika" aria-labelledby="h-statisztika">
         <header class="page-head"><div><h1 id="h-statisztika">Statisztika</h1><p>Csoport-összehasonlítás és jelentés.</p></div></header>
         <div class="planned"><p>Ez a lépés a következő kiadásokban érkezik:</p>
           <ul><li>kevert modell, Kaplan–Meier és többszörös tesztelési korrekció;</li><li>ábrák állatonként és csoportonként;</li><li>PDF-jelentés és vak validációs minta.</li></ul></div>
+      
+        <nav class="page-foot" aria-label="Lépések">
+          <button class="btn btn-quiet" type="button" data-goto="atnezes">Vissza: Átnézés</button>
+        </nav>
       </section>
     </main>
   </div>

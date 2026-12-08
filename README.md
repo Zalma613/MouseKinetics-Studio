@@ -11,7 +11,7 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 
 | Tab | Status | What it does |
 |---|---|---|
-| Projekt | ✅ | open / create a project (one experimental round), edit the animal table (`allatok.csv`) |
+| Projekt | ✅ | open / create a project (one experiment), measurement sessions, animal table with spreadsheet-style entry (`allatok.csv`) |
 | Előkészítés | ✅ | ID cards with a QR code (PDF), ArUco marker sheet at exact size (PDF), recording file-name scheme |
 | Kalibráció | planned | ArUco-based automatic ladder calibration |
 | Elemzés | planned | batch ladder / hot-plate analysis on the GPU |
@@ -28,9 +28,9 @@ python -m mousekinetics            # opens http://127.0.0.1:8010/ in the browser
 ## Project folder
 
 ```
-<round folder>/
-  mousekinetics_project.json   name, round code, tests, time points
-  allatok.csv                  Egyed_ID;Csoport;Allapot;Dozis;Bevon;Megjegyzes
+<project folder>/
+  mousekinetics_project.json   name, project identifier (short code), tests, measurement sessions (name + date)
+  allatok.csv                  Egyed_ID;Csoport;Bevon;Megjegyzes (+ any extra columns, e.g. Dozis)
 ```
 
 `Bevon=nem` excludes an animal everywhere (cards, analyses, statistics).
@@ -38,9 +38,9 @@ python -m mousekinetics            # opens http://127.0.0.1:8010/ in the browser
 ## ID cards and markers
 
 - **ID card:** shown to the camera for 2–3 s at the start of every recording. The QR text is
-  `MKS1|<round>|<test>|<time point>|<animal ID>|<group>|<date>`.
-- **File-name scheme** (when a card was missed): `<round>_<test>_<time point>_<animal>_p<trial>.<ext>`,
-  e.g. `K3_letra_t1_B14_p1.MOV`; repeats are `p2`, `p3`.
+  `MKS1|<project id>|<test>|<session>|<animal ID>|<group>|<date>`.
+- **File-name scheme** (when a card was missed): `<project id>_<test>_<session>_<animal>_p<trial>.<ext>`,
+  e.g. `EXP3_letra_Kiindulas_B14_p1.MOV`; repeats are `p2`, `p3`.
 - **ArUco sheet:** `DICT_4X4_50`, 25 mm markers with a 5 mm white border by default; print at 100 %
   (actual size) on matte paper and check the 50 mm scale bar on the sheet. Presets: ladder (IDs 0–5,
   start / middle / goal, top and bottom of the side rail) and hot plate (IDs 10–13, plate corners).

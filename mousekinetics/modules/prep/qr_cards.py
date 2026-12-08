@@ -27,6 +27,7 @@ class Card:
     time: str = ""
     round: str = ""
     date: str = ""
+    time_label: str = ""  # printed name of the session (with accents); the QR carries ``time``
 
 
 def card_payload(c: Card) -> str:
@@ -97,7 +98,7 @@ def id_cards_pdf(cards: list[Card], title: str = "") -> bytes:
         size = fit_font_size(c.animal, BOLD, text_w, 40)
         cv.setFont(BOLD, size)
         cv.drawString(x + pad, y + CARD_H - pad - size * 0.85, c.animal)
-        lines = [(BOLD, c.group), (REG, " · ".join(p for p in (c.test, c.time) if p)), (REG, " · ".join(p for p in (c.round, c.date) if p))]
+        lines = [(BOLD, c.group), (REG, " · ".join(p for p in (c.test, c.time_label or c.time) if p)), (REG, " · ".join(p for p in (c.round, c.date) if p))]
         ty = y + pad + 2 * mm + 2 * 12
         for font, txt in lines:
             if txt:
@@ -125,7 +126,7 @@ def card_svg(c: Card) -> str:
         f'<rect x="{qx + (cc + 2) * cell:.3f}" y="{qy + (r + 2) * cell:.3f}" width="{cell + 0.02:.3f}" height="{cell + 0.02:.3f}"/>'
         for r, row in enumerate(m) for cc, dark in enumerate(row) if dark
     )
-    meta1 = " · ".join(p for p in (c.test, c.time) if p)
+    meta1 = " · ".join(p for p in (c.test, c.time_label or c.time) if p)
     meta2 = " · ".join(p for p in (c.round, c.date) if p)
     id_size = 14 if len(c.animal) <= 4 else max(7, 14 - (len(c.animal) - 4) * 1.6)
     return (
