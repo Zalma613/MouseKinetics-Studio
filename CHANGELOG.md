@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.0.1
+- Export: the list of exported files uses forward slashes on Windows too (downloading from the Export page works there)
+
 ## v1.0.0
 - Installers: `MouseKinetics-Studio-<version>-macOS.dmg` (Apple silicon) and `MouseKinetics-Studio-<version>-Windows-Setup.exe` (`packaging/`; `packaging/release.yml` builds both on GitHub Actions for every release once copied to `.github/workflows/`)
 - Both bring their own Python with the studio and its base packages; no Terminal, no separate Python installation. The analysis packages (PyTorch etc.) are installed with the one-click install in the Elemzés step

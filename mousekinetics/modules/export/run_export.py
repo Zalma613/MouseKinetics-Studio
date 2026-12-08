@@ -318,13 +318,13 @@ def main() -> int:
             sheets.append(("Jegyzőkönyv", ["Ido", "Muvelet", "Ki", "Studio", "Motor", "Reszletek"], rows))
         p = out / f"{code}_osszesito.xlsx"
         write_excel(p, sheets)
-        files.append(str(p.relative_to(out)))
+        files.append(p.relative_to(out).as_posix())
         log(f"  Excel: {p.name} ({sum(1 for s in sheets if s[1])} munkalap)")
 
     if "origin" in job["formats"]:
         for name, label, unit, vals in measures:
             p = write_origin(out / "origin", name, label, unit, vals, data["group"], sessions)
-            files.append(str(p.relative_to(out)))
+            files.append(p.relative_to(out).as_posix())
         log(f"  OriginPro: {len(measures)} táblázat")
 
     if "figures" in job["formats"]:
@@ -332,7 +332,7 @@ def main() -> int:
         for name, label, unit, vals in measures:
             for p in figure(out / "abrak", name, label, unit, vals, data["group"], sessions,
                             float(job.get("width_mm", 85)), float(job.get("font_pt", 8)), fmts):
-                files.append(str(p.relative_to(out)))
+                files.append(p.relative_to(out).as_posix())
         log(f"  Ábrák: {len(measures)} mutató × {len(fmts)} formátum")
 
     (out / "export.json").write_text(json.dumps({"files": files, "formats": job["formats"], "sessions": sessions,
