@@ -21,6 +21,8 @@ from .naming import clean_part
 
 PROJECT_FILE = "mousekinetics_project.json"
 ANIMALS_FILE = "allatok.csv"
+LADDER_MODEL_FILE = "letramodell.json"
+CALIB_DIR = "kalibracio"
 
 
 @dataclass
@@ -69,6 +71,7 @@ class Project:
     code: str = "EXP1"
     tests: list[str] = field(default_factory=lambda: ["letra", "hotpad"])
     sessions: list[Session] = field(default_factory=list)
+    ladder: dict[str, Any] = field(default_factory=dict)  # calibration setup: dictionary, marker size, marker positions
     root: str = ""
 
     @property
@@ -85,6 +88,8 @@ class Project:
 
     def save(self) -> None:
         data = {"name": self.name, "code": self.code, "tests": self.tests, "sessions": [asdict(s) for s in self.sessions]}
+        if self.ladder:
+            data["ladder"] = self.ladder
         (self.folder / PROJECT_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def animals(self) -> tuple[list[str], list[dict[str, str]]]:
@@ -120,7 +125,7 @@ def open_project(folder: Path) -> Project:
     code = data.get("code") or data.get("round_code") or "EXP1"  # older files
     sessions = normalise_sessions(data.get("sessions") or data.get("timepoints") or [])
     return Project(name=data.get("name", folder.name), code=code, tests=list(data.get("tests") or []),
-                   sessions=sessions, root=str(folder))
+                   sessions=sessions, ladder=dict(data.get("ladder") or {}), root=str(folder))
 
 
 def create_project(folder: Path, name: str, code: str = "EXP1", tests: list[str] | None = None,

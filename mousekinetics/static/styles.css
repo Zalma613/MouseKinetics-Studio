@@ -911,3 +911,88 @@ h1[tabindex="-1"]:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* ------------------------------------------------------------------ calibration */
+.path-row {
+  display: flex;
+  gap: var(--s2);
+}
+
+.path-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--s3) var(--s5);
+  margin: var(--s4) 0 0;
+}
+
+.facts div {
+  display: flex;
+  flex-direction: column;
+}
+
+.facts dt {
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.scrub {
+  display: grid;
+  grid-template-columns: auto 1fr 72px;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+  font-size: var(--fs-sm);
+}
+
+.scrub input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.scrub output {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.frame-view {
+  margin: 0;
+  background: #000;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  min-height: 120px;
+}
+
+.frame-view img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.frame-view.loading img {
+  opacity: 0.55;
+}
+
+.badge-ok,
+.badge-warn {
+  font-weight: 600;
+}
+
+.badge-ok {
+  color: var(--ok);
+}
+
+.badge-warn {
+  color: var(--warn);
+}

@@ -13,7 +13,7 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 |---|---|---|
 | Projekt | ✅ | open / create a project (one experiment), measurement sessions, animal table with spreadsheet-style entry (`allatok.csv`) |
 | Előkészítés | ✅ | ID cards with a QR code (PDF), ArUco marker sheet at exact size (PDF), recording file-name scheme |
-| Kalibráció | planned | ArUco-based automatic ladder calibration |
+| Kalibráció | ✅ | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection |
 | Elemzés | planned | batch ladder / hot-plate analysis on the GPU |
 | Átnézés | planned | digital-twin replay and slip review |
 | Statisztika | planned | mixed models, Kaplan–Meier, FDR, figures and PDF report |
@@ -34,7 +34,11 @@ Closing the desktop window stops the program. Light / dark mode is chosen at the
 <project folder>/
   mousekinetics_project.json   name, project identifier (short code), tests, measurement sessions (name + date)
   allatok.csv                  Egyed_ID;Csoport;Bevon;Megjegyzes (+ any extra columns, e.g. Dozis)
+  letramodell.json             optional own ladder model (otherwise the bundled default)
+  kalibracio/<video>.json      saved calibrations: homography image <-> ladder plane (mm), accuracy, camera check
 ```
+
+Ladder plane: millimetres on the camera-facing side, `x` along the ladder from the start end, `y` downward, `y = 0` = rung line.
 
 `Bevon=nem` excludes an animal everywhere (cards, analyses, statistics).
 

@@ -28,7 +28,7 @@
         <ol class="steps">
           <li><button class="step" type="button" data-page="projekt"><span class="step-no">1</span><span class="step-text"><span class="step-name">Projekt</span><span class="step-state" data-state-for="projekt">Nincs megnyitva</span></span></button></li>
           <li><button class="step" type="button" data-page="elokeszites"><span class="step-no">2</span><span class="step-text"><span class="step-name">Előkészítés</span><span class="step-state" data-state-for="elokeszites">Kártyák, markerek</span></span></button></li>
-          <li><button class="step" type="button" data-page="kalibracio" data-state="planned"><span class="step-no">3</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Tervezett</span></span></button></li>
+          <li><button class="step" type="button" data-page="kalibracio"><span class="step-no">3</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Létra bemérése</span></span></button></li>
           <li><button class="step" type="button" data-page="elemzes" data-state="planned"><span class="step-no">4</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Tervezett</span></span></button></li>
           <li><button class="step" type="button" data-page="atnezes" data-state="planned"><span class="step-no">5</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Tervezett</span></span></button></li>
           <li><button class="step" type="button" data-page="statisztika" data-state="planned"><span class="step-no">6</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Tervezett</span></span></button></li>
@@ -65,11 +65,14 @@
           <div class="section">
             <div>
               <h2>Meglévő projekt megnyitása</h2>
-              <p class="lead">Add meg a projekt mappájának teljes útvonalát.</p>
+              <p class="lead">Válaszd ki a projekt mappáját.</p>
               <div class="fields">
                 <div class="field span-2">
                   <label for="inpOpenFolder">Projektmappa</label>
-                  <input type="text" id="inpOpenFolder" placeholder="a mappa teljes útvonala" autocomplete="off">
+                  <div class="path-row">
+                    <input type="text" id="inpOpenFolder" placeholder="a mappa teljes útvonala" autocomplete="off">
+                    <button class="btn" type="button" data-browse="folder" data-target="inpOpenFolder" data-title="Válaszd ki a projekt mappáját">Tallózás</button>
+                  </div>
                 </div>
               </div>
               <div class="actions">
@@ -88,7 +91,10 @@
             <div class="fields">
               <div class="field span-2" id="fieldFolder">
                 <label for="inpFolder">Mappa</label>
-                <input type="text" id="inpFolder" placeholder="új vagy üres mappa útvonala" autocomplete="off">
+                <div class="path-row">
+                  <input type="text" id="inpFolder" placeholder="új vagy üres mappa útvonala" autocomplete="off">
+                  <button class="btn" type="button" data-browse="folder" data-target="inpFolder" data-title="Válaszd ki az új projekt mappáját">Tallózás</button>
+                </div>
               </div>
               <div class="field">
                 <label for="inpName">Projekt neve</label>
@@ -272,10 +278,100 @@
 
       <!-- 3–6 planned -->
       <section class="page hidden" id="page-kalibracio" aria-labelledby="h-kalibracio">
-        <header class="page-head"><div><h1 id="h-kalibracio">Kalibráció</h1><p>A létra bemérése a felvételen.</p></div></header>
-        <div class="planned"><p>Ez a lépés a következő kiadásokban érkezik:</p>
-          <ul><li>a markerek automatikus felismerése a videóban;</li><li>milliméter-skála és fokpozíciók kézi pontkijelölés nélkül;</li><li>figyelmeztetés, ha a kamera elmozdult.</li></ul></div>
-      
+        <header class="page-head">
+          <div>
+            <h1 id="h-kalibracio">Kalibráció</h1>
+            <p>A program a létrán lévő ArUco-markerekből kiszámolja, hol van a felvételen a létra milliméterre pontosan. Egy kalibráció egy kamerabeállításra érvényes.</p>
+          </div>
+        </header>
+
+        <div class="section">
+          <div>
+            <h2>Létra és markerek</h2>
+            <p class="lead">Add meg, hol van a létrán az egyes markerek közepe. Az x a létra hossza mentén nő a start felől, az y lefelé nő; 0 a fokok vonala, a negatív érték a fokok fölött van. Egyszer kell bemérni, utána minden felvételhez ugyanez kell.</p>
+            <p class="summary-line" id="modelSummary"></p>
+            <div class="table-wrap narrow">
+              <table class="grid-table sheet" id="tblMarkers">
+                <thead><tr><th scope="col">Marker ID</th><th scope="col">x (mm)</th><th scope="col">y (mm)</th><th scope="col"><span class="hidden">Törlés</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="fields" style="margin-top: var(--s4)">
+              <div class="field">
+                <label for="inpMarkerSize">Marker mérete (mm)</label>
+                <input type="number" id="inpMarkerSize" min="5" max="200" step="0.5">
+              </div>
+              <div class="field">
+                <label for="selCalDict">Szótár</label>
+                <select id="selCalDict"></select>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn" type="button" id="btnAddMarker">Marker hozzáadása</button>
+              <button class="btn btn-primary" type="button" id="btnSaveMarkers">Markerek mentése</button>
+              <button class="btn btn-quiet" type="button" id="btnLoadModel">Saját létramodell betöltése</button>
+            </div>
+            <p class="status" id="stMarkers" role="status"></p>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section">
+          <div>
+            <h2>Felvétel</h2>
+            <p class="lead">Válassz egy videót ebből a kamerabeállításból. Az első 10 másodpercben a program megkeresi az ID-kártyát is.</p>
+            <div class="fields">
+              <div class="field span-2">
+                <label for="inpVideo">Videó</label>
+                <div class="path-row">
+                  <input type="text" id="inpVideo" placeholder="a videófájl teljes útvonala" autocomplete="off">
+                  <button class="btn" type="button" id="btnBrowseVideo">Tallózás</button>
+                </div>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnLoadVideo">Videó betöltése</button>
+            </div>
+            <p class="status" id="stVideo" role="status"></p>
+            <dl class="facts hidden" id="videoFacts"></dl>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section wide hidden" id="secMeasure">
+          <div>
+            <h2>Bemérés</h2>
+            <p class="lead">Válassz egy képkockát, ahol minden marker jól látszik, és nem takarja kéz vagy egér. A türkiz vonalak a létramodell fokai: akkor jó a kalibráció, ha a valódi fokokra esnek.</p>
+            <div class="scrub">
+              <label for="rngTime">Időpont</label>
+              <input type="range" id="rngTime" min="0" max="0" step="0.1" value="0">
+              <output id="outTime" for="rngTime">0,0 s</output>
+            </div>
+            <figure class="frame-view">
+              <img id="imgFrame" alt="A kiválasztott képkocka a felismert markerekkel és a létra fokaival">
+            </figure>
+            <dl class="facts" id="fitFacts"></dl>
+            <p class="status" id="stFit" role="status"></p>
+            <div class="actions">
+              <button class="btn" type="button" id="btnDrift">Kamera-elmozdulás ellenőrzése</button>
+              <button class="btn btn-primary" type="button" id="btnSaveCalib">Kalibráció mentése</button>
+            </div>
+            <p class="status" id="stCalib" role="status"></p>
+          </div>
+        </div>
+
+        <div class="section wide hidden" id="secSaved">
+          <div>
+            <h2>Mentett kalibrációk</h2>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblSaved">
+                <thead><tr><th scope="col">Videó</th><th scope="col">Pontosság</th><th scope="col">Kamera</th><th scope="col">Mentve</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <nav class="page-foot" aria-label="Lépések">
           <button class="btn btn-quiet" type="button" data-goto="elokeszites">Vissza: Előkészítés</button>
           <button class="btn btn-primary btn-next" type="button" data-goto="elemzes">Tovább: Elemzés</button>

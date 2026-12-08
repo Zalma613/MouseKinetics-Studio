@@ -73,7 +73,7 @@ async function downloadPdf(path, body, statusId, fallbackName) {
 const STEP_INFO = {
   projekt: { label: "Projekt" },
   elokeszites: { label: "Előkészítés", ready: "Kártyák, markerek" },
-  kalibracio: { label: "Kalibráció", planned: true },
+  kalibracio: { label: "Kalibráció", ready: "Létra bemérése" },
   elemzes: { label: "Elemzés", planned: true },
   atnezes: { label: "Átnézés", planned: true },
   statisztika: { label: "Statisztika", planned: true },
@@ -98,7 +98,9 @@ function updateGates() {
     const st = btn.querySelector(".step-state");
     if (step === "projekt") continue;
     if (STEP_INFO[step].planned) st.textContent = "Tervezett";
-    else st.textContent = why ? (state.project ? "Állat kell hozzá" : "Projekt kell hozzá") : STEP_INFO[step].ready;
+    else if (why) st.textContent = state.project ? "Állat kell hozzá" : "Projekt kell hozzá";
+    else if (step === "kalibracio" && cal.saved.length) st.textContent = `${cal.saved.length} mentett kalibráció`;
+    else st.textContent = STEP_INFO[step].ready;
   }
   for (const nav of document.querySelectorAll(".page-foot")) {
     const next = nav.querySelector(".btn-next");
@@ -251,6 +253,7 @@ function applyProject(p, keepTable = false) {
   updateFilename();
   renderSummary();
   updateGates();
+  if (!keepTable) loadCalib();
 }
 
 /* ---------------------------------------------------------------- animal sheet */
@@ -508,6 +511,174 @@ const updateFilename = debounce(async () => {
   }
 }, 200);
 
+/* ---------------------------------------------------------------- native pickers */
+async function browse(kind, title, extensions = []) {
+  const r = await (await api("/api/dialog", { method: "POST", body: JSON.stringify({ kind, title, extensions }) })).json();
+  return r.path;
+}
+
+/* ---------------------------------------------------------------- calibration */
+const cal = { setup: null, saved: [], video: null, exts: [] };
+
+function fmtNum(v, digits = 1) {
+  return v === null || v === undefined || Number.isNaN(v) ? "–" : Number(v).toFixed(digits).replace(".", ",");
+}
+
+function factsHtml(box, items) {
+  box.innerHTML = "";
+  for (const [k, v, cls] of items) {
+    const d = el("div");
+    const dt = el("dt", { textContent: k });
+    const dd = el("dd", { textContent: v });
+    if (cls) dd.className = cls;
+    d.append(dt, dd);
+    box.appendChild(d);
+  }
+}
+
+function markerRow(m = { id: "", x_mm: "", y_mm: "" }) {
+  const tr = el("tr");
+  for (const [key, ph] of [["id", "pl. 0"], ["x_mm", "pl. 12"], ["y_mm", "pl. -20"]]) {
+    const td = el("td");
+    const inp = el("input", { type: "text", inputMode: "decimal", value: m[key] === "" ? "" : String(m[key]), placeholder: ph });
+    inp.dataset.key = key;
+    inp.setAttribute("aria-label", key === "id" ? "Marker ID" : `${key.replace("_mm", "")} (mm)`);
+    inp.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const rows = [...$("tblMarkers").tBodies[0].rows];
+      const r = rows.indexOf(tr) + (e.key === "ArrowUp" ? -1 : 1);
+      if (r < 0) return;
+      e.preventDefault();
+      if (r >= rows.length && e.key === "Enter") $("btnAddMarker").click();
+      const target = $("tblMarkers").tBodies[0].rows[r];
+      if (target) target.querySelector(`[data-key="${key}"]`).focus();
+    });
+    td.appendChild(inp);
+    tr.appendChild(td);
+  }
+  const tdDel = el("td", { className: "col-del" });
+  const del = el("button", { type: "button", className: "icon-btn", textContent: "×", tabIndex: -1 });
+  del.setAttribute("aria-label", "Marker törlése");
+  del.addEventListener("click", () => tr.remove());
+  tdDel.appendChild(del);
+  tr.appendChild(tdDel);
+  return tr;
+}
+
+function renderCalib(data) {
+  cal.setup = data.setup;
+  cal.saved = data.saved;
+  cal.exts = data.video_exts;
+  const m = data.model;
+  $("modelSummary").innerHTML = "";
+  for (const [n, label] of [[m.rung_count, "fok"], [`${fmtNum(m.length_mm, 0)} mm`, "hosszú létra"], [m.source === "projekt" ? "saját" : "alapértelmezett", "létramodell"]]) {
+    const s = el("span");
+    s.append(el("b", { textContent: String(n) }), ` ${label}`);
+    $("modelSummary").appendChild(s);
+  }
+  const body = $("tblMarkers").tBodies[0];
+  body.innerHTML = "";
+  for (const mk of data.setup.markers) body.appendChild(markerRow(mk));
+  $("inpMarkerSize").value = data.setup.marker_size_mm;
+  if ($("selCalDict").options.length) $("selCalDict").value = data.setup.dictionary;
+  renderSaved();
+  updateGates();
+}
+
+function renderSaved() {
+  const body = $("tblSaved").tBodies[0];
+  body.innerHTML = "";
+  $("secSaved").classList.toggle("hidden", !cal.saved.length);
+  for (const s of cal.saved) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = s.video || s.file;
+    tr.insertCell().textContent = s.rms_mm === null || s.rms_mm === undefined ? "–" : `${fmtNum(s.rms_mm, 2)} mm`;
+    const cam = tr.insertCell();
+    cam.textContent = s.moved === true ? "elmozdult" : (s.moved === false ? "stabil" : "nem ellenőrzött");
+    cam.className = s.moved === true ? "badge-warn" : (s.moved === false ? "badge-ok" : "");
+    tr.insertCell().textContent = (s.created || "").replace("T", " ");
+  }
+}
+
+async function loadCalib() {
+  if (!state.project) return;
+  try {
+    renderCalib(await (await api("/api/calib")).json());
+  } catch (err) {
+    setStatus("stMarkers", err.message, "error");
+  }
+}
+
+function readMarkers() {
+  const out = [];
+  for (const tr of $("tblMarkers").tBodies[0].rows) {
+    const v = Object.fromEntries([...tr.querySelectorAll("input")].map((i) => [i.dataset.key, i.value.trim().replace(",", ".")]));
+    if (!v.id && !v.x_mm && !v.y_mm) continue;
+    if ([v.id, v.x_mm, v.y_mm].some((x) => x === "" || Number.isNaN(Number(x)))) throw new Error("Minden markernél add meg az azonosítót és a két koordinátát számmal.");
+    out.push({ id: Number(v.id), x_mm: Number(v.x_mm), y_mm: Number(v.y_mm) });
+  }
+  return out;
+}
+
+const refreshFrame = debounce(async () => {
+  if (!cal.video) return;
+  const t = Number($("rngTime").value);
+  $("outTime").textContent = `${fmtNum(t, 1)} s`;
+  const fig = $("imgFrame").parentElement;
+  fig.classList.add("loading");
+  const q = new URLSearchParams({ path: cal.video.path, t_s: String(t) });
+  $("imgFrame").onload = () => fig.classList.remove("loading");
+  $("imgFrame").onerror = () => fig.classList.remove("loading");
+  $("imgFrame").src = `/api/calib/frame.jpg?${q}`;
+  try {
+    const r = await (await api("/api/calib/detect", { method: "POST", body: JSON.stringify({ path: cal.video.path, t_s: t }) })).json();
+    const f = r.fit;
+    factsHtml($("fitFacts"), [
+      ["Felismert markerek", f.found_ids.length ? f.found_ids.join(", ") : "nincs"],
+      ["Felhasznált", f.used_ids.length ? f.used_ids.join(", ") : "–"],
+      ["Pontosság (átlag)", f.rms_mm === null ? "–" : `${fmtNum(f.rms_mm, 2)} mm`, f.ok ? "badge-ok" : "badge-warn"],
+      ["Legnagyobb eltérés", f.max_err_mm === null ? "–" : `${fmtNum(f.max_err_mm, 2)} mm`],
+      ["Felbontás a fokoknál", f.px_per_mm === null ? "–" : `${fmtNum(f.px_per_mm, 2)} px/mm`],
+    ]);
+    const unknown = f.unknown_ids.length ? ` A ${f.unknown_ids.join(", ")} azonosítójú marker nincs a táblázatban.` : "";
+    setStatus("stFit", (f.message.charAt(0).toUpperCase() + f.message.slice(1)) + "." + unknown, f.ok && f.message === "rendben" ? "ok" : (f.ok ? "" : "error"));
+    $("btnSaveCalib").disabled = !f.ok;
+  } catch (err) {
+    setStatus("stFit", err.message, "error");
+    $("btnSaveCalib").disabled = true;
+  }
+}, 250);
+
+async function loadVideo(path) {
+  setStatus("stVideo", "Betöltés, ID-kártya keresése…");
+  try {
+    const r = await (await api("/api/calib/video", { method: "POST", body: JSON.stringify({ path }) })).json();
+    cal.video = r.video;
+    const v = r.video;
+    const items = [
+      ["Fájl", v.name], ["Felbontás", `${v.width} × ${v.height}`], ["Képkocka/s", fmtNum(v.fps, 0)],
+      ["Hossz", `${fmtNum(v.duration_s, 1)} s`],
+    ];
+    if (r.id_card.found) {
+      const c = r.id_card.card;
+      const known = state.rows.some((r) => (r.Egyed_ID || "").toUpperCase() === c.animal.toUpperCase());
+      items.push(["ID-kártya", `${c.animal} · ${c.test} · ${c.time}${known ? "" : " (nincs az állattáblában)"}`, known ? "badge-ok" : "badge-warn"]);
+    } else {
+      items.push(["ID-kártya", "nem található", "badge-warn"]);
+    }
+    factsHtml($("videoFacts"), items);
+    $("videoFacts").classList.remove("hidden");
+    setStatus("stVideo", "");
+    $("secMeasure").classList.remove("hidden");
+    $("rngTime").max = String(Math.max(0, v.duration_s - 0.1));
+    $("rngTime").value = String(Math.min(v.duration_s / 2, Math.max(0, v.duration_s - 0.1)));
+    setStatus("stCalib", "");
+    refreshFrame();
+  } catch (err) {
+    setStatus("stVideo", err.message, "error");
+  }
+}
+
 /* ---------------------------------------------------------------- startup */
 async function loadHealth() {
   try {
@@ -516,6 +687,8 @@ async function loadHealth() {
     $("footDevice").textContent = h.device.label;
     $("footDevice").title = h.device.label;
     fillSelect($("selArucoDict"), h.aruco_dictionaries.map((d) => ({ value: d, label: d })));
+    fillSelect($("selCalDict"), h.aruco_dictionaries.map((d) => ({ value: d, label: d })));
+    if (cal.setup) $("selCalDict").value = cal.setup.dictionary;
     state.presets = h.aruco_presets;
     fillSelect($("selArucoPreset"), Object.entries(h.aruco_presets).map(([k, p]) => ({ value: k, label: p.label })));
     updateMarkerPreview();
@@ -527,6 +700,90 @@ async function loadHealth() {
 function bind() {
   for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
+
+  for (const b of document.querySelectorAll("[data-browse]")) {
+    b.addEventListener("click", async () => {
+      try {
+        const p = await browse(b.dataset.browse, b.dataset.title || "");
+        if (!p) return;
+        $(b.dataset.target).value = p;
+        if (b.dataset.target === "inpOpenFolder") $("btnOpen").click();
+      } catch (err) {
+        setStatus(b.dataset.target === "inpOpenFolder" ? "stOpen" : "stSettings", err.message, "error");
+      }
+    });
+  }
+
+  $("btnAddMarker").addEventListener("click", () => {
+    const tr = markerRow();
+    $("tblMarkers").tBodies[0].appendChild(tr);
+    tr.querySelector("input").focus();
+  });
+  $("btnSaveMarkers").addEventListener("click", async () => {
+    try {
+      const body = { markers: readMarkers(), marker_size_mm: Number(String($("inpMarkerSize").value).replace(",", ".")), dictionary: $("selCalDict").value };
+      renderCalib(await (await api("/api/calib/setup", { method: "PUT", body: JSON.stringify(body) })).json());
+      setStatus("stMarkers", "Markerek mentve.", "ok");
+      refreshFrame();
+    } catch (err) {
+      setStatus("stMarkers", err.message, "error");
+    }
+  });
+  $("btnLoadModel").addEventListener("click", async () => {
+    try {
+      const p = await browse("file", "Válaszd ki a létramodellt (ladder_model.json)", ["json"]);
+      if (!p) return;
+      renderCalib(await (await api("/api/calib/model", { method: "POST", body: JSON.stringify({ path: p }) })).json());
+      setStatus("stMarkers", "Létramodell betöltve.", "ok");
+      refreshFrame();
+    } catch (err) {
+      setStatus("stMarkers", err.message, "error");
+    }
+  });
+  $("btnBrowseVideo").addEventListener("click", async () => {
+    try {
+      const p = await browse("file", "Válaszd ki a videót", cal.exts);
+      if (!p) return;
+      $("inpVideo").value = p;
+      loadVideo(p);
+    } catch (err) {
+      setStatus("stVideo", err.message, "error");
+    }
+  });
+  $("btnLoadVideo").addEventListener("click", () => {
+    const p = $("inpVideo").value.trim();
+    if (!p) {
+      setStatus("stVideo", "Válassz videót.", "error");
+      return;
+    }
+    loadVideo(p);
+  });
+  $("rngTime").addEventListener("input", () => {
+    $("outTime").textContent = `${fmtNum(Number($("rngTime").value), 1)} s`;
+    refreshFrame();
+  });
+  $("btnDrift").addEventListener("click", async () => {
+    if (!cal.video) return;
+    setStatus("stCalib", "A videó több pontján ellenőrzöm a markereket…");
+    try {
+      const r = await (await api("/api/calib/drift", { method: "POST", body: JSON.stringify({ path: cal.video.path, t_s: Number($("rngTime").value) }) })).json();
+      setStatus("stCalib", r.message.charAt(0).toUpperCase() + r.message.slice(1) + ".", r.ok ? "ok" : "error");
+    } catch (err) {
+      setStatus("stCalib", err.message, "error");
+    }
+  });
+  $("btnSaveCalib").addEventListener("click", async () => {
+    if (!cal.video) return;
+    setStatus("stCalib", "Mentés, a kamera ellenőrzésével…");
+    try {
+      const r = await (await api("/api/calib/save", { method: "POST", body: JSON.stringify({ path: cal.video.path, t_s: Number($("rngTime").value) }) })).json();
+      renderCalib(r);
+      const camera = r.drift ? ` ${r.drift.message.charAt(0).toUpperCase() + r.drift.message.slice(1)}.` : "";
+      setStatus("stCalib", `Mentve: kalibracio/${r.file}.${camera}`, r.drift && r.drift.moved ? "error" : "ok");
+    } catch (err) {
+      setStatus("stCalib", err.message, "error");
+    }
+  });
 
   $("btnOpen").addEventListener("click", async () => {
     setStatus("stOpen", "Megnyitás…");

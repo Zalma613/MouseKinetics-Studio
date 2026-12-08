@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -163,6 +164,93 @@ class TestPrep(unittest.TestCase):
             aruco_sheet.aruco_sheet_pdf([60], "DICT_4X4_50")
         with self.assertRaises(ValueError):
             aruco_sheet.aruco_sheet_pdf([0], size_mm=5)
+
+
+class TestCalibration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        import json  # noqa: PLC0415
+
+        from mousekinetics.modules.calib import calibrate as C  # noqa: PLC0415
+        sys.path.insert(0, str(ROOT / "tests"))
+        import synthetic  # noqa: PLC0415
+
+        cls.C, cls.syn = C, synthetic
+        cls.tmp = Path(tempfile.mkdtemp(prefix="mks_cal_"))
+        model = json.loads((ROOT / "mousekinetics" / "assets" / "ladder_model_default.json").read_text(encoding="utf-8"))
+        cls.setup_ = C.LadderSetup.default(C.validate_model(model))
+        cls.card = qr_cards.Card("B14", "Kezelt", "letra", "Kiindulas", "EXP3", "2027-01-12")
+        cls.video = str(cls.tmp / "rec.avi")
+        cls.moved = str(cls.tmp / "moved.avi")
+        synthetic.make_video(cls.video, cls.setup_, card=cls.card)
+        synthetic.make_video(cls.moved, cls.setup_, shift_after_s=1.5)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_fit_recovers_the_ladder(self) -> None:
+        C = self.C
+        frame, _ = C.read_frame(Path(self.video), 1.5)
+        fit = C.fit_frame(frame, self.setup_)
+        self.assertTrue(fit.ok, fit.message)
+        self.assertEqual(fit.used_ids, [0, 1, 2, 3, 4, 5])
+        self.assertLess(fit.rms_mm, 0.5)
+        rungs = np.array([[r["x_mm"], 0.0] for r in self.setup_.model["rungs"]])
+        err = np.linalg.norm(C.project(fit.H_mm_to_img, rungs) - C.project(self.syn.true_homography(), rungs), axis=1)
+        self.assertLess(err.max(), 2.0)  # px
+
+    def test_too_few_markers(self) -> None:
+        C = self.C
+        frame, _ = C.read_frame(Path(self.video), 1.5)
+        only_one = C.LadderSetup(markers=[m for m in self.setup_.markers if m.id == 0], model=self.setup_.model)
+        fit = C.fit_frame(frame, only_one)
+        self.assertFalse(fit.ok)
+        self.assertEqual(fit.unknown_ids, [1, 2, 3, 4, 5])
+
+    def test_id_card_and_drift(self) -> None:
+        C = self.C
+        scan = C.scan_id_card(Path(self.video), seconds=2.0)
+        self.assertTrue(scan["found"])
+        self.assertEqual(scan["card"]["animal"], "B14")
+        frame, _ = C.read_frame(Path(self.video), 0.5)
+        fit = C.fit_frame(frame, self.setup_)
+        self.assertFalse(C.check_drift(Path(self.video), self.setup_, fit, samples=5)["moved"])
+        frame, _ = C.read_frame(Path(self.moved), 0.5)
+        fit = C.fit_frame(frame, self.setup_)
+        self.assertTrue(C.check_drift(Path(self.moved), self.setup_, fit, samples=5)["moved"])
+
+    def test_api_flow(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        client = TestClient(app_mod.app)
+        app_mod._STATE["project"] = None
+        r = client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "Kal", "code": "EXP3",
+                                                     "tests": ["letra"], "sessions": [{"name": "Kiindulás"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        cfg = client.get("/api/calib").json()
+        self.assertEqual(cfg["model"]["rung_count"], 30)
+        self.assertEqual(len(cfg["setup"]["markers"]), 6)
+        v = client.post("/api/calib/video", json={"path": self.video}).json()
+        self.assertTrue(v["id_card"]["found"])
+        d = client.post("/api/calib/detect", json={"path": self.video, "t_s": 1.5}).json()
+        self.assertTrue(d["fit"]["ok"])
+        img = client.get("/api/calib/frame.jpg", params={"path": self.video, "t_s": 1.5})
+        self.assertEqual(img.headers["content-type"], "image/jpeg")
+        s = client.post("/api/calib/save", json={"path": self.video, "t_s": 1.5}).json()
+        self.assertEqual(s["file"], "rec.json")
+        self.assertFalse(s["drift"]["moved"])
+        self.assertEqual(len(client.get("/api/calib").json()["saved"]), 1)
+        bad = client.put("/api/calib/setup", json={"markers": [{"id": 0, "x_mm": 0, "y_mm": 0}]})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(client.post("/api/calib/video", json={"path": str(self.tmp / "nincs.mov")}).status_code, 400)
+        model_path = self.tmp / "m.json"
+        model_path.write_text('{"metadata": {"name": "M", "length_mm": 300}, "rungs": [{"x_mm": 10}, {"x_mm": 30}]}', encoding="utf-8")
+        self.assertEqual(client.post("/api/calib/model", json={"path": str(model_path)}).json()["model"]["rung_count"], 2)
+        with mock.patch("mousekinetics.core.dialogs.choose", return_value="/x/y"):
+            self.assertEqual(client.post("/api/dialog", json={"kind": "folder"}).json()["path"], "/x/y")
 
 
 class TestLauncher(unittest.TestCase):

@@ -1,0 +1,323 @@
+"""Ladder calibration from ArUco markers seen in a recording.
+
+Plane coordinates are millimetres on the camera-facing side of the ladder: ``x`` along the ladder
+(0 = start end of the ladder model), ``y`` downward, 0 = the rung line. Each marker is mounted upright
+at a measured centre (x, y); its four corners therefore have known plane coordinates, and all
+detected corners together give the image -> plane homography (RANSAC). The rungs of the ladder model
+are drawn back onto the frame so the fit can be judged by eye.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+from ..prep.aruco_sheet import DICTIONARIES
+from ..prep.qr_cards import Card, parse_card_payload
+
+VIDEO_EXTS = ["mov", "mp4", "m4v", "avi", "mkv", "mts", "m2ts"]
+
+
+@dataclass
+class MarkerPos:
+    id: int
+    x_mm: float
+    y_mm: float
+
+
+@dataclass
+class LadderSetup:
+    """Per-project calibration settings: marker layout + the ladder model."""
+
+    dictionary: str = "DICT_4X4_50"
+    marker_size_mm: float = 25.0
+    markers: list[MarkerPos] = field(default_factory=list)
+    model: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def default(cls, model: dict[str, Any]) -> "LadderSetup":
+        length = float(model.get("metadata", {}).get("length_mm", 530.0))
+        xs = [12.0, length / 2, length - 12.0]
+        # two markers per position (above and below the rung line); positions must be measured once
+        markers = [MarkerPos(2 * i + j, round(x, 1), (-20.0 if j == 0 else 45.0)) for i, x in enumerate(xs) for j in range(2)]
+        return cls(markers=markers, model=model)
+
+    def to_json(self) -> dict[str, Any]:
+        return {"dictionary": self.dictionary, "marker_size_mm": self.marker_size_mm,
+                "markers": [m.__dict__ for m in self.markers]}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any], model: dict[str, Any]) -> "LadderSetup":
+        ms = [MarkerPos(int(m["id"]), float(m["x_mm"]), float(m["y_mm"])) for m in data.get("markers", [])]
+        return cls(dictionary=data.get("dictionary", "DICT_4X4_50"), marker_size_mm=float(data.get("marker_size_mm", 25.0)),
+                   markers=ms, model=model)
+
+
+def validate_model(model: dict[str, Any]) -> dict[str, Any]:
+    """Minimal check of a ``ladder_model.json`` (metadata + rungs with x_mm)."""
+    if not isinstance(model, dict) or "rungs" not in model:
+        raise ValueError("ez nem létramodell: hiányzik a 'rungs' lista")
+    rungs = model["rungs"]
+    if not isinstance(rungs, list) or not rungs or not all("x_mm" in r for r in rungs):
+        raise ValueError("a létramodellben minden fokhoz kell x_mm")
+    meta = model.setdefault("metadata", {})
+    meta.setdefault("length_mm", max(float(r["x_mm"]) for r in rungs))
+    meta.setdefault("rung_count", len(rungs))
+    meta.setdefault("name", "letramodell")
+    return model
+
+
+def validate_setup(setup: LadderSetup) -> None:
+    if setup.dictionary not in DICTIONARIES:
+        raise ValueError(f"ismeretlen szótár: {setup.dictionary}")
+    if not 5.0 <= setup.marker_size_mm <= 200.0:
+        raise ValueError("a marker mérete 5 és 200 mm között lehet")
+    ids = [m.id for m in setup.markers]
+    if len(ids) != len(set(ids)):
+        raise ValueError("két markernek ugyanaz az azonosítója")
+    if len(ids) < 2:
+        raise ValueError("legalább két marker helye kell")
+
+
+# --------------------------------------------------------------------------------------------- video
+def video_info(path: Path) -> dict[str, Any]:
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise ValueError(f"a videó nem nyitható meg: {Path(path).name}")
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+    finally:
+        cap.release()
+    return {"path": str(path), "name": Path(path).name, "width": w, "height": h, "fps": round(fps, 3),
+            "frames": n, "duration_s": round(n / fps, 2) if n else 0.0}
+
+
+def read_frame(path: Path, t_s: float) -> tuple[np.ndarray, int]:
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise ValueError(f"a videó nem nyitható meg: {Path(path).name}")
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        idx = int(round(max(0.0, t_s) * fps))
+        if n:
+            idx = min(idx, n - 1)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+        ok, frame = cap.read()
+        if not ok and idx > 0:  # some containers seek badly near the end
+            cap.set(cv2.CAP_PROP_POS_FRAMES, max(0, idx - 5))
+            ok, frame = cap.read()
+        if not ok:
+            raise ValueError("ezen az időponton nem olvasható képkocka")
+        return frame, idx
+    finally:
+        cap.release()
+
+
+# ------------------------------------------------------------------------------------------ markers
+def detect_markers(frame: np.ndarray, dictionary: str) -> dict[int, np.ndarray]:
+    """{marker id: 4x2 image corners (TL, TR, BR, BL)}; the largest copy wins if an ID appears twice."""
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+    params = cv2.aruco.DetectorParameters()
+    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    det = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(DICTIONARIES[dictionary]), params)
+    corners, ids, _ = det.detectMarkers(gray)
+    out: dict[int, np.ndarray] = {}
+    if ids is None:
+        return out
+    for c, i in zip(corners, ids.ravel(), strict=True):
+        pts = c.reshape(4, 2).astype(np.float64)
+        i = int(i)
+        if i not in out or cv2.contourArea(pts.astype(np.float32)) > cv2.contourArea(out[i].astype(np.float32)):
+            out[i] = pts
+    return out
+
+
+def marker_plane_corners(m: MarkerPos, size_mm: float) -> np.ndarray:
+    h = size_mm / 2.0
+    return np.array([[m.x_mm - h, m.y_mm - h], [m.x_mm + h, m.y_mm - h], [m.x_mm + h, m.y_mm + h], [m.x_mm - h, m.y_mm + h]])
+
+
+def project(H: np.ndarray, pts: np.ndarray) -> np.ndarray:
+    p = cv2.perspectiveTransform(np.asarray(pts, np.float64).reshape(-1, 1, 2), H)
+    return p.reshape(-1, 2)
+
+
+@dataclass
+class Fit:
+    ok: bool
+    message: str
+    found_ids: list[int]
+    used_ids: list[int]
+    unknown_ids: list[int]
+    H_img_to_mm: np.ndarray | None = None
+    H_mm_to_img: np.ndarray | None = None
+    rms_mm: float = math.nan
+    max_err_mm: float = math.nan
+    px_per_mm: float = math.nan
+    span_mm: float = 0.0
+    corners: dict[int, np.ndarray] = field(default_factory=dict)
+
+    def summary(self) -> dict[str, Any]:
+        f = (lambda v: None if (v is None or (isinstance(v, float) and math.isnan(v))) else round(float(v), 3))
+        return {"ok": self.ok, "message": self.message, "found_ids": self.found_ids, "used_ids": self.used_ids,
+                "unknown_ids": self.unknown_ids, "rms_mm": f(self.rms_mm), "max_err_mm": f(self.max_err_mm),
+                "px_per_mm": f(self.px_per_mm), "span_mm": f(self.span_mm),
+                "H_img_to_mm": None if self.H_img_to_mm is None else self.H_img_to_mm.tolist(),
+                "H_mm_to_img": None if self.H_mm_to_img is None else self.H_mm_to_img.tolist()}
+
+
+def fit_frame(frame: np.ndarray, setup: LadderSetup) -> Fit:
+    corners = detect_markers(frame, setup.dictionary)
+    known = {m.id: m for m in setup.markers}
+    found = sorted(corners)
+    used = [i for i in found if i in known]
+    unknown = [i for i in found if i not in known]
+    fit = Fit(False, "", found, used, unknown, corners=corners)
+    if len(used) < 2:
+        fit.message = ("nem találtam markert a képen" if not found else
+                       f"csak {len(used)} ismert marker látszik; legalább 2 kell, a létra két végéről")
+        return fit
+    img = np.vstack([corners[i] for i in used])
+    pln = np.vstack([marker_plane_corners(known[i], setup.marker_size_mm) for i in used])
+    H, mask = cv2.findHomography(img, pln, cv2.RANSAC, 2.0)
+    if H is None:
+        fit.message = "a markerekből nem számolható átváltás"
+        return fit
+    err = np.linalg.norm(project(H, img) - pln, axis=1)
+    xs = [known[i].x_mm for i in used]
+    span = max(xs) - min(xs)
+    Hi = np.linalg.inv(H)
+    probe = project(Hi, np.array([[min(xs), 0.0], [min(xs) + 10.0, 0.0]]))
+    fit.H_img_to_mm, fit.H_mm_to_img = H, Hi
+    fit.rms_mm = float(np.sqrt(np.mean(err ** 2)))
+    fit.max_err_mm = float(err.max())
+    fit.px_per_mm = float(np.linalg.norm(probe[1] - probe[0]) / 10.0)
+    fit.span_mm = float(span)
+    length = float(setup.model.get("metadata", {}).get("length_mm", 530.0))
+    if fit.rms_mm > 1.5:
+        fit.message = f"pontatlan illesztés ({fit.rms_mm:.1f} mm): ellenőrizd a markerek bemért helyét".replace(".", ",", 1)
+    elif span < 0.5 * length:
+        fit.ok = True
+        fit.message = "a markerek csak a létra egyik részén látszanak; a távoli fokoknál pontatlanabb lehet"
+    else:
+        fit.ok = True
+        fit.message = "rendben"
+    return fit
+
+
+def draw_overlay(frame: np.ndarray, fit: Fit, setup: LadderSetup) -> np.ndarray:
+    out = frame.copy()
+    scale = max(1.0, out.shape[1] / 1280.0)
+    th = max(1, int(round(2 * scale)))
+    known = {m.id for m in setup.markers}
+    for i, c in fit.corners.items():
+        col = (190, 192, 91) if i in known else (80, 80, 230)  # teal (BGR) = used, red = not in the layout
+        cv2.polylines(out, [c.astype(np.int32)], True, col, th, cv2.LINE_AA)
+        cv2.putText(out, f"ID {i}", tuple(int(v) for v in c[0] + np.array([0, -6 * scale])), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6 * scale, col, th, cv2.LINE_AA)
+    if fit.H_mm_to_img is not None:
+        rungs = setup.model.get("rungs", [])
+        length = float(setup.model.get("metadata", {}).get("length_mm", 530.0))
+        line = project(fit.H_mm_to_img, np.array([[0.0, 0.0], [length, 0.0]])).astype(np.int32)
+        cv2.line(out, tuple(line[0]), tuple(line[1]), (255, 255, 255), th, cv2.LINE_AA)
+        for r in rungs:
+            x = float(r["x_mm"])
+            seg = project(fit.H_mm_to_img, np.array([[x, -6.0], [x, 6.0]])).astype(np.int32)
+            cv2.line(out, tuple(seg[0]), tuple(seg[1]), (190, 192, 91), th + 1, cv2.LINE_AA)
+    return out
+
+
+def encode_jpeg(img: np.ndarray, max_w: int = 1280, quality: int = 85) -> bytes:
+    if img.shape[1] > max_w:
+        f = max_w / img.shape[1]
+        img = cv2.resize(img, (max_w, int(round(img.shape[0] * f))), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    if not ok:
+        raise RuntimeError("a kép nem kódolható")
+    return buf.tobytes()
+
+
+# ---------------------------------------------------------------------------------------- drift, QR
+def check_drift(path: Path, setup: LadderSetup, ref: Fit, samples: int = 12) -> dict[str, Any]:
+    """Marker centres across the recording, in mm relative to the reference fit; > 2 mm = the camera moved."""
+    info = video_info(path)
+    dur = info["duration_s"] or 0.0
+    if ref.H_img_to_mm is None or dur <= 0:
+        return {"ok": False, "message": "előbb kell egy sikeres bemérés", "samples": []}
+    known = {m.id: m for m in setup.markers}
+    rows = []
+    for k in range(samples):
+        t = dur * (k + 0.5) / samples
+        try:
+            frame, _ = read_frame(path, t)
+        except ValueError:
+            continue
+        corners = detect_markers(frame, setup.dictionary)
+        shifts = []
+        for i, c in corners.items():
+            if i in known:
+                centre_mm = project(ref.H_img_to_mm, c.mean(axis=0, keepdims=True))[0]
+                shifts.append(float(np.hypot(centre_mm[0] - known[i].x_mm, centre_mm[1] - known[i].y_mm)))
+        rows.append({"t_s": round(t, 2), "markers": len(shifts), "max_shift_mm": round(max(shifts), 2) if shifts else None})
+    seen = [r["max_shift_mm"] for r in rows if r["max_shift_mm"] is not None]
+    worst = max(seen) if seen else None
+    base = ref.max_err_mm if not math.isnan(ref.max_err_mm) else 0.0
+    moved = worst is not None and worst > base + 2.0
+    w = f"{worst:.1f}".replace(".", ",") if worst is not None else ""
+    msg = ("nem láttam markert a mintavételi pontokon" if worst is None else
+           (f"a kamera elmozdult: legfeljebb {w} mm" if moved else f"a kamera stabil (legfeljebb {w} mm eltérés)"))
+    return {"ok": worst is not None and not moved, "moved": moved, "max_shift_mm": worst, "message": msg, "samples": rows}
+
+
+def scan_id_card(path: Path, seconds: float = 10.0, step_s: float = 0.5) -> dict[str, Any]:
+    """Look for an MKS ID card QR code in the first seconds of the recording."""
+    det = cv2.QRCodeDetector()
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        return {"found": False}
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
+        stride = max(1, int(round(step_s * fps)))
+        last = int(seconds * fps)
+        idx = 0
+        while idx <= last:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ok, frame = cap.read()
+            if not ok:
+                break
+            for img in (frame, cv2.resize(frame, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)):
+                text, _, _ = det.detectAndDecode(img)
+                card = parse_card_payload(text) if text else None
+                if card is not None:
+                    return {"found": True, "t_s": round(idx / fps, 2), "card": card.__dict__}
+            idx += stride
+    finally:
+        cap.release()
+    return {"found": False}
+
+
+def save_calibration(folder: Path, video: dict[str, Any], t_s: float, frame_idx: int, fit: Fit, setup: LadderSetup,
+                     drift: dict[str, Any] | None = None, card: Card | None = None) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = Path(video["name"]).stem
+    out = folder / f"{stem}.json"
+    data = {
+        "kind": "mousekinetics.calibration", "version": 1, "created": dt.datetime.now().isoformat(timespec="seconds"),
+        "video": video, "frame_index": frame_idx, "t_s": round(t_s, 3),
+        "plane": "mm on the camera-facing side; x along the ladder, y downward, y=0 = rung line",
+        "setup": setup.to_json(), "ladder_model": setup.model.get("metadata", {}),
+        "fit": fit.summary(), "drift": drift, "id_card": card.__dict__ if card else None,
+    }
+    out.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return out

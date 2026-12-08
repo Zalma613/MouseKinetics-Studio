@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.2.0
+- Kalibráció: ladder model per project (default or imported `ladder_model.json`), marker layout table (ID, x, y in mm), marker size and dictionary
+- Video loading with resolution / fps / duration and ID-card QR detection in the first 10 s
+- ArUco-based calibration on any frame: image → ladder-plane homography (RANSAC over all marker corners), accuracy in mm, rungs of the ladder model drawn back onto the frame
+- Camera-movement check across the recording; calibrations saved to the project's `kalibracio/` folder
+- Native folder / file pickers (Finder on macOS) for projects, ladder models and videos
+
 ## v0.1.3
 - Desktop window on start: shows that the interface opened in the browser, with open / stop buttons; closing it stops the program
 - Steps unlock only when what they need exists (open project, at least one included animal); locked steps and Next buttons say why

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import json
 import threading
 from pathlib import Path
 from typing import Any, Optional
@@ -17,7 +18,17 @@ from . import __version__
 from .core.animals import TEMPLATE_COLUMNS, included, parse_animals, template_rows, write_animals
 from .core.device import detect_device
 from .core.naming import RecordingName, clean_part, parse_filename
-from .core.project import ANIMALS_FILE, Project, create_project, open_project, update_settings
+from .core import dialogs
+from .core.project import (
+    ANIMALS_FILE,
+    CALIB_DIR,
+    LADDER_MODEL_FILE,
+    Project,
+    create_project,
+    open_project,
+    update_settings,
+)
+from .modules.calib import calibrate as calib
 from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 
@@ -256,3 +267,176 @@ def prep_aruco_preview(marker_id: int = 0, dictionary: str = "DICT_4X4_50") -> R
     except ValueError as exc:
         raise _bad(exc) from exc
     return Response(content=svg, media_type="image/svg+xml")
+
+
+# -------------------------------------------------------------------------------------- dialogs
+class DialogReq(BaseModel):
+    kind: str = "folder"  # folder | file
+    title: str = ""
+    extensions: list[str] = Field(default_factory=list)
+
+
+@app.post("/api/dialog")
+def native_dialog(req: DialogReq) -> dict[str, Any]:
+    """Native folder / file picker (the browser cannot hand over a full local path)."""
+    try:
+        path = dialogs.choose(req.kind, req.title, req.extensions)
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise _bad(exc) from exc
+    return {"path": path}
+
+
+# ----------------------------------------------------------------------------------- calibration
+DEFAULT_MODEL = PKG_DIR / "assets" / "ladder_model_default.json"
+
+
+def _ladder_model(p: Project) -> tuple[dict[str, Any], str]:
+    own = p.folder / LADDER_MODEL_FILE
+    if own.is_file():
+        return calib.validate_model(json.loads(own.read_text(encoding="utf-8"))), "projekt"
+    return calib.validate_model(json.loads(DEFAULT_MODEL.read_text(encoding="utf-8"))), "alapértelmezett"
+
+
+def _setup(p: Project) -> calib.LadderSetup:
+    model, _ = _ladder_model(p)
+    return calib.LadderSetup.from_json(p.ladder, model) if p.ladder else calib.LadderSetup.default(model)
+
+
+def _calib_json(p: Project) -> dict[str, Any]:
+    model, source = _ladder_model(p)
+    setup = _setup(p)
+    saved = []
+    cdir = p.folder / CALIB_DIR
+    if cdir.is_dir():
+        for f in sorted(cdir.glob("*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                saved.append({"file": f.name, "video": d.get("video", {}).get("name"), "created": d.get("created"),
+                              "rms_mm": d.get("fit", {}).get("rms_mm"), "ok": d.get("fit", {}).get("ok"),
+                              "moved": (d.get("drift") or {}).get("moved")})
+            except (OSError, ValueError):
+                continue
+    meta = model.get("metadata", {})
+    return {"setup": setup.to_json(), "model": {"name": meta.get("name"), "length_mm": meta.get("length_mm"),
+                                                "rung_count": len(model.get("rungs", [])), "source": source},
+            "saved": saved, "video_exts": calib.VIDEO_EXTS}
+
+
+@app.get("/api/calib")
+def calib_get() -> dict[str, Any]:
+    return _calib_json(_project())
+
+
+class MarkerIn(BaseModel):
+    id: int = Field(ge=0, le=999)
+    x_mm: float
+    y_mm: float
+
+
+class SetupReq(BaseModel):
+    dictionary: str = "DICT_4X4_50"
+    marker_size_mm: float = 25.0
+    markers: list[MarkerIn] = Field(default_factory=list)
+
+
+@app.put("/api/calib/setup")
+def calib_setup(req: SetupReq) -> dict[str, Any]:
+    p = _project()
+    model, _ = _ladder_model(p)
+    setup = calib.LadderSetup(req.dictionary, req.marker_size_mm, [calib.MarkerPos(m.id, m.x_mm, m.y_mm) for m in req.markers], model)
+    try:
+        calib.validate_setup(setup)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    p.ladder = setup.to_json()
+    p.save()
+    return _calib_json(p)
+
+
+class PathReq(BaseModel):
+    path: str
+
+
+@app.post("/api/calib/model")
+def calib_model(req: PathReq) -> dict[str, Any]:
+    p = _project()
+    try:
+        model = calib.validate_model(json.loads(Path(req.path).expanduser().read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        raise _bad(exc if isinstance(exc, ValueError) else ValueError(f"a fájl nem olvasható: {Path(req.path).name}")) from exc
+    (p.folder / LADDER_MODEL_FILE).write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
+    return _calib_json(p)
+
+
+def _video_path(path: str) -> Path:
+    vp = Path(path).expanduser()
+    if not vp.is_file():
+        raise HTTPException(status_code=400, detail=f"Nincs ilyen videó: {vp.name or path}")
+    if vp.suffix.lower().lstrip(".") not in calib.VIDEO_EXTS:
+        raise HTTPException(status_code=400, detail="Ez nem videófájl (mov, mp4, avi, mkv, mts)")
+    return vp
+
+
+@app.post("/api/calib/video")
+def calib_video(req: PathReq) -> dict[str, Any]:
+    _project()
+    vp = _video_path(req.path)
+    try:
+        info = calib.video_info(vp)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return {"video": info, "id_card": calib.scan_id_card(vp)}
+
+
+class FrameReq(BaseModel):
+    path: str
+    t_s: float = 0.0
+
+
+def _fit_at(p: Project, req: FrameReq):
+    vp = _video_path(req.path)
+    setup = _setup(p)
+    try:
+        frame, idx = calib.read_frame(vp, req.t_s)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return vp, setup, frame, idx, calib.fit_frame(frame, setup)
+
+
+@app.post("/api/calib/detect")
+def calib_detect(req: FrameReq) -> dict[str, Any]:
+    p = _project()
+    _, _, _, idx, fit = _fit_at(p, req)
+    return {"frame_index": idx, "fit": fit.summary()}
+
+
+@app.get("/api/calib/frame.jpg")
+def calib_frame(path: str, t_s: float = 0.0, overlay: bool = True) -> Response:
+    p = _project()
+    _, setup, frame, _, fit = _fit_at(p, FrameReq(path=path, t_s=t_s))
+    img = calib.draw_overlay(frame, fit, setup) if overlay else frame
+    return Response(content=calib.encode_jpeg(img), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/calib/drift")
+def calib_drift(req: FrameReq) -> dict[str, Any]:
+    p = _project()
+    vp, setup, _, _, fit = _fit_at(p, req)
+    return calib.check_drift(vp, setup, fit)
+
+
+class SaveReq(FrameReq):
+    check_drift: bool = True
+
+
+@app.post("/api/calib/save")
+def calib_save(req: SaveReq) -> dict[str, Any]:
+    p = _project()
+    vp, setup, _, idx, fit = _fit_at(p, req)
+    if not fit.ok:
+        raise HTTPException(status_code=400, detail=f"Nem menthető: {fit.message}")
+    drift = calib.check_drift(vp, setup, fit) if req.check_drift else None
+    scan = calib.scan_id_card(vp)
+    card = Card(**scan["card"]) if scan.get("found") else None
+    out = calib.save_calibration(p.folder / CALIB_DIR, calib.video_info(vp), req.t_s, idx, fit, setup, drift, card)
+    return {"file": out.name, "drift": drift, **_calib_json(p)}
