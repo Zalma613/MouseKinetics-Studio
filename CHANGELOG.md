@@ -2,6 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.6.0
+- The analysis engine is part of the studio: MouseAnalyzer's ladder and hot-plate analyses, models and statistics module are bundled in `mousekinetics/engine`, file for file the released version (`tools/sync_engine.py` refreshes it); no separate MouseAnalyzer download
+- The Elemzés step checks the Python packages the analyses need and installs the missing ones with one click (`requirements-elemzes.txt`), with a visible log
+- Another MouseAnalyzer folder can still be used, as an advanced option, and switched back to the bundled engine
+- CI: newer GitHub actions, time limit and cancelled duplicate runs
+
 ## v0.5.0
 - New step Átnézés: every analysed animal with the events the engine found (ladder slips per run, hot-plate behaviours) and how many are still unchecked
 - Video player with event list, timeline of runs and events, playback speed, jump to the next / previous event (plays it with 1.5 s around it)

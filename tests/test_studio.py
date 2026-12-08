@@ -533,8 +533,9 @@ class TestAnalysis(unittest.TestCase):
         self.fail("a futás nem fejeződött be")
 
     def test_engine_videos_identify_run(self) -> None:
-        with mock.patch("mousekinetics.modules.analysis.engine.candidates", return_value=[]):
+        with mock.patch("mousekinetics.modules.analysis.engine.BUNDLED_DIR", self.tmp / "nincs"):
             self.assertFalse(self.client.get("/api/analysis/engine").json()["found"])
+        self.assertTrue(self.client.get("/api/analysis/engine").json()["engine"]["bundled"])
         self.assertEqual(self.client.put("/api/analysis/engine", json={"folder": str(self.tmp)}).status_code, 400)
         r = self.client.put("/api/analysis/engine", json={"folder": str(self.engine)}).json()
         self.assertEqual((r["found"], r["engine"]["version"]), (True, "v9.9.9"))  # remembered in the settings
@@ -690,3 +691,52 @@ class TestReview(unittest.TestCase):
         self.assertTrue(d["preview_ready"], d["preview_state"])
         r = self.client.get("/api/review/video", params={"folder": subs["A2"]["folder"], "preview": True})
         self.assertEqual(r.headers["content-type"], "video/mp4")
+
+
+class TestBundledEngine(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_eng_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp)})
+        self.env.start()
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_bundled_engine_is_the_default(self) -> None:
+        import json as _json  # noqa: PLC0415
+        import py_compile  # noqa: PLC0415
+
+        from mousekinetics.modules.analysis import engine  # noqa: PLC0415
+
+        e = engine.find_engine()
+        self.assertIsNotNone(e)
+        self.assertTrue(e.bundled)
+        info = _json.loads((engine.BUNDLED_DIR / "engine_version.json").read_text(encoding="utf-8"))
+        self.assertEqual(e.version, info["version"])
+        for rel in info["files"]:  # everything the sync tool copies is there
+            self.assertTrue((engine.BUNDLED_DIR / rel).is_file(), rel)
+            if rel.endswith(".py"):
+                py_compile.compile(str(engine.BUNDLED_DIR / rel), cfile=str(self.tmp / "x.pyc"), doraise=True)
+        ext = self.tmp / "MA"
+        (ext / "scripts").mkdir(parents=True)
+        for f in engine.REQUIRED:
+            (ext / f).write_text("", encoding="utf-8")
+        self.assertFalse(engine.set_engine_folder(str(ext)).bundled)
+        self.assertEqual(engine.find_engine().folder, ext.resolve())
+        engine.use_bundled()
+        self.assertTrue(engine.find_engine().bundled)
+
+    def test_missing_packages_and_installer(self) -> None:
+        from mousekinetics.modules.analysis import engine  # noqa: PLC0415
+
+        miss = engine.missing_packages()
+        self.assertTrue(set(miss) <= set(engine.PACKAGES.values()))
+        self.assertEqual(engine.missing_packages("/nincs/ilyen/python"), list(engine.PACKAGES.values()))
+        inst = engine.Installer()
+        with mock.patch.object(engine, "REQUIREMENTS_FILE", self.tmp / "nincs.txt"):
+            inst.start(sys.executable, ["--version"])  # harmless pip call stands in for an install
+            inst.wait(120)
+        st = inst.status()
+        self.assertIn(st["state"], ("kész", "hiba"))
+        self.assertTrue(st["log"][0].startswith(sys.executable))

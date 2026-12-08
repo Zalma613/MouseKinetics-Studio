@@ -878,7 +878,7 @@ function bindRecording() {
 }
 
 /* ---------------------------------------------------------------- analysis */
-const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false };
+const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false, missing: [], engineTimer: null };
 const STATUS_LABELS = { "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"] };
 
 function sessionLabel(key) {
@@ -886,25 +886,56 @@ function sessionLabel(key) {
   return s ? s.name : key;
 }
 
-async function loadEngine() {
+async function loadEngine(refresh = false) {
   try {
-    const r = await (await api("/api/analysis/engine")).json();
-    renderEngine(r);
+    renderEngine(await (await api(`/api/analysis/engine${refresh ? "?refresh=1" : ""}`)).json());
   } catch (err) {
     setStatus("stEngine", err.message, "error");
   }
 }
 
 function renderEngine(r) {
+  clearTimeout(an.engineTimer);
   an.engine = r.found ? r.engine : null;
+  an.missing = r.missing || [];
+  const inst = r.installer || { state: "", log: [] };
   $("engineFacts").classList.toggle("hidden", !r.found);
   if (r.found) {
-    factsHtml($("engineFacts"), [["Verzió", r.engine.version || "–"], ["Számítás", $("footDevice").textContent]]);
-    if (!$("inpEngine").value) $("inpEngine").value = r.engine.folder;
-    $("engineLead").textContent = "A program ezt a MouseAnalyzer mappát használja. Másikat itt választhatsz.";
-    setStatus("stEngine", "");
+    const e = r.engine;
+    factsHtml($("engineFacts"), [
+      ["Motor", e.bundled ? `Beépített · MouseAnalyzer ${e.version}` : `Külső mappa · MouseAnalyzer ${e.version || ""}`],
+      ["Számítás", $("footDevice").textContent],
+      ["Csomagok", inst.state === "fut" ? "Telepítés folyamatban…" : an.missing.length ? `${an.missing.length} hiányzik` : "Minden megvan", an.missing.length && inst.state !== "fut" ? "bad" : ""],
+    ]);
+    if (!e.bundled) $("inpEngine").value = e.folder;
+    $("btnBundledEngine").classList.toggle("hidden", e.bundled);
+    $("engineAdvanced").open = $("engineAdvanced").open || !e.bundled;
+    $("engineLead").textContent = e.bundled
+      ? "A program a beépített MouseAnalyzer-elemzőkkel dolgozik, külön telepítés nélkül."
+      : "A program most egy külön MouseAnalyzer mappát használ a beépített elemzők helyett.";
   } else {
-    $("engineLead").textContent = "A program nem találja a MouseAnalyzer mappát. Add meg, hol van ezen a gépen; egyszer kell megadni.";
+    $("engineLead").textContent = "A beépített elemző hiányzik ebből a telepítésből. Töltsd le újra a programot, vagy adj meg egy MouseAnalyzer mappát lent.";
+  }
+  const needInstall = r.found && an.missing.length && inst.state !== "fut";
+  $("engineMissing").classList.toggle("hidden", !needInstall);
+  if (needInstall) {
+    $("engineMissingText").textContent = `Az elemzéshez még hiányzik néhány Python-csomag (${an.missing.join(", ")}). A telepítés egyszer kell, és a mérettől függően néhány perc.`;
+  }
+  $("installLog").classList.toggle("hidden", !inst.log.length);
+  if (inst.log.length) {
+    $("installLogText").textContent = inst.log.join("\n");
+    if (inst.state === "hiba") $("installLog").open = true;
+  }
+  if (inst.state === "fut") {
+    setStatus("stEngine", "A csomagok települnek…");
+    an.engineTimer = setTimeout(() => loadEngine(), 2000);
+  } else if (inst.state === "hiba") {
+    setStatus("stEngine", "A telepítés nem sikerült. A részletek a telepítési naplóban vannak.", "error");
+  } else if (inst.state === "kész" && !an.missing.length) {
+    setStatus("stEngine", "A csomagok telepítve.", "ok");
+  } else if (inst.state === "kész") {
+    loadEngine(true);
+    return;
   }
   updateRunButton();
 }
@@ -1015,7 +1046,8 @@ function updateRunButton() {
   const sel = an.items.filter((i) => an.selected.has(i.path));
   const unknown = sel.filter((i) => i.status === "ismeretlen").length;
   let why = "";
-  if (!an.engine) why = "Előbb add meg az elemző motor mappáját.";
+  if (!an.engine) why = "Nem található az elemző motor.";
+  else if (an.missing && an.missing.length) why = "Előbb telepítsd az elemzéshez szükséges csomagokat (fent).";
   else if (!sel.length) why = "Jelöld ki az elemzendő videókat.";
   else if (unknown) why = `${unknown} kijelölt videóról nem tudni, kié: azonosítsd az ID-kártyáról, vagy vedd ki a kijelölésből.`;
   $("btnRun").disabled = Boolean(why);
@@ -1136,7 +1168,23 @@ function bindAnalysis() {
   $("btnSaveEngine").addEventListener("click", async () => {
     try {
       renderEngine(await (await api("/api/analysis/engine", { method: "PUT", body: JSON.stringify({ folder: $("inpEngine").value.trim() }) })).json());
-      setStatus("stEngine", "Mentve.", "ok");
+      setStatus("stEngine", "A program mostantól ezt a MouseAnalyzer mappát használja.", "ok");
+    } catch (err) {
+      setStatus("stEngine", err.message, "error");
+    }
+  });
+  $("btnBundledEngine").addEventListener("click", async () => {
+    try {
+      renderEngine(await (await api("/api/analysis/engine", { method: "DELETE" })).json());
+      $("inpEngine").value = "";
+      setStatus("stEngine", "A program újra a beépített motort használja.", "ok");
+    } catch (err) {
+      setStatus("stEngine", err.message, "error");
+    }
+  });
+  $("btnInstallPkgs").addEventListener("click", async () => {
+    try {
+      renderEngine(await (await api("/api/analysis/engine/install", { method: "POST" })).json());
     } catch (err) {
       setStatus("stEngine", err.message, "error");
     }

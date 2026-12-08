@@ -1,14 +1,18 @@
-"""The analysis engine: a MouseAnalyzer checkout whose batch scripts do the ladder and hot-plate analyses.
+"""The analysis engine: MouseAnalyzer's ladder and hot-plate analyses, bundled in ``mousekinetics/engine``.
 
-The scripts run as separate processes with the same Python as the studio (or the one set in the settings),
-so they use the computer's GPU exactly as the MouseAnalyzer app does.
+The bundled copy is the released MouseAnalyzer, file for file (``tools/sync_engine.py`` refreshes it). Its batch
+scripts run as separate processes with the same Python as the studio, so they use the GPU exactly as MouseAnalyzer
+does. A different MouseAnalyzer folder can still be set (e.g. a newer development version); that is optional.
 """
 
 from __future__ import annotations
 
+import collections
+import json
 import os
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -16,7 +20,13 @@ from typing import Any, Optional
 from ...core import settings
 
 PKG_DIR = Path(__file__).resolve().parents[2]
+BUNDLED_DIR = PKG_DIR / "engine"
+REPO_DIR = PKG_DIR.parent
 REQUIRED = ("MouseTracker.py", "hotpad_engine.py", "scripts/batch_analyze.py", "scripts/analyze_hotpad_batch.py")
+REQUIREMENTS_FILE = REPO_DIR / "requirements-elemzes.txt"
+# import name -> pip package the analyses need beyond the studio itself
+PACKAGES = {"scipy": "scipy", "pandas": "pandas", "sklearn": "scikit-learn", "joblib": "joblib", "numba": "numba",
+            "torch": "torch", "torchvision": "torchvision", "ultralytics": "ultralytics"}
 
 
 @dataclass
@@ -24,12 +34,13 @@ class Engine:
     folder: Path
     python: str
     version: str = ""
+    bundled: bool = True
 
     def script(self, name: str) -> Path:
         return self.folder / "scripts" / name
 
     def to_json(self) -> dict[str, Any]:
-        return {"folder": str(self.folder), "python": self.python, "version": self.version}
+        return {"folder": str(self.folder), "python": self.python, "version": self.version, "bundled": self.bundled}
 
 
 def missing_files(folder: Path) -> list[str]:
@@ -37,7 +48,12 @@ def missing_files(folder: Path) -> list[str]:
 
 
 def _version(folder: Path) -> str:
-    """Engine version from its changelog's first release heading (``## v1.6.12``)."""
+    try:
+        v = json.loads((folder / "engine_version.json").read_text(encoding="utf-8")).get("version", "")
+        if v:
+            return v
+    except (OSError, ValueError):
+        pass
     for name in ("CHANGELOG.md", "README.md"):
         try:
             for line in (folder / name).read_text(encoding="utf-8").splitlines():
@@ -49,24 +65,19 @@ def _version(folder: Path) -> str:
     return ""
 
 
-def candidates() -> list[Path]:
-    out: list[Path] = []
-    saved = settings.load().get("engine_dir")
-    if saved:
-        out.append(Path(saved))
-    if os.environ.get("MOUSEANALYZER_DIR"):
-        out.append(Path(os.environ["MOUSEANALYZER_DIR"]))
-    for base in (PKG_DIR.parent.parent, Path.cwd().parent, Path.cwd()):
-        out.append(base / "MouseAnalyzer")
-    return out
+def _python() -> str:
+    return settings.load().get("engine_python") or sys.executable
 
 
 def find_engine() -> Optional[Engine]:
-    py = settings.load().get("engine_python") or sys.executable
-    for c in candidates():
-        c = c.expanduser()
-        if c.is_dir() and not missing_files(c):
-            return Engine(c.resolve(), py, _version(c))
+    """The external folder when one is set and valid, otherwise the bundled engine."""
+    ext = settings.load().get("engine_dir")
+    if ext:
+        p = Path(ext).expanduser()
+        if p.is_dir() and not missing_files(p):
+            return Engine(p.resolve(), _python(), _version(p), bundled=False)
+    if BUNDLED_DIR.is_dir() and not missing_files(BUNDLED_DIR):
+        return Engine(BUNDLED_DIR, _python(), _version(BUNDLED_DIR), bundled=True)
     return None
 
 
@@ -78,7 +89,69 @@ def set_engine_folder(folder: str) -> Engine:
     if miss:
         raise ValueError("Ebben a mappában nincs MouseAnalyzer (hiányzik: " + ", ".join(miss) + ")")
     settings.save({"engine_dir": str(p.resolve())})
-    return Engine(p.resolve(), settings.load().get("engine_python") or sys.executable, _version(p))
+    return Engine(p.resolve(), _python(), _version(p), bundled=False)
+
+
+def use_bundled() -> None:
+    settings.save({"engine_dir": ""})
+
+
+def missing_packages(python: Optional[str] = None) -> list[str]:
+    """pip names of the analysis packages the engine's Python cannot import."""
+    code = ("import importlib.util as u, json; "
+            f"print(json.dumps([m for m in {list(PACKAGES)!r} if u.find_spec(m) is None]))")
+    try:
+        out = subprocess.run([python or _python(), "-c", code], capture_output=True, text=True, timeout=60, check=True)
+        return [PACKAGES[m] for m in json.loads(out.stdout.strip() or "[]")]
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return list(PACKAGES.values())
+
+
+class Installer:
+    """Installs the missing analysis packages with pip, in the background, with a visible log."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.state = ""  # "" / fut / kész / hiba
+        self.log: collections.deque = collections.deque(maxlen=300)
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self, python: str, packages: list[str]) -> None:
+        with self.lock:
+            if self.state == "fut":
+                return
+            self.state = "fut"
+            self.log.clear()
+        self._thread = threading.Thread(target=self._run, args=(python, packages), daemon=True)
+        self._thread.start()
+
+    def _run(self, python: str, packages: list[str]) -> None:
+        cmd = [python, "-m", "pip", "install", "--disable-pip-version-check"]
+        cmd += ["-r", str(REQUIREMENTS_FILE)] if REQUIREMENTS_FILE.is_file() else packages
+        with self.lock:
+            self.log.append(" ".join(cmd))
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                    errors="replace", bufsize=1, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+            for line in proc.stdout:  # type: ignore[union-attr]
+                with self.lock:
+                    self.log.append(line.rstrip())
+            proc.stdout.close()  # type: ignore[union-attr]
+            rc = proc.wait()
+        except OSError as exc:
+            with self.lock:
+                self.log.append(str(exc))
+            rc = 1
+        with self.lock:
+            self.state = "kész" if rc == 0 else "hiba"
+
+    def wait(self, timeout: float = 60) -> None:
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def status(self) -> dict[str, Any]:
+        with self.lock:
+            return {"state": self.state, "log": list(self.log)[-60:]}
 
 
 def open_folder(path: Path) -> None:

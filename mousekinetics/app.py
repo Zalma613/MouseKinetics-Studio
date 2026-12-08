@@ -611,14 +611,22 @@ def record_preview() -> Response:
 _JOBS = ana_jobs.JobRunner()
 
 
-def _engine_json() -> dict[str, Any]:
+_INSTALLER = ana_engine.Installer()
+_PKG_CACHE: dict[str, list[str]] = {}
+
+
+def _engine_json(refresh: bool = False) -> dict[str, Any]:
     e = ana_engine.find_engine()
-    return {"found": e is not None, "engine": e.to_json() if e else None}
+    if e is None:
+        return {"found": False, "engine": None, "missing": [], "installer": _INSTALLER.status()}
+    if refresh or e.python not in _PKG_CACHE:
+        _PKG_CACHE[e.python] = ana_engine.missing_packages(e.python)
+    return {"found": True, "engine": e.to_json(), "missing": _PKG_CACHE[e.python], "installer": _INSTALLER.status()}
 
 
 @app.get("/api/analysis/engine")
-def analysis_engine() -> dict[str, Any]:
-    return _engine_json()
+def analysis_engine(refresh: bool = False) -> dict[str, Any]:
+    return _engine_json(refresh)
 
 
 class FolderReq(BaseModel):
@@ -627,10 +635,32 @@ class FolderReq(BaseModel):
 
 @app.put("/api/analysis/engine")
 def analysis_engine_set(req: FolderReq) -> dict[str, Any]:
+    """Use another MouseAnalyzer folder instead of the bundled engine (optional)."""
     try:
         ana_engine.set_engine_folder(req.folder)
     except ValueError as exc:
         raise _bad(exc) from exc
+    return _engine_json()
+
+
+@app.delete("/api/analysis/engine")
+def analysis_engine_bundled() -> dict[str, Any]:
+    ana_engine.use_bundled()
+    return _engine_json()
+
+
+@app.post("/api/analysis/engine/install")
+def analysis_engine_install() -> dict[str, Any]:
+    e = ana_engine.find_engine()
+    if e is None:
+        raise HTTPException(status_code=409, detail="Nincs elemző motor")
+    if _JOBS.busy():
+        raise HTTPException(status_code=409, detail="Elemzés közben nem telepíthető csomag")
+    missing = ana_engine.missing_packages(e.python)
+    if not missing:
+        return _engine_json(refresh=True)
+    _PKG_CACHE.pop(e.python, None)
+    _INSTALLER.start(e.python, missing)
     return _engine_json()
 
 
@@ -696,7 +726,9 @@ def analysis_run(req: RunReq) -> dict[str, Any]:
     p = _project()
     engine = ana_engine.find_engine()
     if engine is None:
-        raise HTTPException(status_code=409, detail="Nincs beállítva az elemző motor (MouseAnalyzer mappa)")
+        raise HTTPException(status_code=409, detail="Nem található az elemző motor")
+    if _INSTALLER.status()["state"] == "fut":
+        raise HTTPException(status_code=409, detail="Előbb várd meg, amíg a csomagok települnek")
     known = {i["path"]: i for i in ana_inv.scan(p)}
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for path in req.paths:

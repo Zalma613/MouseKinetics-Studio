@@ -1,0 +1,12 @@
+# Packages of the bundled analysis engine (MouseAnalyzer): pose models, classifiers, fitting.
+# The studio's Elemzés step can install them with one click; by hand: pip install -r requirements-elemzes.txt
+scipy>=1.11
+pandas>=2.0
+scikit-learn>=1.3
+joblib>=1.3
+numba>=0.58
+torch>=2.1
+torchvision>=0.16
+ultralytics>=8.1
+statsmodels>=0.14
+matplotlib>=3.8

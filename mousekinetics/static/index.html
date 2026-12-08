@@ -494,7 +494,7 @@
         <header class="page-head">
           <div>
             <h1 id="h-elemzes">Elemzés</h1>
-            <p>A felvételek kötegelt elemzése a gép GPU-ján, a MouseAnalyzer motorjával. Hogy melyik videó melyik állaté, azt a program a fájlnévből vagy a felvétel elején mutatott ID-kártyából tudja.</p>
+            <p>A felvételek kötegelt elemzése a gép GPU-ján, a beépített MouseAnalyzer-elemzőkkel. Hogy melyik videó melyik állaté, azt a program a fájlnévből vagy a felvétel elején mutatott ID-kártyából tudja.</p>
             <p class="note">Marker nélküli felvételeken a létrát a fokokból és a piros kapukból ismeri fel, mint eddig. A Kalibráció lépés eredményét az elemzés még nem használja.</p>
           </div>
         </header>
@@ -502,21 +502,34 @@
         <div class="section">
           <div>
             <h2>Elemző motor</h2>
-            <p class="lead" id="engineLead">A MouseAnalyzer mappája ezen a gépen. Egyszer kell megadni.</p>
+            <p class="lead" id="engineLead">A program a beépített MouseAnalyzer-elemzőkkel dolgozik, külön telepítés nélkül.</p>
             <dl class="facts hidden" id="engineFacts"></dl>
-            <div class="fields">
-              <div class="field span-2">
-                <label for="inpEngine">MouseAnalyzer mappa</label>
-                <div class="path-row">
-                  <input type="text" id="inpEngine" placeholder="a MouseAnalyzer mappa teljes útvonala" autocomplete="off">
-                  <button class="btn" type="button" id="btnBrowseEngine">Tallózás</button>
+            <div class="notice hidden" id="engineMissing">
+              <p id="engineMissingText"></p>
+              <button class="btn btn-primary" type="button" id="btnInstallPkgs">Csomagok telepítése</button>
+            </div>
+            <details class="log-box hidden" id="installLog">
+              <summary>Telepítési napló</summary>
+              <pre id="installLogText"></pre>
+            </details>
+            <p class="status" id="stEngine" role="status"></p>
+            <details class="advanced" id="engineAdvanced">
+              <summary>Másik MouseAnalyzer használata</summary>
+              <p class="lead">Csak ha egy fejlesztés alatt álló MouseAnalyzer-t szeretnél kipróbálni. Alapból nincs rá szükség.</p>
+              <div class="fields">
+                <div class="field span-2">
+                  <label for="inpEngine">MouseAnalyzer mappa</label>
+                  <div class="path-row">
+                    <input type="text" id="inpEngine" placeholder="a MouseAnalyzer mappa teljes útvonala" autocomplete="off">
+                    <button class="btn" type="button" id="btnBrowseEngine">Tallózás</button>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div class="actions">
-              <button class="btn" type="button" id="btnSaveEngine">Mappa mentése</button>
-            </div>
-            <p class="status" id="stEngine" role="status"></p>
+              <div class="actions">
+                <button class="btn" type="button" id="btnSaveEngine">Ennek a mappának a használata</button>
+                <button class="btn btn-quiet hidden" type="button" id="btnBundledEngine">Vissza a beépített motorhoz</button>
+              </div>
+            </details>
           </div>
           <div></div>
         </div>

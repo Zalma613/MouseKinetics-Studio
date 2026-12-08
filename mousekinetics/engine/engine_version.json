@@ -1,0 +1,22 @@
+{
+  "name": "MouseAnalyzer",
+  "version": "v1.6.12",
+  "commit": "dc9e87299d3d5c89df0dac3735a111047f736b8d",
+  "files": [
+    "MouseTracker.py",
+    "hotpad_engine.py",
+    "moving_camera_engine.py",
+    "ladder_geometry.py",
+    "stats_engine.py",
+    "scripts/batch_analyze.py",
+    "scripts/analyze_hotpad_batch.py",
+    "scripts/statisztika_jelentes.py",
+    "assets/ladder_model.json",
+    "assets/mouse_pose_ai.pt",
+    "assets/hotpad_pose_ai.pt",
+    "assets/hotpad_behavior_clf.joblib",
+    "assets/hotpad_behavior_clf.npz",
+    "LICENSE",
+    "CHANGELOG.md"
+  ]
+}

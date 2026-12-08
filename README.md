@@ -15,7 +15,7 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 | Előkészítés | ✅ | ID cards with a QR code (PDF), ArUco marker sheet at exact size (PDF), recording file-name scheme |
 | Felvétel | ✅ | records from a connected camera (pick it by its picture, live preview); once card watching is started, recording starts when an ID card is shown, names the file from the card, stops on the same card again, the next animal's card, a button or a maximum length |
 | Kalibráció | optional | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection; without markers the analysis finds the ladder from its rungs as before |
-| Elemzés | ✅ | batch ladder (static / moving camera) and hot-plate analysis with the MouseAnalyzer engine on the GPU; recordings identified by file name or by the ID card at their start; jobs with live log |
+| Elemzés | ✅ | batch ladder (static / moving camera) and hot-plate analysis with the bundled MouseAnalyzer engine on the GPU (one-click install of its packages); recordings identified by file name or by the ID card at their start; jobs with live log |
 | Átnézés | ✅ | review of the events found: video with timeline, confirm / reject / add missed events with the keyboard, per-session summary for the statistics |
 | Statisztika | planned | mixed models, Kaplan–Meier, FDR, figures and PDF report |
 
@@ -31,9 +31,11 @@ Closing the desktop window stops the program. Light / dark mode is chosen at the
 
 ## Analysis engine
 
-The Elemzés step runs the batch scripts of a [MouseAnalyzer](https://github.com/Zalma613/mouseanalyzer) checkout with the
-same Python (its requirements must be installed). The folder is found automatically next to this one, from
-`MOUSEANALYZER_DIR`, or set once in the Elemzés step (stored in `~/.mousekinetics/settings.json`).
+The ladder and hot-plate analyses are MouseAnalyzer's, bundled in `mousekinetics/engine` (file for file the released
+version, with its models; `python tools/sync_engine.py <MouseAnalyzer checkout>` refreshes it). They run as separate
+processes on the GPU. Their extra packages (PyTorch, Ultralytics, SciPy, …) are listed in `requirements-elemzes.txt`;
+the Elemzés step installs the missing ones with one click. Another MouseAnalyzer folder can be set there as an
+advanced option.
 
 ## Project folder
 
