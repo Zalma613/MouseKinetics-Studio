@@ -14,6 +14,9 @@
   --line-strong: #3f3f46;
   --text: #f4f4f5;
   --text-dim: #a1a1aa;
+  --placeholder: #63636b;
+  --ghost: #4f4f57;
+  --input-hover: #52525b;
   --accent: #5bc0be;      /* teal: the active step, primary actions, focus */
   --accent-strong: #7fd4d2;
   --accent-ink: #0d2a2a;
@@ -43,6 +46,31 @@
   --r-sm: 6px;
   --r-md: 10px;
   --rail-w: 248px;
+}
+
+/* light mode: the same structure on white; the accent is darkened for contrast on light surfaces */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f4f5;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --text: #18181b;
+  --text-dim: #52525b;
+  --placeholder: #a1a1aa;
+  --ghost: #c4c4cc;
+  --input-hover: #a1a1aa;
+  --accent: #0f766e;
+  --accent-strong: #115e59;
+  --accent-ink: #ffffff;
+  --ok: #15803d;
+  --warn: #b45309;
+  --danger: #b91c1c;
+}
+
+:root[data-theme="light"] input[type="date"] {
+  color-scheme: light;
 }
 
 *,
@@ -368,13 +396,13 @@ textarea {
 
 input::placeholder,
 textarea::placeholder {
-  color: #63636b;
+  color: var(--placeholder);
 }
 
 input:hover,
 select:hover,
 textarea:hover {
-  border-color: #4a5668;
+  border-color: var(--input-hover);
 }
 
 textarea {
@@ -726,7 +754,7 @@ input[type="date"] {
 }
 
 .sheet tr.ghost td input[type="text"]:not(:focus)::placeholder {
-  color: #4f4f57;
+  color: var(--ghost);
 }
 
 .sheet tr.ghost .col-check input,
@@ -827,4 +855,59 @@ input[type="date"] {
 
 h1[tabindex="-1"]:focus {
   outline: none;
+}
+
+/* ------------------------------------------------------------------ locked steps + theme switch */
+.step:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.step:disabled:hover {
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.page-foot .why {
+  align-self: center;
+  margin: 0 0 0 auto;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+
+.page-foot .why + .btn-next {
+  margin-left: 0;
+}
+
+.theme-switch {
+  display: flex;
+  gap: 2px;
+  margin-top: var(--s3);
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.theme-switch button {
+  flex: 1;
+  min-height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.theme-switch button[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.theme-switch button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

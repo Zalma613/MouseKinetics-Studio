@@ -1,3 +1,3 @@
 """MouseKinetics Studio – local all-in-one workstation for rodent behavioural experiments."""
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"

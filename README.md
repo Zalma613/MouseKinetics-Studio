@@ -22,8 +22,11 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 
 ```bash
 pip install -r requirements.txt
-python -m mousekinetics            # opens http://127.0.0.1:8010/ in the browser
+python -m mousekinetics            # small desktop window + the interface in the browser (http://127.0.0.1:8010/)
+python -m mousekinetics --no-gui   # console only
 ```
+
+Closing the desktop window stops the program. Light / dark mode is chosen at the bottom of the sidebar.
 
 ## Project folder
 

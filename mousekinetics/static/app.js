@@ -68,8 +68,87 @@ async function downloadPdf(path, body, statusId, fallbackName) {
   }
 }
 
+/* ---------------------------------------------------------------- step gates */
+// A step opens only when what it needs exists; otherwise it is greyed out with the reason.
+const STEP_INFO = {
+  projekt: { label: "Projekt" },
+  elokeszites: { label: "Előkészítés", ready: "Kártyák, markerek" },
+  kalibracio: { label: "Kalibráció", planned: true },
+  elemzes: { label: "Elemzés", planned: true },
+  atnezes: { label: "Átnézés", planned: true },
+  statisztika: { label: "Statisztika", planned: true },
+};
+
+function lockReason(step) {
+  const info = STEP_INFO[step];
+  if (step === "projekt") return null;
+  if (!state.project) return "Előbb nyiss meg vagy hozz létre egy projektet";
+  const animals = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r)).length;
+  if (!animals) return "Írj be legalább egy állatot az állattáblába";
+  if (info.planned) return "Tervezett, egy következő verzióban";
+  return null;
+}
+
+function updateGates() {
+  for (const btn of document.querySelectorAll(".step")) {
+    const step = btn.dataset.page;
+    const why = lockReason(step);
+    btn.disabled = Boolean(why);
+    btn.title = why || "";
+    const st = btn.querySelector(".step-state");
+    if (step === "projekt") continue;
+    if (STEP_INFO[step].planned) st.textContent = "Tervezett";
+    else st.textContent = why ? (state.project ? "Állat kell hozzá" : "Projekt kell hozzá") : STEP_INFO[step].ready;
+  }
+  for (const nav of document.querySelectorAll(".page-foot")) {
+    const next = nav.querySelector(".btn-next");
+    if (!next) continue;
+    const why = lockReason(next.dataset.goto);
+    next.disabled = Boolean(why);
+    let note = nav.querySelector(".why");
+    if (why) {
+      if (!note) {
+        note = el("p", { className: "why" });
+        nav.insertBefore(note, next);
+      }
+      note.textContent = `${why}.`;
+    } else if (note) {
+      note.remove();
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- theme */
+function applyTheme(choice) {
+  const sys = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  const theme = choice === "light" || choice === "dark" ? choice : sys;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.themeChoice = choice;
+  $("imgLogo").src = `/brand/mousekinetics_logo_${theme === "light" ? "light" : "dark"}.svg`;
+  for (const b of document.querySelectorAll("[data-theme-choice]")) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
+}
+
+function initTheme() {
+  applyTheme(document.documentElement.dataset.themeChoice || "system");
+  for (const b of document.querySelectorAll("[data-theme-choice]")) {
+    b.addEventListener("click", () => {
+      try {
+        if (b.dataset.themeChoice === "system") localStorage.removeItem("mks-theme");
+        else localStorage.setItem("mks-theme", b.dataset.themeChoice);
+      } catch (_) { /* storage unavailable: the choice lasts until reload */ }
+      applyTheme(b.dataset.themeChoice);
+    });
+  }
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+      if (document.documentElement.dataset.themeChoice === "system") applyTheme("system");
+    });
+  }
+}
+
 /* ---------------------------------------------------------------- navigation */
 function showPage(name) {
+  if (lockReason(name)) return;
   for (const btn of document.querySelectorAll(".step")) {
     if (btn.dataset.page === name) btn.setAttribute("aria-current", "step");
     else btn.removeAttribute("aria-current");
@@ -171,6 +250,7 @@ function applyProject(p, keepTable = false) {
   updateCardPreview();
   updateFilename();
   renderSummary();
+  updateGates();
 }
 
 /* ---------------------------------------------------------------- animal sheet */
@@ -251,6 +331,7 @@ function onCellInput(tr, col, value) {
   }
   tr._row[col] = value.trim();
   if (col === "Egyed_ID") markDuplicates();
+  renderSummary(); // counts and step gates follow the typing at once; saving is debounced
   scheduleSave();
 }
 
@@ -323,6 +404,7 @@ function renderSummary() {
     box.appendChild(s);
   }
   $("footAnimals").textContent = state.project ? `${inc} bevonva / ${named.length}` : "–";
+  updateGates();
 }
 
 function rowsToCsv() {
@@ -459,6 +541,14 @@ function bind() {
   });
 
   $("btnSwitchProject").addEventListener("click", () => {
+    state.project = null;
+    state.rows = [];
+    $("footProject").textContent = "–";
+    $("footAnimals").textContent = "–";
+    document.querySelector('[data-state-for="projekt"]').textContent = "Nincs megnyitva";
+    delete document.querySelector('.step[data-page="projekt"]').dataset.state;
+    updateGates();
+    updatePrepAvailability();
     setMode("create");
     fillSettings(null);
     $("inpFolder").value = "";
@@ -537,10 +627,12 @@ function bind() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  initTheme();
   bind();
   setMode("create");
   fillSettings(null);
   showPage("projekt");
   updatePrepAvailability();
+  updateGates();
   loadHealth(); // device detection can take a few seconds (PyTorch import); never blocks the controls
 });

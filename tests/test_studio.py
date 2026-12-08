@@ -165,6 +165,20 @@ class TestPrep(unittest.TestCase):
             aruco_sheet.aruco_sheet_pdf([0], size_mm=5)
 
 
+class TestLauncher(unittest.TestCase):
+    def test_free_port_and_wait(self) -> None:
+        import socket  # noqa: PLC0415
+
+        from mousekinetics import launcher  # noqa: PLC0415
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(16)
+            busy = s.getsockname()[1]
+            self.assertTrue(launcher.wait_for_server(busy, timeout_s=1.0))
+            self.assertNotEqual(launcher.free_port(busy), busy)
+
+
 class TestApi(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415

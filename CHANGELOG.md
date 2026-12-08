@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v0.1.3
+- Desktop window on start: shows that the interface opened in the browser, with open / stop buttons; closing it stops the program
+- Steps unlock only when what they need exists (open project, at least one included animal); locked steps and Next buttons say why
+- Light and dark mode (or follow the system), remembered between sessions; light logo in light mode
+
 ## v0.1.2
 - Brand: logo in the sidebar, favicon; app icons bundled for the desktop builds
 - Project settings: project identifier (short code) instead of round code; tests as checkboxes

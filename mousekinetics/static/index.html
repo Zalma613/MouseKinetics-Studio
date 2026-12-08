@@ -7,11 +7,22 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/styles.css">
+  <script>
+    // theme before first paint: saved choice, otherwise the system setting
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("mks-theme"); } catch (e) { /* storage unavailable */ }
+      if (t !== "light" && t !== "dark") t = null;
+      var sys = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.dataset.theme = t || sys;
+      document.documentElement.dataset.themeChoice = t || "system";
+    })();
+  </script>
 </head>
 <body>
   <div class="shell">
     <aside class="rail" aria-label="Munkafolyamat">
-      <div class="wordmark"><img src="/brand/mousekinetics_logo_dark.svg" alt="MouseKinetics Studio" width="196" height="64"></div>
+      <div class="wordmark"><img id="imgLogo" src="/brand/mousekinetics_logo_dark.svg" alt="MouseKinetics Studio" width="196" height="64"></div>
 
       <nav aria-label="Lépések">
         <ol class="steps">
@@ -31,6 +42,11 @@
           <dt>Számítás</dt><dd id="footDevice">…</dd>
           <dt>Verzió</dt><dd id="footVersion">…</dd>
         </dl>
+        <div class="theme-switch" role="group" aria-label="Megjelenés">
+          <button type="button" data-theme-choice="light" aria-pressed="false">Világos</button>
+          <button type="button" data-theme-choice="dark" aria-pressed="false">Sötét</button>
+          <button type="button" data-theme-choice="system" aria-pressed="false">Rendszer</button>
+        </div>
       </div>
     </aside>
 
