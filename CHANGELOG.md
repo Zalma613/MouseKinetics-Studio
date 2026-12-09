@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.5
+- **Windows in-app updater fix (`updater.py`, `launcher.py`)**: Eliminated repeated `find <PID>` CMD console popup windows during self-update on Windows by replacing the `DETACHED_PROCESS` + `timeout` `.cmd` loop with a hidden PowerShell updater script (`CREATE_NO_WINDOW` + `SW_HIDE`, bounded wait with `Stop-Process` fallback) and shortening Uvicorn's graceful shutdown timeout
+
 ## v1.8.4
 - **Before–After Split-screen comparison (`#secCompare`)**: Side-by-side synchronized video & pose comparison in Review across two sessions (auto-matched per animal+test or free pick), with 1st-run alignment toggle, synchronized scrub bar & speed controls, dual paw-depth curves, and Before→After delta summary
 - **Pre-Stats Data Quality Check (`GET /api/stats/quality-check`, `#secStatQC`)**: Automatic pre-flight audit in Statistics checking missing group assignments, incomplete measurement cells / unanalyzed videos, unreviewed events & zero-run recordings, camera calibration drift/RMS, Tukey fault & run-duration outliers, and flagged journal values with 1-click navigation

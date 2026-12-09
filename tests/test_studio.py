@@ -2122,6 +2122,46 @@ class TestUpdater(unittest.TestCase):
             with mock.patch.object(self.app_mod._JOBS, "busy", return_value=True):
                 self.assertEqual(self.client.post("/api/update/install").status_code, 409)
 
+    def test_windows_updater_script_no_console_popup(self) -> None:
+        from mousekinetics.core import updater  # noqa: PLC0415
+
+        ps_dir = self.tmp / "ps_upd"
+        cmd, flags, script = updater._build_windows_updater(
+            ps_dir,
+            Path(r"C:\Temp\O'Brien\Setup.exe"),
+            r"C:\App\pythonw.exe",
+            8404,
+            powershell_exe=r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        )
+        self.assertIn("-WindowStyle", cmd)
+        self.assertIn("Hidden", cmd)
+        self.assertTrue(flags & 0x08000000)  # CREATE_NO_WINDOW
+        self.assertFalse(flags & 0x00000008)  # never DETACHED_PROCESS
+        ps_text = script.read_text(encoding="utf-8-sig")
+        self.assertIn("Get-Process -Id $targetPid", ps_text)
+        self.assertIn("Stop-Process -Id $targetPid -Force", ps_text)
+        self.assertIn("O''Brien", ps_text)
+        self.assertIn("-Wait", ps_text)
+        self.assertNotIn("timeout", ps_text)
+        self.assertNotIn("tasklist", ps_text)
+
+        cmd_dir = self.tmp / "cmd_upd"
+        cmd2, flags2, script2 = updater._build_windows_updater(
+            cmd_dir,
+            Path(r"C:\Temp\Setup.exe"),
+            r"C:\App\pythonw.exe",
+            8404,
+            powershell_exe="",
+        )
+        self.assertEqual(cmd2[:2], ["cmd.exe", "/c"])
+        self.assertTrue(flags2 & 0x08000000)
+        self.assertFalse(flags2 & 0x00000008)
+        cmd_text = script2.read_text(encoding="utf-8")
+        self.assertIn("for /L", cmd_text)
+        self.assertIn("ping -n 2 127.0.0.1", cmd_text)
+        self.assertIn("taskkill /PID %PID% /F", cmd_text)
+        self.assertNotIn("timeout", cmd_text)
+
 
 class TestQualityCheck(unittest.TestCase):
     def setUp(self) -> None:

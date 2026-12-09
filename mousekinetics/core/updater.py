@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -23,6 +24,83 @@ CACHE_TTL_S = 1800.0
 _ALLOWED_DOWNLOAD_PREFIX = "https://github.com/"
 _CHUNK_BYTES = 128 * 1024
 _VERSION_RE = re.compile(r"\d+")
+
+
+def _ps_quote(value: str) -> str:
+    """Wrap a literal value in single quotes for PowerShell."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _build_windows_updater(
+    upd_dir: Path,
+    installer_path: Path,
+    relaunch_exe: str,
+    pid: int,
+    powershell_exe: Optional[str] = None,
+) -> tuple[list[str], int, Path]:
+    """Build a hidden Windows updater script (PowerShell preferred, bounded CMD fallback)."""
+    upd_dir.mkdir(parents=True, exist_ok=True)
+    create_group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    flags = create_group | create_no_window
+
+    if powershell_exe is not None:
+        ps_exe = powershell_exe
+    else:
+        ps_exe = shutil.which("powershell.exe") or ""
+        if not ps_exe:
+            cand = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+            if cand.is_file():
+                ps_exe = str(cand)
+
+    if ps_exe:
+        script = upd_dir / "apply_update.ps1"
+        ps_body = (
+            "$ErrorActionPreference = 'SilentlyContinue'\r\n"
+            f"$targetPid = {int(pid)}\r\n"
+            "for ($i = 0; $i -lt 30; $i++) {\r\n"
+            "  if (-not (Get-Process -Id $targetPid)) { break }\r\n"
+            "  Start-Sleep -Milliseconds 500\r\n"
+            "}\r\n"
+            "if (Get-Process -Id $targetPid) {\r\n"
+            "  Stop-Process -Id $targetPid -Force\r\n"
+            "  Start-Sleep -Milliseconds 500\r\n"
+            "}\r\n"
+            f"Start-Process -FilePath {_ps_quote(str(installer_path))} "
+            "-ArgumentList '/SILENT /SP- /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART' -Wait\r\n"
+            f"Start-Process -FilePath {_ps_quote(str(relaunch_exe))} -ArgumentList '-m mousekinetics'\r\n"
+        )
+        script.write_text(ps_body, encoding="utf-8-sig")
+        cmd = [
+            ps_exe,
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script),
+        ]
+        return cmd, flags, script
+
+    script = upd_dir / "apply_update.cmd"
+    cmd_body = (
+        "@echo off\r\n"
+        "setlocal\r\n"
+        f"set PID={int(pid)}\r\n"
+        "for /L %%i in (1,1,20) do (\r\n"
+        "  tasklist /FI \"PID eq %PID%\" 2>NUL | findstr /B /R /C:\"[^ ]*  *%PID% \" >NUL || goto doinst\r\n"
+        "  ping -n 2 127.0.0.1 >NUL\r\n"
+        ")\r\n"
+        "taskkill /PID %PID% /F >NUL 2>&1\r\n"
+        "ping -n 2 127.0.0.1 >NUL\r\n"
+        ":doinst\r\n"
+        f"\"{installer_path}\" /SILENT /SP- /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART\r\n"
+        f"start \"\" \"{relaunch_exe}\" -m mousekinetics\r\n"
+    )
+    script.write_text(cmd_body, encoding="utf-8")
+    return ["cmd.exe", "/c", str(script)], flags, script
 
 
 def parse_version(text: str) -> tuple[int, ...]:
@@ -330,31 +408,22 @@ class UpdateManager:
             }
 
         if mode == "windows_setup":
-            script = upd_dir / "apply_update.cmd"
             default_pyw = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "MouseKinetics Studio" / "python" / "pythonw.exe"
             relaunch_exe = str(default_pyw if default_pyw.is_file() else Path(sys.executable))
-            script.write_text(
-                "@echo off\r\n"
-                "setlocal\r\n"
-                f"set PID={pid}\r\n"
-                ":waitloop\r\n"
-                "tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n"
-                "if not errorlevel 1 (\r\n"
-                "  timeout /t 1 /nobreak >NUL\r\n"
-                "  goto waitloop\r\n"
-                ")\r\n"
-                f"\"{file_path}\" /SILENT /SP- /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART\r\n"
-                f"start \"\" \"{relaunch_exe}\" -m mousekinetics\r\n",
-                encoding="utf-8",
-            )
-            flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-            subprocess.Popen(
-                ["cmd.exe", "/c", str(script)],
-                creationflags=flags,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            cmd, flags, _ = _build_windows_updater(upd_dir, file_path, relaunch_exe, pid)
+            popen_kwargs: dict[str, Any] = {
+                "creationflags": flags,
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+                "close_fds": True,
+            }
+            if hasattr(subprocess, "STARTUPINFO"):
+                si = subprocess.STARTUPINFO()
+                si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 1)
+                si.wShowWindow = 0
+                popen_kwargs["startupinfo"] = si
+            subprocess.Popen(cmd, **popen_kwargs)
             return {"state": "restarting", "message": "Telepítő elindítva — a program frissül és újraindul…", "restart": True}
 
         return {"state": "opened", "message": "Letöltve — nyisd meg a kiadási oldalt a telepítéshez.", "restart": False}

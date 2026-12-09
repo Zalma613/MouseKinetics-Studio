@@ -209,7 +209,15 @@ class _ServerController:
         with self._lock:
             if lan is not None:
                 self.lan = bool(lan)
-            srv = uvicorn.Server(uvicorn.Config("mousekinetics.app:app", host=self.host, port=self.port, log_level="warning"))
+            srv = uvicorn.Server(
+                uvicorn.Config(
+                    "mousekinetics.app:app",
+                    host=self.host,
+                    port=self.port,
+                    log_level="warning",
+                    timeout_graceful_shutdown=2,
+                )
+            )
             th = threading.Thread(target=srv.run, daemon=True)
             self.server = srv
             self.thread = th
