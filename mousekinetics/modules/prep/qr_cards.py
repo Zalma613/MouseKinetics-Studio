@@ -73,7 +73,7 @@ def id_cards_pdf(cards: list[Card], title: str = "") -> bytes:
     register_fonts()
     buf = io.BytesIO()
     cv = canvas.Canvas(buf, pagesize=A4)
-    cv.setTitle(title or "MouseKinetics ID-kártyák")
+    cv.setTitle(title or "MouseKinetics ID cards")
     pw, ph = A4
     mx = (pw - COLS * CARD_W) / 2
     my = (ph - ROWS * CARD_H) / 2

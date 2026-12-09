@@ -7,9 +7,10 @@
  */
 (function () {
   "use strict";
-  let lang = "hu";
-  try { lang = localStorage.getItem("mks-lang") || "hu"; } catch (_) { /* storage unavailable */ }
-  if (!window.MKS_EN || lang !== "en") lang = "hu";
+  let lang = "en";
+  try { lang = localStorage.getItem("mks-lang") || "en"; } catch (_) { /* storage unavailable */ }
+  if (!window.MKS_EN || lang === "hu") lang = "hu";
+  else lang = "en";
   document.documentElement.lang = lang;
   const D = window.MKS_EN || { exact: {}, subs: [], patterns: [] };
   const pats = D.patterns.map(([re, rep]) => [new RegExp(re, "g"), rep]);

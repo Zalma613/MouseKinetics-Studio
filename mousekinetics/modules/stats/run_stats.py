@@ -23,6 +23,7 @@ import shutil
 import sys
 import warnings
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve()
 PKG_ROOT = HERE.parents[3]  # folder that contains the mousekinetics package
@@ -122,11 +123,13 @@ def trial_of(name: str) -> int:
 
 
 def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
-    from mousekinetics.modules.review import review  # noqa: PLC0415
+    from mousekinetics.modules.review import kinematics, pose, review  # noqa: PLC0415
 
     root = Path(job["project"])
     use_review = bool(job.get("use_review", True))
-    info = {"ladder_animals": 0, "hotpad_animals": 0, "reviewed": 0, "adjusted_runs": 0}
+    info: dict[str, Any] = {"ladder_animals": 0, "hotpad_animals": 0, "reviewed": 0, "adjusted_runs": 0, "pose_cols": []}
+    pose_seen: set[str] = set()
+    pose_col_names = [c for c, _, _, _ in kinematics.LADDER_POSE_METRICS]
     for key in job["sessions"]:
         # ladder: Egyed_<animal>[_p<n>]_eredmenyek -> one folder per animal
         src = root / "eredmenyek" / "letra" / key
@@ -152,8 +155,20 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
                     continue
                 adj, rejected, reviewed = review_adjust(folder) if use_review else ({}, set(), False)
                 info["reviewed"] += int(reviewed)
+                overall_kin: dict[str, Any] = {}
+                by_run_kin: dict[int, dict[str, Any]] = {}
+                if (folder / pose.POSE_FILE).is_file():
+                    pdata = pose.read_pose(folder)
+                    if pdata and pdata.get("frames"):
+                        cal = pose.calibration(folder)
+                        kin = kinematics.summarize_subject(folder, pdata, cal, review.load_events(folder))
+                        overall_kin = kin.get("overall") or {}
+                        by_run_kin = kin.get("by_run") or {}
                 cols, rows = read_rows(meas[0])
                 run_cols = run_cols or cols + ["Atnezve"]
+                for pc in pose_col_names:
+                    if pc not in run_cols:
+                        run_cols.append(pc)
                 last = offset
                 for r in rows:
                     run = int(_num(r.get("Futas_Sorszam")))
@@ -165,6 +180,12 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
                     r["Atnezve"] = "igen" if reviewed else "nem"
                     r["Egyed_ID"] = eid
                     r["Futas_Sorszam"] = str(run + offset)
+                    r_kin = by_run_kin.get(run) or overall_kin
+                    for pc in pose_col_names:
+                        val = r_kin.get(pc)
+                        if val is not None:
+                            r[pc] = _fmt(float(val))
+                            pose_seen.add(pc)
                     last = max(last, run + offset)
                     runs_out.append(r)
                 hib = sorted(p for p in folder.glob("*_letra_hibak.csv") if not p.name.startswith("._"))
@@ -203,6 +224,7 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
         if rows_out:
             write_rows(stage_dir / "hotpad" / key / "hotpad.csv", cols, rows_out)
             info["hotpad_animals"] += len(rows_out)
+    info["pose_cols"] = [c for c in pose_col_names if c in pose_seen]
     return info
 
 
@@ -271,8 +293,16 @@ def main() -> int:
         animals_csv="allatok.csv", facet=job.get("facet") or None, color=job.get("color") or None,
         color_order=job.get("color_order") or [], comparisons=job.get("comparisons") or [], covariate_cols=cov_cols,
     )
+    from mousekinetics.modules.review import kinematics  # noqa: PLC0415
+
+    eff_metrics = list(se.LADDER_METRICS)
+    pose_cols_present = set(info.get("pose_cols") or [])
+    for col, label, unit, trans in kinematics.LADDER_POSE_METRICS:
+        if col in pose_cols_present:
+            eff_metrics.append({"col": col, "label": f"{label} ({unit})", "transform": trans})
+
     log("Statisztika számítása (kevert modellek, Kaplan–Meier, FDR)…")
-    summary = se.run_round(cfg, out_dir)
+    summary = se.run_round(cfg, out_dir, metrics=eff_metrics)
     map_back(out_dir, back)
     summary.update(info)
     versions = {"stats_engine": getattr(se, "STATS_ENGINE_VERSION", "")}

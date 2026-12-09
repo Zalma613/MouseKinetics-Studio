@@ -24,8 +24,16 @@ DICTIONARIES = {
 }
 
 PRESETS = {
-    "letra": {"label": "Létra: 6 marker (start, közép, cél – felül és alul)", "ids": [0, 1, 2, 3, 4, 5]},
-    "hotpad": {"label": "Hotpad: 4 marker a lap sarkaihoz", "ids": [10, 11, 12, 13]},
+    "letra": {
+        "label": "Létra: 6 marker (start, közép, cél – felül és alul)",
+        "pdf_label": "Ladder: 6 markers (start, middle, goal – top and bottom)",
+        "ids": [0, 1, 2, 3, 4, 5],
+    },
+    "hotpad": {
+        "label": "Hotpad: 4 marker a lap sarkaihoz",
+        "pdf_label": "Hot plate: 4 corner markers",
+        "ids": [10, 11, 12, 13],
+    },
 }
 
 
@@ -49,7 +57,7 @@ def marker_image(dictionary: str, marker_id: int, px_per_cell: int = 20, quiet_c
 
 
 def aruco_sheet_pdf(ids: list[int], dictionary: str = "DICT_4X4_50", size_mm: float = 25.0, quiet_mm: float = 5.0,
-                    title: str = "ArUco markerek", with_position_table: bool = True) -> bytes:
+                    title: str = "ArUco markers", with_position_table: bool = True) -> bytes:
     if dictionary not in DICTIONARIES:
         raise ValueError(f"ismeretlen szótár: {dictionary}")
     if not ids:
@@ -73,13 +81,13 @@ def aruco_sheet_pdf(ids: list[int], dictionary: str = "DICT_4X4_50", size_mm: fl
         cv.drawString(margin, ph - margin - 4 * mm, title)
         cv.setFont(REG, 9)
         cv.drawString(margin, ph - margin - 10 * mm,
-                      f"{dictionary} · {size_mm:g} mm marker + {quiet_mm:g} mm fehér keret · nyomtatás: 100 % / tényleges méret, matt papír")
+                      f"{dictionary} · {size_mm:g} mm marker + {quiet_mm:g} mm white quiet zone · print at 100% / actual size, matte paper")
         y = ph - margin - 17 * mm
         cv.setLineWidth(0.8)
         cv.line(margin, y, margin + 50 * mm, y)
         for t in range(0, 51, 10):
             cv.line(margin + t * mm, y - 1.5 * mm, margin + t * mm, y + 1.5 * mm)
-        cv.drawString(margin + 53 * mm, y - 1.2 * mm, "← nyomtatás után ennek pontosan 50 mm-nek kell lennie")
+        cv.drawString(margin + 53 * mm, y - 1.2 * mm, "← must measure exactly 50 mm after printing")
         return y - 8 * mm
 
     top = header()
@@ -117,7 +125,7 @@ def aruco_sheet_pdf(ids: list[int], dictionary: str = "DICT_4X4_50", size_mm: fl
     if with_position_table:
         cv.setFont(BOLD, 10)
         ty = margin + 24 * mm
-        cv.drawString(margin, ty, "Bemérés: a marker középpontja a létra 0 pontjától (mm) – egyszer kell kitölteni")
+        cv.drawString(margin, ty, "Calibration: marker center from ladder 0 point (mm) – measure once")
         cv.setFont(REG, 9)
         row_y = ty - 7 * mm
         cw = (pw - 2 * margin) / max(1, len(ids))

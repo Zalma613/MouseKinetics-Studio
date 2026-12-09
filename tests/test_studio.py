@@ -688,8 +688,9 @@ class TestAnalysis(unittest.TestCase):
         self.assertEqual(done["details"]["files"][0]["file"], "EXP3_hotpad_t0_A1_p1.mp4")
         self.assertRegex(done["details"]["files"][0]["fingerprint"], r"^5:[0-9a-f]{16}$")
         self.assertTrue(list((self.tmp / "p" / "eredmenyek" / "hotpad" / "t0").glob("_jegyzokonyv_*.json")))
-        text = self.client.get("/api/audit/methods", params={"lang": "en"}).json()["text"]
+        text = self.client.get("/api/audit/methods").json()["text"]
         self.assertIn("hot plate", text)
+        self.assertIn("A videókat", self.client.get("/api/audit/methods", params={"lang": "hu"}).json()["text"])
 
     def test_failure_and_cancel(self) -> None:
         self.client.put("/api/analysis/engine", json={"folder": str(self.engine)})
@@ -934,6 +935,298 @@ print("progress 20/20", flush=True)
         out_long = pose_track._postprocess_tracks(arr_long, smooth=False)
         self.assertTrue(np.isnan(out_long[5, 0, 0]))
 
+    def test_kinematics_batch_ai_and_training(self) -> None:
+        import json as _json  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from mousekinetics.modules.export import run_export  # noqa: PLC0415
+        from mousekinetics.modules.review import kinematics, pose, pose_ai, pose_track, pose_train  # noqa: PLC0415
+        from mousekinetics.modules.stats import run_stats  # noqa: PLC0415
+
+        lt = self.tmp / "p" / "eredmenyek" / "letra" / "t0"
+        a1 = lt / "Egyed_A1_eredmenyek"
+        a2 = lt / "Egyed_A2_eredmenyek"
+        hp = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0" / "Egyed_B1_hotpad"
+        a2_vid = lt / "_bemenet" / "A2.avi"
+
+        # 1. Kinematics & paw-depth suspects (static mm, uncalibrated px, moving mm, hotpad)
+        frames = []
+        for i in range(20):
+            x = 20.0 + i * 5.0
+            paw_y = 110.0 if 10 <= i <= 12 else 78.0
+            nose_y = 74.0 if i in (4, 5) else 58.0
+            pts = [
+                x + 16.0, nose_y, 0.9,   # orr
+                x + 11.0, 56.0, 0.9,      # ful
+                x + 8.0, 60.0, 0.9,       # vall
+                x + 6.0, paw_y, 0.9,     # mellso_mancs
+                x, 56.0, 0.9,             # hat_kozep
+                x - 8.0, 61.0, 0.9,      # csipo
+                x - 10.0, 77.0, 0.9,     # hatso_mancs
+                x - 14.0, 62.0, 0.9,     # farokto
+                x - 22.0, 66.0, 0.85,    # farok_kozep
+            ]
+            frames.append([round(i / 10.0, 4), *pts])
+        static_pose = {"fps": 10.0, "width": 160, "height": 120, "first_frame": 0, "mode": "static",
+                       "points": pose.POINTS, "frames": frames}
+        cal_mm = {
+            "H_img_to_mm": [[2.0, 0.0, 0.0], [0.0, 0.5, -40.0], [0.0, 0.0, 1.0]],
+            "rungs": [{"id": rid, "x_mm": float(rid * 20)} for rid in range(1, 15)],
+        }
+        ev = {"runs": [{"run": 1, "start": 0.0, "end": 1.9}], "events": []}
+        kin_mm = kinematics.summarize_subject(a2, static_pose, cal_mm, ev)
+        self.assertEqual(kin_mm["unit"], "mm")
+        self.assertEqual(len(kin_mm["series"]), 20)
+        self.assertTrue(any(s["code"] == "FOREPAW" and not s["matched"] and s["depth"] >= 14.0 for s in kin_mm["suspects"]))
+        self.assertGreater(kin_mm["overall"]["Max_Mancs_Melyseg_mm"], 10.0)
+        self.assertGreater(kin_mm["overall"]["Gerinc_Szog_fok"], 90.0)
+        self.assertGreater(kin_mm["overall"]["Poz_Sebesseg_cm_mp"], 5.0)
+        self.assertIn(1, kin_mm["by_run"])
+
+        kin_px = kinematics.summarize_subject(a2, static_pose, None, ev)
+        self.assertEqual(kin_px["unit"], "px")
+        self.assertIsNone(kin_px["overall"]["Poz_Sebesseg_cm_mp"])
+
+        hp_frames = []
+        for i in range(10):
+            ang = i * 0.25
+            nx, ny = 80.0 + 20.0 * np.cos(ang), 60.0 + 20.0 * np.sin(ang)
+            tx, ty = 80.0 - 20.0 * np.cos(ang), 60.0 - 20.0 * np.sin(ang)
+            len_f = 0.6 if i == 5 else 1.0
+            pts = [
+                80.0 + (nx - 80.0) * len_f, 60.0 + (ny - 60.0) * len_f, 0.9,  # orr
+                nx - 2.0, ny - 3.0, 0.9,  # bal_ful
+                nx + 2.0, ny + 3.0, 0.9,  # jobb_ful
+                80.0 + (nx - 80.0) * 0.6, 60.0 + (ny - 60.0) * 0.6, 0.9,  # nyak
+                82.0, 58.0, 0.9,  # hat_kozep
+                tx - 2.0, ty - 2.0, 0.9,  # bal_csipo
+                tx + 2.0, ty + 2.0, 0.9,  # jobb_csipo
+                tx, ty, 0.9,  # farokto
+            ]
+            hp_frames.append([round(i / 10.0, 4), *pts])
+        kin_hp = kinematics.summarize_subject(
+            hp, {"fps": 10.0, "width": 160, "mode": "hotpad", "frames": hp_frames}, None, None
+        )
+        self.assertEqual(kin_hp["mode"], "hotpad")
+        self.assertGreater(kin_hp["overall"]["Hotpad_TestHossz_px"], 25.0)
+        self.assertGreater(kin_hp["overall"]["Hotpad_Fordulasi_Seb_fok_mp"], 50.0)
+
+        # 2. Moving-camera intervals & testhelyzet_mm.json sidecar
+        ivs = pose_track._parse_intervals("[[0.2, 0.6], [0.7, 1.0], [3.0, 5.0]]", fps=10.0, first=0, last=19)
+        self.assertEqual(ivs, [(2, 10)])
+        self.assertEqual(pose_track._parse_intervals("bad", fps=10.0, first=0, last=19), [(0, 19)])
+
+        mv_dir = self.tmp / "mv_sidecar"
+        mv_dir.mkdir()
+        reg_p = mv_dir / "test_ladder_registration.json"
+        reg_p.write_text(_json.dumps({
+            "valid": True, "length_mm": 530.0, "flipped": False,
+            "u_c_s": 500.0, "focal_s": 1000.0, "alpha": 0.002, "beta": -0.5,
+            "start_gate_x_mm": 10.0, "end_gate_x_mm": 520.0,
+            "rungs": [{"id": 1, "x_mm": 100.0, "gap_from_prev_mm": 20.0}],
+        }), encoding="utf-8")
+        ev_p = mv_dir / "test_letra_hibak.csv"
+        ev_p.write_text("Egyed_ID;Video_Fajl;Futas;Esemeny;Sorszam;Tipus_Kod;Tipus;Video_Ido_mp;Starttol_mp;Letrafok_ID;Pozicio_mm\n"
+                        "M1;M1.MTS;1;START;;;;0.500;0.000;;\n", encoding="utf-8")
+        engine_dir = str(Path(__file__).resolve().parents[1] / "mousekinetics" / "engine")
+        pose_track._write_moving_mm_sidecar(
+            str(mv_dir / pose.POSE_FILE), str(reg_p), str(ev_p),
+            list(range(10)), 10.0, 160, [(0, 10.0 * i, 78.0, 80.0) for i in range(10)], engine_dir
+        )
+        cal_mv = pose.calibration(mv_dir)
+        self.assertIsNotNone(cal_mv)
+        self.assertEqual(len(cal_mv["frame_mm"]), 10)
+
+        # 3. Batch pose estimation with runs_only=True passing --intervals
+        for old_pose in (a1 / pose.POSE_FILE, a2 / pose.POSE_FILE):
+            if old_pose.is_file():
+                old_pose.unlink()
+        args_log = self.tmp / "batch_args.jsonl"
+        fake_batch = self.tmp / "fake_batch_pose.py"
+        fake_batch.write_text(f"""import argparse, json
+ap = argparse.ArgumentParser()
+for a in ("--video", "--model", "--out", "--roi", "--start", "--end", "--engine", "--mode", "--calib-params", "--intervals", "--reg", "--events"):
+    ap.add_argument(a, default="")
+a = ap.parse_args()
+with open({str(args_log)!r}, "a", encoding="utf-8") as lf:
+    lf.write(json.dumps({{"out": a.out, "intervals": a.intervals}}) + "\\n")
+pts = ";".join(f"{{40 + k}};{{70 if k in (3, 6) else 55}};0.9" for k in range(9))
+with open(a.out, "w", encoding="utf-8") as fh:
+    fh.write("Kepkocka;Ido_mp\\n#;fps=10.0000;meret=160x120;kivagas=0,0,160,120;mod=static;motor=MouseTracker + RoI Zoom\\n")
+    for i in range(20):
+        fh.write(f"{{i}};{{i / 10:.4f}};{{pts}}\\n")
+print("progress 20/20", flush=True)
+""", encoding="utf-8")
+        eng = self.tmp / "eng_b"
+        (eng / "assets").mkdir(parents=True, exist_ok=True)
+        (eng / "assets" / "mouse_pose_ai.pt").write_bytes(b"x")
+        fake_engine = mock.Mock(python=sys.executable, folder=eng)
+        with mock.patch("mousekinetics.modules.analysis.engine.find_engine", return_value=fake_engine), \
+                mock.patch("mousekinetics.modules.review.pose.SCRIPT", fake_batch):
+            r = self.client.post("/api/review/pose/batch", json={"folders": [str(a2), str(a1)], "runs_only": True, "only_missing": True})
+            self.assertEqual(r.status_code, 200, r.text)
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                bst = self.client.get("/api/review/pose/batch").json()
+                if bst["state"] != "fut":
+                    break
+                time.sleep(0.1)
+        self.assertEqual(bst["state"], "kész", bst)
+        self.assertEqual(bst["done"], 2)
+        logged = [_json.loads(ln) for ln in args_log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(logged), 2)
+        self.assertTrue(all(it["intervals"] for it in logged))
+
+        # 4. Multi-provider AI settings & mocked frame review + 5. Active-learning dataset build
+        ai_dir = self.tmp / "ai_settings"
+        env_clean = {
+            "MKS_SETTINGS_DIR": str(ai_dir),
+            "GEMINI_API_KEY": "",
+            "OPENAI_API_KEY": "",
+            "ANTHROPIC_API_KEY": "",
+            "AI_API_KEY": "",
+        }
+        with mock.patch.dict("os.environ", env_clean, clear=False):
+            init_ai = self.client.get("/api/ai/settings").json()
+            self.assertFalse(init_ai["configured"])
+            self.assertEqual({p["id"] for p in init_ai["providers"]}, {"openai", "anthropic", "gemini", "openai_compat"})
+
+            # Gemini settings + SDK review_frames
+            put_gem = self.client.put(
+                "/api/ai/settings",
+                json={"provider": "gemini", "api_key": "AIzaSecretUnitTest9876", "model": "gemini-4-neon"},
+            ).json()
+            self.assertEqual(put_gem["provider"], "gemini")
+            self.assertTrue(put_gem["configured"])
+            self.assertEqual(put_gem["key_hint"], "••••9876")
+            self.assertEqual(put_gem["model"], "gemini-4-neon")
+            self.assertNotIn("AIzaSecretUnitTest9876", _json.dumps(put_gem))
+
+            ai_payload = {
+                "mouse_visible": True,
+                "event_assessment": "FOREPAW",
+                "confidence": 0.91,
+                "note": "Mellső mancs lecsúszása a fokról.",
+                "points": [{"name": pt, "visible": True, "x": 500 + idx * 30, "y": 500} for idx, pt in enumerate(pose.POINTS)],
+            }
+            fake_client = mock.Mock()
+            fake_client.interactions.create.return_value = mock.Mock(output_text=_json.dumps(ai_payload))
+            ai_res = pose_ai.review_frames(a2, a2_vid, [2], apply=True, _client_override=fake_client)
+            self.assertEqual((ai_res["provider"], ai_res["checked"], ai_res["applied_points"]), ("gemini", 1, 9))
+            fixes_raw = _json.loads((a2 / pose.FIX_FILE).read_text(encoding="utf-8"))
+            self.assertEqual(fixes_raw["who"], "AI (gemini/gemini-4-neon)")
+            self.assertIn("2", fixes_raw["fixes"])
+
+            # OpenAI settings + HTTP review_frames + API route
+            put_oai = self.client.put(
+                "/api/ai/settings",
+                json={"provider": "openai", "api_key": "sk-openaiTest4321", "model": "gpt-4.1-mini"},
+            ).json()
+            self.assertEqual((put_oai["provider"], put_oai["key_hint"]), ("openai", "••••4321"))
+            self.assertNotIn("sk-openaiTest4321", _json.dumps(put_oai))
+            seen_http: list[tuple[str, dict[str, str], dict[str, object]]] = []
+
+            def fake_oai_http(url: str, headers: dict[str, str], payload: dict[str, object], _t: int) -> dict[str, object]:
+                seen_http.append((url, headers, payload))
+                return {"choices": [{"message": {"content": _json.dumps(ai_payload)}}]}
+
+            res_oai = pose_ai.review_frames(a2, a2_vid, [1], apply=True, _http_override=fake_oai_http)
+            self.assertEqual((res_oai["provider"], res_oai["applied_points"]), ("openai", 9))
+            self.assertTrue(seen_http[0][0].endswith("/chat/completions"))
+            self.assertEqual(seen_http[0][1]["Authorization"], "Bearer sk-openaiTest4321")
+            self.assertEqual(seen_http[0][2]["response_format"]["type"], "json_schema")  # type: ignore[index]
+
+            with mock.patch("mousekinetics.modules.review.pose_ai._http_json", side_effect=fake_oai_http):
+                r_ai = self.client.post("/api/review/pose/ai-check", json={"folder": str(a2), "frame": 1, "apply": True, "provider": "openai"})
+                self.assertEqual(r_ai.status_code, 200, r_ai.text)
+                self.assertEqual((r_ai.json()["provider"], r_ai.json()["checked"]), ("openai", 1))
+
+            # Anthropic (tool_use output)
+            self.client.put("/api/ai/settings", json={"provider": "anthropic", "api_key": "sk-ant-Test1111", "model": "claude-sonnet-4-20250514"})
+
+            def fake_ant_http(url: str, headers: dict[str, str], payload: dict[str, object], _t: int) -> dict[str, object]:
+                seen_http.append((url, headers, payload))
+                return {"content": [{"type": "tool_use", "name": "submit_pose_review", "input": ai_payload}]}
+
+            res_ant = pose_ai.review_frames(a2, a2_vid, [1], apply=True, _http_override=fake_ant_http)
+            self.assertEqual((res_ant["provider"], res_ant["applied_points"]), ("anthropic", 9))
+            self.assertEqual(seen_http[-1][1]["x-api-key"], "sk-ant-Test1111")
+
+            # OpenAI-compatible local server (no API key required, markdown-fenced JSON response)
+            put_loc = self.client.put(
+                "/api/ai/settings",
+                json={"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": "qwen2.5vl:7b"},
+            ).json()
+            self.assertTrue(put_loc["configured"])
+            self.assertTrue(put_loc["key_optional"])
+            self.assertEqual(put_loc["source"], "local")
+
+            def fake_loc_http(url: str, headers: dict[str, str], payload: dict[str, object], _t: int) -> dict[str, object]:
+                seen_http.append((url, headers, payload))
+                return {"choices": [{"message": {"content": "```json\n" + _json.dumps(ai_payload) + "\n```"}}]}
+
+            res_loc = pose_ai.review_frames(a2, a2_vid, [2], apply=False, _http_override=fake_loc_http)
+            self.assertEqual((res_loc["provider"], res_loc["checked"]), ("openai_compat", 1))
+            self.assertNotIn("Authorization", seen_http[-1][1])
+
+            # Clearing OpenAI key hides key while leaving Gemini isolated until cleared
+            self.assertFalse(self.client.put("/api/ai/settings", json={"provider": "openai", "clear": True}).json()["configured"])
+            self.assertTrue(self.client.put("/api/ai/settings", json={"provider": "gemini"}).json()["configured"])
+            self.assertFalse(self.client.put("/api/ai/settings", json={"provider": "gemini", "clear": True}).json()["configured"])
+
+        # Add more hand fixes on A2 so total corrected frames >= 4 for dataset build
+        for fi in (0, 3, 4):
+            self.assertEqual(self.client.put("/api/review/pose/fix", json={"folder": str(a2), "frame": fi, "point": "orr", "x": 55, "y": 60}).status_code, 200)
+        tr_st = self.client.get("/api/review/pose/train").json()
+        self.assertGreaterEqual(tr_st["samples"]["ladder"], 4)
+        ds = pose_train.build_dataset(app_mod._project(), "ladder")
+        self.assertGreaterEqual(ds["samples"], 4)
+        self.assertTrue(Path(ds["yaml"]).is_file())
+        lbl_files = list((Path(ds["dataset"]) / "labels" / "train").glob("*.txt"))
+        self.assertTrue(lbl_files)
+        tokens = lbl_files[0].read_text(encoding="utf-8").strip().split()
+        self.assertEqual(len(tokens), 5 + 9 * 3)
+
+        # 6. Pose kinematics integration in run_stats.stage and run_export
+        self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport;Bevon\nA1;K;igen\nA2;Q;igen"})
+        (a2 / pose.POSE_FILE).write_text(
+            "Kepkocka;Ido_mp;" + ";".join(f"{p}_{c}" for p in pose.POINTS for c in ("x", "y", "c")) + "\n"
+            + "#;fps=10.0000;meret=160x120;kivagas=0,0,160,120;mod=static;motor=MouseTracker + RoI Zoom\n"
+            + "\n".join(
+                f"{f[0] if False else idx};{f[0]};" + ";".join(f"{v:.2f}" if v is not None else "" for v in f[1:])
+                for idx, f in enumerate(frames)
+            ) + "\n",
+            encoding="utf-8",
+        )
+        # Re-read frames timestamps matching A2's MERES_CSV (run 1: 0.5..2.0, run 2: 2.5..3.8)
+        meas_hdr = ("Egyed_ID;Video_Fajl;Futas_Sorszam;Irany;Belepesi_Ido_mp;Kilepesi_Ido_mp;"
+                    "Teljes_Athaladasi_Ido_mp;Netto_Mozgasi_Ido_mp;Melynyulasok_Szama;Mancs_Labhiba_Db;"
+                    "Orr_Lenezes_Db;Melynyulasok_Idopontjai_mp;Megallasok_OsszIdeje_mp;Atlagsebesseg_cm_mp")
+        (a2 / "egyed_A2_meresi_adatok.csv").write_text(
+            meas_hdr + "\nA2;A2.avi;1;FORWARD;0.10;1.80;1.70;1.50;0;0;0;;0.10;8.0\n", encoding="utf-8-sig"
+        )
+        with mock.patch("mousekinetics.modules.review.pose.calibration", return_value=cal_mm):
+            st_info = run_stats.stage(
+                {"project": str(self.tmp / "p"), "sessions": ["t0"], "use_review": False},
+                {"A1": "1", "A2": "2"},
+                self.tmp / "p" / "statisztika" / "_bemenet",
+            )
+            self.assertIn("Gerinc_Szog_fok", st_info["pose_cols"])
+            staged_csv = (self.tmp / "p" / "statisztika" / "_bemenet" / "letra" / "t0" / "Egyed_2_eredmenyek" / "egyed_2_meresi_adatok.csv").read_text(encoding="utf-8-sig")
+            self.assertIn("Gerinc_Szog_fok", staged_csv.splitlines()[0])
+
+            ex_job = self.tmp / "ex_job.json"
+            ex_job.write_text(_json.dumps({
+                "project": str(self.tmp / "p"),
+                "code": "EXP3",
+                "sessions": [{"key": "t0", "name": "t0"}],
+                "use_review": False,
+                "formats": ["origin"],
+            }), encoding="utf-8")
+            with mock.patch.object(sys, "argv", ["run_export.py", str(ex_job)]):
+                self.assertEqual(run_export.main(), 0)
+            self.assertTrue((self.tmp / "p" / "export" / "origin" / "poz_Gerinc_Szog_fok.csv").is_file())
+
 class TestBundledEngine(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_eng_"))
@@ -1117,7 +1410,7 @@ class TestStats(unittest.TestCase):
         self.assertEqual(a7[head.index("Mancs_Labhiba_Db")], self.a7_run1 - 1 + 2)  # the review counts here too
         self.assertIsInstance(a7[head.index("Teljes_Athaladasi_Ido_mp")], float)
         origin = (self.root / "export" / "origin" / "letra_Mancs_Labhiba_Db.csv").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(origin[:3], ["Egyed_ID,Csoport,t0,t1", ",,db,db", ",,Lábhibák futásonként,Lábhibák futásonként"])
+        self.assertEqual(origin[:3], ["Egyed_ID,Csoport,t0,t1", ",,count,count", ",,Foot faults per run,Foot faults per run"])
         svg = self.client.get("/api/export/file", params={"name": "abrak/letra_Teljes_Athaladasi_Ido_mp.svg"})
         self.assertEqual((svg.status_code, svg.headers["content-type"].split(";")[0]), (200, "image/svg+xml"))
         self.assertEqual(self.client.get("/api/export/file", params={"name": "../allatok.csv"}).status_code, 404)
@@ -1222,7 +1515,8 @@ class TestAudit(unittest.TestCase):
                 fp1 = audit.fingerprint(f)
                 f.write_bytes(b"a" * (9 * 1024 * 1024 - 1) + b"b")
                 self.assertNotEqual(fp1, audit.fingerprint(f))
-                self.assertIn("még nincs", audit.methods_text(tmp))
+                self.assertIn("No analysis has been logged", audit.methods_text(tmp))
+                self.assertIn("még nincs", audit.methods_text(tmp, "hu"))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

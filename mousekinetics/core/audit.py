@@ -152,7 +152,7 @@ def summary_text(e: dict[str, Any]) -> str:
     return ""
 
 
-def methods_text(folder: Path, lang: str = "hu") -> str:
+def methods_text(folder: Path, lang: str = "en") -> str:
     """A methods paragraph from what the log shows was actually done."""
     ev = read(folder)
     by = {}

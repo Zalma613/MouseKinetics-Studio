@@ -5,7 +5,8 @@
 Writes into ``<project>/export/``:
 
 - ``<id>_osszesito.xlsx``: one workbook — animals, ladder runs, ladder animal means per session, hot plate,
-  review summary, journal, statistics and the project log, as real numbers, with filters and frozen headers;
+  pose kinematics, review summary, journal, statistics and the project log, as real numbers, with filters and
+  frozen headers;
 - ``origin/<measure>.csv``: one table per measure, animals in rows and sessions in columns, with OriginPro's
   Long Name / Units / Comments header lines (comma separated, decimal point);
 - ``abrak/<measure>.svg|pdf|png``: figures for publication — group mean ± SEM over the sessions, every animal as a
@@ -30,17 +31,18 @@ PKG_ROOT = HERE.parents[3]
 if str(PKG_ROOT) not in sys.path:
     sys.path.insert(0, str(PKG_ROOT))
 
+from mousekinetics.modules.review import kinematics, pose, review  # noqa: E402
 from mousekinetics.modules.stats.run_stats import read_rows, review_adjust, trial_of  # noqa: E402
 
 LADDER_MEASURES = [
-    ("Teljes_Athaladasi_Ido_mp", "Teljes áthaladási idő", "s"),
-    ("Netto_Mozgasi_Ido_mp", "Nettó mozgási idő", "s"),
-    ("Megallasok_OsszIdeje_mp", "Megállások összideje", "s"),
-    ("Mancs_Labhiba_Db", "Lábhibák futásonként", "db"),
-    ("Orr_Lenezes_Db", "Orr-lenézések futásonként", "db"),
-    ("Atlagsebesseg_cm_mp", "Átlagsebesség", "cm/s"),
+    ("Teljes_Athaladasi_Ido_mp", "Total crossing time", "s"),
+    ("Netto_Mozgasi_Ido_mp", "Net movement time", "s"),
+    ("Megallasok_OsszIdeje_mp", "Total pause time", "s"),
+    ("Mancs_Labhiba_Db", "Foot faults per run", "count"),
+    ("Orr_Lenezes_Db", "Nose dips per run", "count"),
+    ("Atlagsebesseg_cm_mp", "Mean speed", "cm/s"),
 ]
-HOTPAD_MEASURE = ("Allat_Ideje_mp", "Hotpad: lapon töltött idő", "s")
+HOTPAD_MEASURE = ("Allat_Ideje_mp", "Hot plate: latency", "s")
 
 
 def log(msg: str) -> None:
@@ -58,6 +60,19 @@ def num(v: Any) -> Any:
     return s
 
 
+def _subject_pose_kinematics(folder: Path) -> tuple[dict[str, Any] | None, dict[int, dict[str, Any]], str, str]:
+    if not (folder / pose.POSE_FILE).is_file():
+        return None, {}, "", ""
+    pdata = pose.read_pose(folder)
+    if not pdata or not pdata.get("frames"):
+        return None, {}, "", ""
+    mode = pdata.get("mode") or "static"
+    cal = None if mode == "hotpad" else pose.calibration(folder)
+    ev = review.load_events(folder)
+    kin = kinematics.summarize_subject(folder, pdata, cal, ev)
+    return kin.get("overall"), kin.get("by_run") or {}, mode, str(pdata.get("engine") or "")
+
+
 def load(job: dict[str, Any]) -> dict[str, Any]:
     root = Path(job["project"])
     sessions = job["sessions"]  # [{"key", "name"}]
@@ -68,7 +83,8 @@ def load(job: dict[str, Any]) -> dict[str, Any]:
     group = {a["Egyed_ID"].strip(): (a.get("Csoport") or "").strip() for a in animals}
     runs: list[dict[str, Any]] = []
     hot: list[dict[str, Any]] = []
-    review: list[dict[str, Any]] = []
+    rev_rows: list[dict[str, Any]] = []
+    pose_rows: list[dict[str, Any]] = []
     for key in names:
         src = root / "eredmenyek" / "letra" / key
         by_animal: dict[str, list[Path]] = {}
@@ -85,6 +101,11 @@ def load(job: dict[str, Any]) -> dict[str, Any]:
                 if not meas:
                     continue
                 adj, _, reviewed = review_adjust(folder) if job.get("use_review", True) else ({}, set(), False)
+                overall_kin, by_run_kin, pmode, peng = _subject_pose_kinematics(folder)
+                if overall_kin:
+                    pose_rows.append({"Egyed_ID": animal, "Csoport": group[animal], "Meresi_alkalom": names[key],
+                                      "Teszt": "letra", "Mod": pmode, "Motor": peng,
+                                      **{k: v for k, v in overall_kin.items() if v is not None}})
                 _, rows = read_rows(meas[0])
                 last = offset
                 for r in rows:
@@ -95,35 +116,54 @@ def load(job: dict[str, Any]) -> dict[str, Any]:
                     out = {"Egyed_ID": animal, "Csoport": group[animal], "Meresi_alkalom": names[key], "Futas": run + offset,
                            "Atnezve": "igen" if reviewed else "nem"}
                     out.update({k: num(v) for k, v in r.items() if k not in ("Egyed_ID", "Futas_Sorszam")})
+                    r_kin = by_run_kin.get(run) or overall_kin
+                    if r_kin:
+                        for mk, mv in r_kin.items():
+                            if mv is not None:
+                                out[mk] = mv
                     runs.append(out)
                     last = max(last, run + offset)
                 offset = last
-        hp = root / "eredmenyek" / "hotpad" / key / "Hotpad_Osszesito.csv"
+        hp_dir = root / "eredmenyek" / "hotpad" / key
+        hp = hp_dir / "Hotpad_Osszesito.csv"
         if hp.is_file():
             _, rows = read_rows(hp)
             seen = set()
             for r in sorted(rows, key=lambda r: trial_of(str(r.get("Egyed_ID", "")))):
-                animal = re.sub(r"_p\d+$", "", str(r.get("Egyed_ID", "")).strip())
+                raw_id = str(r.get("Egyed_ID", "")).strip()
+                animal = re.sub(r"_p\d+$", "", raw_id)
                 if animal not in group or animal in seen:
                     continue
                 seen.add(animal)
                 out = {"Egyed_ID": animal, "Csoport": group[animal], "Meresi_alkalom": names[key]}
                 out.update({k: num(v) for k, v in r.items() if k != "Egyed_ID"})
+                hp_subj = hp_dir / f"Egyed_{raw_id}_hotpad"
+                overall_kin, _, pmode, peng = _subject_pose_kinematics(hp_subj)
+                if overall_kin:
+                    for mk, mv in overall_kin.items():
+                        if mv is not None:
+                            out[mk] = mv
+                    pose_rows.append({"Egyed_ID": animal, "Csoport": group[animal], "Meresi_alkalom": names[key],
+                                      "Teszt": "hotpad", "Mod": pmode, "Motor": peng,
+                                      **{k: v for k, v in overall_kin.items() if v is not None}})
                 hot.append(out)
         rv = root / "eredmenyek" / "letra" / key / "atnezes_osszesito.csv"
         if rv.is_file():
             _, rows = read_rows(rv)
             for r in rows:
-                review.append({"Meresi_alkalom": names[key], **{k: num(v) for k, v in r.items()}})
-    return {"animals": animals, "group": group, "runs": runs, "hot": hot, "review": review, "names": names}
+                rev_rows.append({"Meresi_alkalom": names[key], **{k: num(v) for k, v in r.items()}})
+    return {"animals": animals, "group": group, "runs": runs, "hot": hot, "review": rev_rows,
+            "pose": pose_rows, "names": names}
 
 
 def animal_means(data: dict[str, Any]) -> list[dict[str, Any]]:
+    pose_cols = [(c, lbl, u) for c, lbl, u, _ in kinematics.LADDER_POSE_METRICS]
+    all_cols = LADDER_MEASURES + pose_cols
     acc: dict[tuple[str, str], dict[str, list[float]]] = {}
     for r in data["runs"]:
         k = (r["Egyed_ID"], r["Meresi_alkalom"])
         d = acc.setdefault(k, {})
-        for col, _, _ in LADDER_MEASURES:
+        for col, _, _ in all_cols:
             v = r.get(col)
             if isinstance(v, (int, float)) and not math.isnan(v):
                 d.setdefault(col, []).append(float(v))
@@ -131,10 +171,13 @@ def animal_means(data: dict[str, Any]) -> list[dict[str, Any]]:
     order = list(data["names"].values())
     for (a, s), d in sorted(acc.items(), key=lambda x: (x[0][0], order.index(x[0][1]))):
         row: dict[str, Any] = {"Egyed_ID": a, "Csoport": data["group"].get(a, ""), "Meresi_alkalom": s,
-                               "Futasok_szama": max((len(v) for v in d.values()), default=0)}
-        for col, _, _ in LADDER_MEASURES:
+                               "Futasok_szama": max((len(d.get(c, [])) for c, _, _ in LADDER_MEASURES), default=0)}
+        for col, _, _ in all_cols:
             vals = d.get(col, [])
-            row[col] = round(sum(vals) / len(vals), 4) if vals else None
+            if vals:
+                row[col] = round(sum(vals) / len(vals), 4)
+            elif col in [c for c, _, _ in LADDER_MEASURES]:
+                row[col] = None
         out.append(row)
     return out
 
@@ -248,7 +291,7 @@ def figure(folder: Path, name: str, long_name: str, unit: str, values: dict[str,
             sem.append(sd / len(v) ** 0.5 if len(v) > 1 else float("nan"))
         n = len(ids)
         ax.errorbar([i + (gi - (len(groups) - 1) / 2) * 0.06 for i in x], mean, yerr=sem, color=col, lw=1.6, marker="o",
-                    ms=3.5, capsize=2.5, label=f"{g or 'mind'} (n={n})")
+                    ms=3.5, capsize=2.5, label=f"{g or 'all'} (n={n})")
     ax.set_xticks(x)
     ax.set_xticklabels(sessions)
     ax.set_ylabel(f"{long_name} ({unit})" if unit else long_name)
@@ -288,6 +331,13 @@ def main() -> int:
                 vals.setdefault(r["Egyed_ID"], {})[r["Meresi_alkalom"]] = r[col]
         if vals:
             measures.append((f"letra_{col}", label, unit, vals))
+    for col, label, unit, _ in kinematics.LADDER_POSE_METRICS:
+        vals = {}
+        for r in means:
+            if r.get(col) is not None:
+                vals.setdefault(r["Egyed_ID"], {})[r["Meresi_alkalom"]] = r[col]
+        if vals:
+            measures.append((f"poz_{col}", label, unit, vals))
     hv: dict[str, dict[str, float]] = {}
     for r in data["hot"]:
         v = r.get(HOTPAD_MEASURE[0])
@@ -295,6 +345,14 @@ def main() -> int:
             hv.setdefault(r["Egyed_ID"], {})[r["Meresi_alkalom"]] = float(v)
     if hv:
         measures.append(("hotpad_" + HOTPAD_MEASURE[0], HOTPAD_MEASURE[1], HOTPAD_MEASURE[2], hv))
+    for col, label, unit, _ in kinematics.HOTPAD_POSE_METRICS:
+        vals = {}
+        for r in data["hot"]:
+            v = r.get(col)
+            if isinstance(v, (int, float)):
+                vals.setdefault(r["Egyed_ID"], {})[r["Meresi_alkalom"]] = float(v)
+        if vals:
+            measures.append((f"poz_{col}", label, unit, vals))
 
     if "excel" in job["formats"]:
         jcols, jrows = journal_wide(root, data["group"])
@@ -304,6 +362,8 @@ def main() -> int:
         sheets.append(("Létra futások", columns_of(data["runs"], ["Egyed_ID", "Csoport", "Meresi_alkalom", "Futas"]), data["runs"]))
         sheets.append(("Létra állatátlagok", columns_of(means, ["Egyed_ID", "Csoport", "Meresi_alkalom"]), means))
         sheets.append(("Hotpad", columns_of(data["hot"], ["Egyed_ID", "Csoport", "Meresi_alkalom"]), data["hot"]))
+        if data["pose"]:
+            sheets.append(("Póz kinematika", columns_of(data["pose"], ["Egyed_ID", "Csoport", "Meresi_alkalom", "Teszt"]), data["pose"]))
         sheets.append(("Átnézés", columns_of(data["review"], ["Meresi_alkalom"]), data["review"]))
         sheets.append(("Napló", jcols, jrows))
         st = root / "statisztika" / "statisztika.csv"

@@ -2,6 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.7.0
+- Paw-depth curve (`cnvDepth`) and clickable suspect foot-fault chips in Átnézés / Review with one-click jump and event creation
+- Moving-camera 2D mm pose reconstruction (`testhelyzet_mm.json`) aligned per segment to `*_ladder_registration.json` and `START`/`CEL`/`HIBA` anchors
+- Sequential batch pose estimation across visible subjects with cancellation and fast `--intervals` ("Runs only") mode
+- Optional multi-provider **AI vision** frame review (OpenAI, Anthropic, Google Gemini, and OpenAI-compatible servers including key-optional local Ollama / LM Studio) and project-local active-learning YOLO-pose fine-tuning (`tanitas/<kind>/best.pt`)
+- Pose-based biomechanical kinematics integrated into Review, Excel/OriginPro/Figures export (`Póz kinematika` sheet + `poz_*` outputs), and mixed-model statistics
+- English (`en`) set as default language (with optional Hungarian UI switch) and strictly English burned-in text on canvases, exported figures, and printable PDFs
+
 ## v1.6.0
 - Deeper MouseAnalyzer engine integration for frame-by-frame body position (`pose_track.py`), keeping the bundled `mousekinetics/engine/` untouched:
   - Fixed-camera ladder (`static`): uses `MouseTracker` adaptive calibration, elastic rung tracking, Kalman prediction, experimenter-occlusion filtering, biological skin chromaticity and anatomical silhouette fitting, combined with per-frame Stage-2 RoI Zoom (`imgsz=320`) and wide-ROI horizontal tiling

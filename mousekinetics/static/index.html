@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="hu">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -57,8 +57,8 @@
           <button type="button" data-theme-choice="system" aria-pressed="false">Rendszer</button>
         </div>
         <div class="theme-switch" role="group" aria-label="Felület nyelve">
-          <button type="button" data-ui-lang="hu" aria-pressed="true" data-no-i18n>Magyar</button>
-          <button type="button" data-ui-lang="en" aria-pressed="false" data-no-i18n>English</button>
+          <button type="button" data-ui-lang="en" aria-pressed="true" data-no-i18n>English</button>
+          <button type="button" data-ui-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
         </div>
       </div>
     </aside>
@@ -201,7 +201,7 @@
             <details class="paste" id="bkRestoreBox">
               <summary>Visszaállítás mentésből</summary>
               <p class="hint-line">A mentett projekt egy új, üres mappába kerül, és ott nyílik meg. Az eredeti mappához nem nyúl. A korábbi fájlváltozatok a mentés <span class="mono">_korabbi</span> mappájában vannak, dátum szerint.</p>
-              <div class="table-wrap">
+            <div class="table-wrap">
                 <table class="grid-table" id="tblBackups">
                   <thead><tr><th scope="col">Mentett projekt</th><th scope="col">Utolsó mentés</th><th scope="col">Korábbi változatok</th><th scope="col"><span class="hidden">Visszaállítás</span></th></tr></thead>
                   <tbody></tbody>
@@ -736,6 +736,13 @@
                 </select>
               </div>
             </div>
+            <div class="pose-batch-bar" id="poseBatchBar">
+              <button class="btn" type="button" id="btnPoseBatch">Összes látható állat testhelyzete</button>
+              <label><input type="checkbox" id="chkPoseBatchRuns" checked> Csak a futásoknál (gyorsabb)</label>
+              <label><input type="checkbox" id="chkPoseBatchMissing" checked> Csak ahol még nincs</label>
+              <button class="btn btn-quiet hidden" type="button" id="btnPoseBatchCancel">Leállítás</button>
+              <span class="status" id="stPoseBatch" role="status"></span>
+            </div>
             <div class="table-wrap">
               <table class="grid-table clickable" id="tblRevSubjects">
                 <thead><tr><th scope="col">Állat</th><th scope="col">Teszt</th><th scope="col">Alkalom</th><th scope="col">Futások</th>
@@ -782,22 +789,75 @@
                   </div>
                   <div class="pose-bar">
                     <button class="btn" type="button" id="btnPoseRun">Testhelyzet számítása</button>
+                    <label><input type="checkbox" id="chkPoseRunsOnly" checked> Csak a futásoknál</label>
                     <label><input type="checkbox" id="chkPoseShow" checked> Rárajzolás a videóra</label>
                     <label><input type="checkbox" id="chkPoseEdit"> Javítás egérrel</label>
                     <label class="hidden" id="lblPosePoint">Hiányzó pont: <select id="selPosePoint"></select></label>
                   </div>
                   <p class="hint-line hidden" id="poseEditHint">Húzd a pontot a helyére (közben nagyító mutatja a képpontokat). Ha egy pont hiányzik, válaszd ki fent, és kattints oda. Dupla kattintás egy kézzel javított ponton: visszaáll a számított helyre.</p>
                   <p class="status" id="stPose" role="status"></p>
+                  <canvas class="depth-chart hidden" id="cnvDepth" aria-label="Mancs-mélység a fokokhoz képest"></canvas>
+                  <div class="suspects hidden" id="poseSuspects"></div>
                   <canvas class="replay hidden" id="cnvReplay" aria-label="A mozgás a létrán, az aktuális időpontban"></canvas>
+                  <dl class="facts hidden" id="poseMetrics"></dl>
                   <div class="actions hidden" id="poseActions">
                     <button class="btn btn-quiet" type="button" id="btnPoseTrace" aria-pressed="false">A futás teljes útja</button>
                     <button class="btn btn-quiet" type="button" id="btnPoseSave">Kép mentése (PNG)</button>
                   </div>
+                  <details class="pose-ai-box" id="secPoseAI">
+                    <summary>AI vision és aktív tanítás (saját modell)</summary>
+                    <div class="pose-ai-inner">
+                      <div class="pose-ai-col">
+                        <h4>AI vision pózellenőrzés</h4>
+                        <div class="fields">
+                          <div class="field">
+                            <label for="selAiProvider">Szolgáltató</label>
+                            <select id="selAiProvider"></select>
+                          </div>
+                          <div class="field">
+                            <label for="inpAiModel">Modell</label>
+                            <input type="text" id="inpAiModel" list="dlAiModels" autocomplete="off">
+                            <datalist id="dlAiModels"></datalist>
+                          </div>
+                        </div>
+                        <div class="fields">
+                          <div class="field hidden" id="fldAiBaseUrl">
+                            <label for="inpAiBaseUrl">API alapcím (URL)</label>
+                            <input type="url" id="inpAiBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off">
+                          </div>
+                          <div class="field">
+                            <label for="inpAiKey">API-kulcs</label>
+                            <input type="password" id="inpAiKey" placeholder="sk-..." autocomplete="off">
+                          </div>
+                        </div>
+                        <div class="actions">
+                          <button class="btn btn-quiet" type="button" id="btnAiSave">Beállítások mentése</button>
+                          <button class="btn btn-quiet hidden" type="button" id="btnAiClear">Kulcs törlése</button>
+                          <span class="status" id="stAiConfig" role="status"></span>
+                        </div>
+                        <div class="actions" style="margin-top: var(--s2)">
+                          <button class="btn" type="button" id="btnPoseAICur">Aktuális képkocka ellenőrzése (AI vision)</button>
+                          <button class="btn btn-quiet" type="button" id="btnPoseAISuspect">Gyanús képkockák ellenőrzése (AI vision, max. 8)</button>
+                        </div>
+                        <p class="status" id="stPoseAI" role="status"></p>
+                      </div>
+                      <div class="pose-ai-col">
+                        <h4>Aktív tanítás (saját modell)</h4>
+                        <p class="hint-line" id="poseTrainInfo">A kézzel és AI-val javított képkockákból saját testhelyzet-modell tanítható ehhez a projekthez.</p>
+                        <div class="pose-bar" style="margin-top: var(--s2)">
+                          <label for="inpPoseEpochs">Korszakok: <input type="number" id="inpPoseEpochs" min="3" max="100" value="15" style="width: 4.5em"></label>
+                          <button class="btn" type="button" id="btnPoseTrain">Modell továbbtanítása</button>
+                          <button class="btn btn-quiet hidden" type="button" id="btnPoseTrainReset">Vissza az alap modellre</button>
+                        </div>
+                        <p class="status" id="stPoseTrain" role="status"></p>
+                      </div>
+                    </div>
+                  </details>
                 </div>
                 <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · Szóköz: lejátszás · S: kimaradt esemény az aktuális időpontnál</p>
               </div>
               <div class="review-side">
-                <div class="table-wrap">
+            <div class="table-wrap">
                   <table class="grid-table clickable" id="tblRevEvents">
                     <thead><tr><th scope="col">Futás</th><th scope="col">Idő</th><th scope="col">Típus</th><th scope="col">Döntés</th></tr></thead>
                     <tbody></tbody>
@@ -1044,8 +1104,8 @@
             <h2>Módszertani bekezdés</h2>
             <p class="lead">A jegyzőkönyvből összeállított szöveg a cikk vagy a szakdolgozat módszertan-fejezetéhez. Csak azt írja le, ami ténylegesen megtörtént; átírható.</p>
             <div class="speed" role="group" aria-label="Nyelv">
-              <button type="button" data-lang="hu" aria-pressed="true" data-no-i18n>Magyar</button>
-              <button type="button" data-lang="en" aria-pressed="false" data-no-i18n>English</button>
+              <button type="button" data-lang="en" aria-pressed="true" data-no-i18n>English</button>
+              <button type="button" data-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
             </div>
             <textarea id="txtMethods" rows="7" class="methods"></textarea>
             <div class="actions">

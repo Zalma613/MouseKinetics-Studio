@@ -4,11 +4,11 @@
 on the review page go into ``testhelyzet_javitas.json`` ({frame: {point: [x, y]}}) and are applied when it is read,
 so the model's own output is never overwritten. Supports all three engine modes:
 - static-camera ladder (9 points, ``MouseTracker`` + Stage-2 RoI Zoom)
-- moving-camera ladder (9 points, ``moving_camera_engine`` + Stage-2 RoI Zoom)
+- moving-camera ladder (9 points, ``moving_camera_engine`` + Stage-2 RoI Zoom + ``testhelyzet_mm.json``)
 - hotpad top-view (8 points, ``hotpad_engine`` + ``hotpad_pose_ai.pt``)
 
-With a marker calibration of the video (``*_kalibracio.json``, written by the calibrated analysis) the page can also
-show the movement on the ladder in millimetres.
+With a marker calibration (``*_kalibracio.json``) or moving-camera registration (``testhelyzet_mm.json``) the page
+can also show the movement on the ladder in millimetres, paw-depth curve, and suspect foot faults.
 """
 
 from __future__ import annotations
@@ -21,12 +21,14 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
-from .review import _one, subject_kind
+from . import kinematics
+from .review import _one, load_events, subject_kind
 
 POSE_FILE = "testhelyzet.csv"
 FIX_FILE = "testhelyzet_javitas.json"
+MM_FILE = "testhelyzet_mm.json"
 SCRIPT = Path(__file__).resolve().with_name("pose_track.py")
 
 POINTS = ["orr", "fej", "vall", "mellso_mancs", "gerinc", "csipo", "hatso_mancs", "farokto", "farokvég"]
@@ -44,12 +46,31 @@ def schema_for(mode: str) -> tuple[list[str], list[str], list[tuple[int, int]]]:
     return POINTS, POINT_LABELS, BONES
 
 
+def project_root_of(folder: Path) -> Optional[Path]:
+    for par in folder.parents:
+        if (par / "mousekinetics_project.json").is_file():
+            return par
+    return None
+
+
 def model_path(engine_folder: Path, mode: str = "static") -> Optional[Path]:
     fname = "hotpad_pose_ai.pt" if mode == "hotpad" else "mouse_pose_ai.pt"
     for c in (engine_folder / "assets" / fname, engine_folder / fname):
         if c.is_file():
             return c
     return None
+
+
+def resolve_model(engine_folder: Path, mode: str, folder: Optional[Path] = None) -> tuple[Optional[Path], bool]:
+    """Prefers project-local active-learned ``tanitas/<kind>/best.pt`` when present."""
+    if folder is not None:
+        proj = project_root_of(folder)
+        if proj is not None:
+            kind = "hotpad" if mode == "hotpad" else "ladder"
+            custom = proj / "tanitas" / kind / "best.pt"
+            if custom.is_file():
+                return custom, True
+    return model_path(engine_folder, mode), False
 
 
 def engine_calib(folder: Path) -> dict[str, Any]:
@@ -171,45 +192,80 @@ def read_pose(folder: Path) -> Optional[dict[str, Any]]:
 
 def calibration(folder: Path) -> Optional[dict[str, Any]]:
     c = _one(folder, "_kalibracio.json")
-    if not c:
-        return None
-    try:
-        d = json.loads(c.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return {k: d.get(k) for k in ("H_img_to_mm", "start_gate_mm", "end_gate_mm", "rungs", "source", "rms_mm")}
+    if c:
+        try:
+            d = json.loads(c.read_text(encoding="utf-8"))
+            return {k: d.get(k) for k in ("H_img_to_mm", "start_gate_mm", "end_gate_mm", "rungs", "source", "rms_mm")}
+        except (OSError, ValueError):
+            pass
+    mm_file = folder / MM_FILE
+    if mm_file.is_file():
+        try:
+            d = json.loads(mm_file.read_text(encoding="utf-8"))
+            return {k: d.get(k) for k in ("frame_mm", "first_frame", "width", "start_gate_mm", "end_gate_mm", "rungs", "source")}
+        except (OSError, ValueError):
+            pass
+    return None
 
 
 def state(folder: Path) -> dict[str, Any]:
     pose_data = read_pose(folder)
     mode = (pose_data or {}).get("mode") or detect_mode(folder)
     pts, labels, bones = schema_for(mode)
+    cal = None if mode == "hotpad" else calibration(folder)
+    analysis = None
+    if pose_data and pose_data.get("frames"):
+        ev = load_events(folder)
+        analysis = kinematics.summarize_subject(folder, pose_data, cal, ev)
+    proj = project_root_of(folder)
+    kind = "hotpad" if mode == "hotpad" else "ladder"
+    custom_model = bool(proj and (proj / "tanitas" / kind / "best.pt").is_file())
     return {
         "mode": mode,
         "points": pts,
         "labels": labels,
         "bones": bones,
         "pose": pose_data,
-        "calibration": None if mode == "hotpad" else calibration(folder),
+        "calibration": cal,
+        "analysis": analysis,
+        "custom_model": custom_model,
     }
 
 
 class PoseRunner:
-    """One pose run at a time, in the background (the model is heavy)."""
+    """Single-subject and sequential batch pose runner (the model is heavy)."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
+        self.on_done: Optional[Callable[[], None]] = None
         self.jobs: dict[str, dict[str, Any]] = {}
+        self.batch: dict[str, Any] = {"state": "", "done": 0, "total": 0, "current": "", "message": "", "errors": []}
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._cancel_batch = False
 
     def status(self, folder: str) -> dict[str, Any]:
         with self.lock:
             return dict(self.jobs.get(folder, {"state": ""}))
 
+    def batch_status(self) -> dict[str, Any]:
+        with self.lock:
+            return {**self.batch, "errors": list(self.batch.get("errors") or [])}
+
     def busy(self) -> bool:
         with self.lock:
-            return any(j["state"] == "fut" for j in self.jobs.values())
+            return self.batch.get("state") == "fut" or any(j["state"] == "fut" for j in self.jobs.values())
 
-    def start(
+    def cancel(self) -> None:
+        with self.lock:
+            self._cancel_batch = True
+            proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+    def _build_cmd(
         self,
         python: str,
         engine_folder: Path,
@@ -218,15 +274,13 @@ class PoseRunner:
         start: float = 0.0,
         end: float = 0.0,
         mode: Optional[str] = None,
-    ) -> None:
+        runs_only: bool = False,
+    ) -> tuple[str, list[str]]:
         eff_mode = mode or detect_mode(folder, video)
-        model = model_path(engine_folder, eff_mode)
+        model, _ = resolve_model(engine_folder, eff_mode, folder)
         if model is None:
             fname = "hotpad_pose_ai.pt" if eff_mode == "hotpad" else "mouse_pose_ai.pt"
             raise ValueError(f"a testhelyzet-modell ({fname}) nincs az elemző motor mellett")
-        if self.busy():
-            raise ValueError("egy testhelyzet-számítás már fut; várd meg")
-        key = str(folder)
         calib = engine_calib(folder) if eff_mode == "static" else {}
         roi_str = str(calib.get("roi", "")) if eff_mode == "static" else ""
         cmd = [
@@ -243,30 +297,140 @@ class PoseRunner:
         thresh_keys = {k: calib[k] for k in ("dark_t", "diff_t", "ladder_t", "fault_pct") if k in calib}
         if thresh_keys:
             cmd += ["--calib-params", json.dumps(thresh_keys)]
+        if runs_only:
+            runs = load_events(folder).get("runs") or []
+            ivs = [[round(max(0.0, float(r["start"]) - 0.5), 3), round(float(r["end"]) + 0.5, 3)]
+                   for r in runs if float(r["end"]) > float(r["start"])]
+            if ivs:
+                cmd += ["--intervals", json.dumps(ivs)]
+        if eff_mode == "moving":
+            reg = _one(folder, "_ladder_registration.json")
+            ev_csv = _one(folder, "_letra_hibak.csv")
+            if reg:
+                cmd += ["--reg", str(reg)]
+            if ev_csv:
+                cmd += ["--events", str(ev_csv)]
+        return eff_mode, cmd
+
+    def _run_one_sync(self, engine_folder: Path, key: str, cmd: list[str]) -> tuple[int, list[str]]:
+        env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", YOLO_OFFLINE="true")
+        env.setdefault("YOLO_CONFIG_DIR", os.path.join(tempfile.gettempdir(), "mks_ultralytics"))
+        tail: list[str] = []
+        with subprocess.Popen(
+            cmd, cwd=str(engine_folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+        ) as proc:
+            with self.lock:
+                self._proc = proc
+            for line in proc.stdout:  # type: ignore[union-attr]
+                line = line.strip()
+                if line.startswith("progress "):
+                    a, _, b = line[len("progress "):].partition("/")
+                    with self.lock:
+                        self.jobs[key].update(done=int(a), total=int(b), message=f"{a} / {b} képkocka")
+                elif line:
+                    tail = (tail + [line])[-6:]
+            rc = proc.wait()
+        with self.lock:
+            self._proc = None
+        return rc, tail
+
+    def start(
+        self,
+        python: str,
+        engine_folder: Path,
+        folder: Path,
+        video: Path,
+        start: float = 0.0,
+        end: float = 0.0,
+        mode: Optional[str] = None,
+        runs_only: bool = False,
+    ) -> None:
+        if self.busy():
+            raise ValueError("egy testhelyzet-számítás már fut; várd meg")
+        _, cmd = self._build_cmd(python, engine_folder, folder, video, start, end, mode, runs_only)
+        key = str(folder)
         with self.lock:
             self.jobs[key] = {"state": "fut", "done": 0, "total": 0, "message": "Indul…"}
 
         def work() -> None:
-            env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", YOLO_OFFLINE="true")
-            env.setdefault("YOLO_CONFIG_DIR", os.path.join(tempfile.gettempdir(), "mks_ultralytics"))
-            tail: list[str] = []
             try:
-                proc = subprocess.Popen(cmd, cwd=str(engine_folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                        encoding="utf-8", errors="replace", bufsize=1, env=env)
-                for line in proc.stdout:  # type: ignore[union-attr]
-                    line = line.strip()
-                    if line.startswith("progress "):
-                        a, _, b = line[len("progress "):].partition("/")
-                        with self.lock:
-                            self.jobs[key].update(done=int(a), total=int(b), message=f"{a} / {b} képkocka")
-                    elif line:
-                        tail = (tail + [line])[-6:]
-                rc = proc.wait()
+                rc, tail = self._run_one_sync(engine_folder, key, cmd)
                 with self.lock:
                     self.jobs[key] = ({"state": "kész", "message": "Kész."} if rc == 0 else
                                       {"state": "hiba", "message": f"A számítás hibával állt le: {' '.join(tail[-2:])}"[:400]})
+                if self.on_done is not None:
+                    self.on_done()
             except OSError as exc:
                 with self.lock:
                     self.jobs[key] = {"state": "hiba", "message": f"Nem indult el: {exc}"}
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def start_batch(
+        self,
+        python: str,
+        engine_folder: Path,
+        items: list[tuple[Path, Path, str]],
+        runs_only: bool = False,
+    ) -> None:
+        if self.busy():
+            raise ValueError("egy testhelyzet-számítás már fut; várd meg")
+        if not items:
+            raise ValueError("Nincs feldolgozható állat (hiányzó videó, vagy mindegyik kész).")
+        cmds: list[tuple[Path, str, list[str]]] = []
+        for folder, video, label in items:
+            _, cmd = self._build_cmd(python, engine_folder, folder, video, runs_only=runs_only)
+            cmds.append((folder, label, cmd))
+        with self.lock:
+            self._cancel_batch = False
+            self.batch = {
+                "state": "fut",
+                "done": 0,
+                "total": len(cmds),
+                "current": cmds[0][1],
+                "message": f"0 / {len(cmds)} állat",
+                "errors": [],
+            }
+
+        def work() -> None:
+            errs: list[str] = []
+            done = 0
+            cancelled = False
+            for folder, label, cmd in cmds:
+                with self.lock:
+                    if self._cancel_batch:
+                        cancelled = True
+                        break
+                    self.batch.update(current=label, message=f"{label} ({done + 1}/{len(cmds)})…")
+                    key = str(folder)
+                    self.jobs[key] = {"state": "fut", "done": 0, "total": 0, "message": "Indul…"}
+                try:
+                    rc, tail = self._run_one_sync(engine_folder, key, cmd)
+                    if rc == 0:
+                        with self.lock:
+                            self.jobs[key] = {"state": "kész", "message": "Kész."}
+                    else:
+                        msg = f"{label}: {' '.join(tail[-2:])}"[:240]
+                        errs.append(msg)
+                        with self.lock:
+                            self.jobs[key] = {"state": "hiba", "message": msg}
+                except OSError as exc:
+                    errs.append(f"{label}: {exc}")
+                    with self.lock:
+                        self.jobs[key] = {"state": "hiba", "message": str(exc)}
+                done += 1
+                with self.lock:
+                    self.batch.update(done=done, errors=list(errs))
+                if self.on_done is not None:
+                    self.on_done()
+            with self.lock:
+                if cancelled or self._cancel_batch:
+                    self.batch.update(state="leállítva", current="", message=f"Leállítva ({done}/{len(cmds)} kész).")
+                elif errs:
+                    self.batch.update(state="hiba" if len(errs) == len(cmds) else "kész", current="",
+                                      message=f"Kész: {done - len(errs)}/{len(cmds)} ({len(errs)} hiba).")
+                else:
+                    self.batch.update(state="kész", current="", message=f"Kész: {done}/{len(cmds)} állat.")
 
         threading.Thread(target=work, daemon=True).start()

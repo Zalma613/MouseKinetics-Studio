@@ -53,7 +53,7 @@ from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, ma
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
-from .modules.review import review
+from .modules.review import pose_ai, pose_train, review
 from .modules.stats import stats as st_mod
 
 PKG_DIR = Path(__file__).resolve().parent
@@ -304,9 +304,9 @@ class ArucoReq(BaseModel):
 @app.post("/api/prep/aruco.pdf")
 def prep_aruco(req: ArucoReq) -> Response:
     if req.ids:
-        ids, title = req.ids, "ArUco markerek"
+        ids, title = req.ids, "ArUco markers"
     elif req.preset in PRESETS:
-        ids, title = PRESETS[req.preset]["ids"], f"ArUco markerek – {PRESETS[req.preset]['label']}"
+        ids, title = PRESETS[req.preset]["ids"], f"ArUco markers – {PRESETS[req.preset]['pdf_label']}"
     else:
         raise HTTPException(status_code=400, detail="Válassz készletet, vagy adj meg azonosítókat")
     try:
@@ -314,7 +314,7 @@ def prep_aruco(req: ArucoReq) -> Response:
     except ValueError as exc:
         raise _bad(exc) from exc
     return Response(content=pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="aruco_{req.preset or "egyedi"}_{req.size_mm:g}mm.pdf"'})
+                    headers={"Content-Disposition": f'attachment; filename="aruco_{req.preset or "custom"}_{req.size_mm:g}mm.pdf"'})
 
 
 class NameReq(BaseModel):
@@ -1050,19 +1050,22 @@ class FolderOnly(BaseModel):
 
 
 _POSE = pose_mod.PoseRunner()
+_POSE.on_done = _BACKUP.touch
+_POSE_TRAIN = pose_train.PoseTrainRunner()
 
 
 @app.get("/api/review/pose")
 def review_pose(folder: str) -> dict[str, Any]:
     p = _project()
     f = review.subject_folder(p, folder)
-    return {**pose_mod.state(f), "runner": _POSE.status(str(f))}
+    return {**pose_mod.state(f), "runner": _POSE.status(str(f)), "batch": _POSE.batch_status()}
 
 
 class PoseReq(BaseModel):
     folder: str
     start: float = Field(default=0.0, ge=0)
     end: float = Field(default=0.0, ge=0)
+    runs_only: bool = False
 
 
 @app.post("/api/review/pose")
@@ -1076,10 +1079,146 @@ def review_pose_run(req: PoseReq) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Nem található az elemző motor")
     f = Path(d["folder"])
     try:
-        _POSE.start(engine.python, engine.folder, f, Path(d["video"]), req.start, req.end)
+        _POSE.start(engine.python, engine.folder, f, Path(d["video"]), req.start, req.end, runs_only=req.runs_only)
     except ValueError as exc:
         raise _bad(exc) from exc
-    return {**pose_mod.state(f), "runner": _POSE.status(str(f))}
+    return {**pose_mod.state(f), "runner": _POSE.status(str(f)), "batch": _POSE.batch_status()}
+
+
+class PoseBatchReq(BaseModel):
+    folders: list[str] = Field(default_factory=list, max_length=500)
+    runs_only: bool = False
+    only_missing: bool = True
+
+
+@app.get("/api/review/pose/batch")
+def review_pose_batch_status() -> dict[str, Any]:
+    _project()
+    return _POSE.batch_status()
+
+
+@app.post("/api/review/pose/batch")
+def review_pose_batch_run(req: PoseBatchReq) -> dict[str, Any]:
+    p = _project()
+    engine = ana_engine.find_engine()
+    if engine is None:
+        raise HTTPException(status_code=409, detail="Nem található az elemző motor")
+    items: list[tuple[Path, Path, str]] = []
+    for fstr in req.folders:
+        d = _review_detail(p, fstr)
+        if not d["video"]:
+            continue
+        f = Path(d["folder"])
+        if req.only_missing and (f / pose_mod.POSE_FILE).is_file():
+            continue
+        items.append((f, Path(d["video"]), f"{d['animal']} ({d['session']})"))
+    try:
+        _POSE.start_batch(engine.python, engine.folder, items, runs_only=req.runs_only)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return _POSE.batch_status()
+
+
+@app.post("/api/review/pose/cancel")
+def review_pose_cancel() -> dict[str, Any]:
+    _project()
+    _POSE.cancel()
+    return _POSE.batch_status()
+
+
+@app.get("/api/ai/settings")
+def ai_settings_get() -> dict[str, Any]:
+    return pose_ai.ai_settings_public()
+
+
+class AISettingsReq(BaseModel):
+    provider: Optional[str] = None
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+    base_url: Optional[str] = None
+    clear: bool = False
+
+
+@app.put("/api/ai/settings")
+def ai_settings_put(req: AISettingsReq) -> dict[str, Any]:
+    try:
+        return pose_ai.save_ai_settings(
+            provider=req.provider,
+            api_key=req.api_key,
+            model=req.model,
+            base_url=req.base_url,
+            clear=req.clear,
+        )
+    except ValueError as exc:
+        raise _bad(exc) from exc
+
+
+class PoseAICheckReq(BaseModel):
+    folder: str
+    frame: Optional[int] = Field(default=None, ge=0)
+    suspects: bool = False
+    apply: bool = True
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    base_url: Optional[str] = None
+
+
+@app.post("/api/review/pose/ai-check")
+def review_pose_ai_check(req: PoseAICheckReq) -> dict[str, Any]:
+    p = _project()
+    d = _review_detail(p, req.folder)
+    if not d["video"]:
+        raise HTTPException(status_code=404, detail="A videó nem található")
+    f = Path(d["folder"])
+    frames = pose_ai.pick_suspect_frames(f, limit=8) if req.suspects else ([req.frame] if req.frame is not None else [])
+    try:
+        res = pose_ai.review_frames(
+            f,
+            Path(d["video"]),
+            frames,
+            apply=req.apply,
+            model=req.model,
+            provider=req.provider,
+            base_url=req.base_url,
+        )
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"AI hiba: {exc}") from exc
+    return {**res, "state": pose_mod.state(f)}
+
+
+@app.get("/api/review/pose/train")
+def review_pose_train_status() -> dict[str, Any]:
+    p = _project()
+    return _POSE_TRAIN.status(p)
+
+
+class PoseTrainReq(BaseModel):
+    kind: str = "ladder"
+    epochs: int = Field(default=15, ge=3, le=100)
+
+
+@app.post("/api/review/pose/train")
+def review_pose_train_start(req: PoseTrainReq) -> dict[str, Any]:
+    p = _project()
+    engine = ana_engine.find_engine()
+    if engine is None:
+        raise HTTPException(status_code=409, detail="Nem található az elemző motor")
+    try:
+        _POSE_TRAIN.start(engine.python, engine.folder, p, req.kind, req.epochs)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return _POSE_TRAIN.status(p)
+
+
+@app.delete("/api/review/pose/train")
+def review_pose_train_reset(kind: str = "ladder") -> dict[str, Any]:
+    p = _project()
+    if kind not in ("ladder", "hotpad"):
+        raise HTTPException(status_code=400, detail="Ismeretlen tanítási típus")
+    pose_train.remove_custom_model(p.folder, kind)
+    return _POSE_TRAIN.status(p)
 
 
 class PoseFixReq(BaseModel):
@@ -1299,8 +1438,8 @@ def audit_user(req: UserReq) -> dict[str, Any]:
 
 
 @app.get("/api/audit/methods")
-def audit_methods(lang: str = "hu") -> dict[str, Any]:
-    return {"text": audit.methods_text(_project().folder, "en" if lang == "en" else "hu")}
+def audit_methods(lang: str = "en") -> dict[str, Any]:
+    return {"text": audit.methods_text(_project().folder, "hu" if lang == "hu" else "en")}
 
 
 @app.get("/api/audit/export.csv")

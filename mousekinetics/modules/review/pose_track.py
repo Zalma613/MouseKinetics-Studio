@@ -100,6 +100,149 @@ def _parse_calib_params(raw: str) -> dict[str, int]:
         return {}
 
 
+def _parse_intervals(raw: str, fps: float, first: int, last: int) -> list[tuple[int, int]]:
+    """Parses JSON [[t0, t1], ...] into sorted, merged frame intervals inside [first, last]."""
+    if not raw:
+        return [(first, last)]
+    try:
+        items = json.loads(raw)
+    except (ValueError, TypeError):
+        return [(first, last)]
+    segs: list[tuple[int, int]] = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, (list, tuple)) or len(it) < 2:
+            continue
+        a = max(first, int(math.floor(float(it[0]) * fps)))
+        b = min(last, int(math.ceil(float(it[1]) * fps)))
+        if b >= a:
+            segs.append((a, b))
+    if not segs:
+        return [(first, last)]
+    segs.sort()
+    merged = [segs[0]]
+    for a, b in segs[1:]:
+        if a <= merged[-1][1] + 5:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def _seek_or_advance(cap: cv2.VideoCapture, cur_idx: int, target_idx: int) -> None:
+    if target_idx <= cur_idx:
+        return
+    if target_idx - cur_idx > 12:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, target_idx)
+    else:
+        for _ in range(target_idx - cur_idx):
+            cap.grab()
+
+
+def _write_moving_mm_sidecar(
+    out_csv: str,
+    reg_path: str,
+    events_path: str,
+    frame_ids: list[int],
+    fps: float,
+    W: int,
+    seg_records: list[Optional[tuple[int, float, float, Optional[float]]]],
+    engine_dir: str,
+) -> None:
+    """Writes ``testhelyzet_mm.json`` aligning per-frame odometry to ``*_ladder_registration.json``."""
+    if not reg_path or not os.path.isfile(reg_path):
+        return
+    try:
+        with open(reg_path, encoding="utf-8") as fh:
+            reg = json.load(fh)
+        if not reg.get("valid") or not reg.get("alpha"):
+            return
+        lg = _load_engine_module(engine_dir, "ladder_geometry")
+    except Exception:  # noqa: BLE001
+        return
+
+    # Read START / CEL / HIBA mm anchors from *_letra_hibak.csv if present
+    anchors: list[tuple[float, float]] = []
+    if events_path and os.path.isfile(events_path):
+        try:
+            with open(events_path, encoding="utf-8-sig", newline="") as fh:
+                sample = fh.read(4096)
+                fh.seek(0)
+                delim = ";" if sample.count(";") >= sample.count(",") else ","
+                for r in csv.DictReader(fh, delimiter=delim):
+                    kind = (r.get("Esemeny") or "").upper()
+                    t_s = float(str(r.get("Video_Ido_mp") or "nan").replace(",", "."))
+                    if not math.isfinite(t_s):
+                        continue
+                    if kind == "START":
+                        anchors.append((t_s, float(reg["start_gate_x_mm"])))
+                    elif kind == "CEL":
+                        anchors.append((t_s, float(reg["end_gate_x_mm"])))
+                    elif kind == "HIBA" and r.get("Pozicio_mm"):
+                        anchors.append((t_s, float(str(r["Pozicio_mm"]).replace(",", "."))))
+        except Exception:  # noqa: BLE001
+            anchors = []
+
+    first = frame_ids[0] if frame_ids else 0
+    by_seg: dict[int, list[int]] = {}
+    for i, rec in enumerate(seg_records):
+        if rec is not None:
+            by_seg.setdefault(rec[0], []).append(i)
+
+    seg_du: dict[int, float] = {}
+    for seg_id, idxs in by_seg.items():
+        deltas: list[float] = []
+        if anchors:
+            t_lo = frame_ids[idxs[0]] / fps - 0.5
+            t_hi = frame_ids[idxs[-1]] / fps + 0.5
+            for t_a, x_mm in anchors:
+                if not (t_lo <= t_a <= t_hi):
+                    continue
+                target_fi = int(round(t_a * fps))
+                best_i = min(
+                    (j for j in idxs if seg_records[j] is not None and seg_records[j][3] is not None),
+                    key=lambda j: abs(frame_ids[j] - target_fi),
+                    default=None,
+                )
+                if best_i is not None and abs(frame_ids[best_i] - target_fi) <= max(4, int(fps * 0.4)):
+                    _, ox_s_rel, _, mx_px = seg_records[best_i]  # type: ignore[misc]
+                    u_target = float(lg.x_mm_to_u_s(reg, x_mm))
+                    deltas.append(u_target - (ox_s_rel + 0.5 * float(mx_px)))
+        if deltas:
+            seg_du[seg_id] = float(np.median(deltas))
+        else:
+            valid_ox = [seg_records[j][1] for j in idxs if seg_records[j] is not None]
+            med_ox = float(np.median(valid_ox)) if valid_ox else 0.0
+            seg_du[seg_id] = float(reg.get("u_c_s", 0.0)) - (med_ox + 0.25 * float(W))
+
+    frame_mm: list[Optional[list[float]]] = []
+    for rec in seg_records:
+        if rec is None:
+            frame_mm.append(None)
+            continue
+        seg_id, ox_s_rel, rail_y, _ = rec
+        u_mid = ox_s_rel + seg_du.get(seg_id, 0.0) + 0.25 * float(W)
+        x_center = float(lg.u_s_to_x_mm(reg, u_mid))
+        x_plus = float(lg.u_s_to_x_mm(reg, u_mid + 50.0))
+        x_scale = (x_plus - x_center) / 100.0
+        px_per_mm = max(0.2, float(lg.local_px_per_mm_1x(reg, u_mid)))
+        frame_mm.append([round(x_center, 2), round(x_scale, 5), round(rail_y, 1), round(px_per_mm, 3)])
+
+    mm_path = os.path.join(os.path.dirname(os.path.abspath(out_csv)), "testhelyzet_mm.json")
+    tmp = mm_path + ".tmp"
+    payload = {
+        "first_frame": first,
+        "width": W,
+        "start_gate_mm": reg.get("start_gate_x_mm"),
+        "end_gate_mm": reg.get("end_gate_x_mm"),
+        "rungs": reg.get("rungs") or [],
+        "source": "moving-camera registration",
+        "frame_mm": frame_mm,
+    }
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False)
+    os.replace(tmp, mm_path)
+
+
 def _roi_zoom_crop(
     img_bgr: np.ndarray,
     bbox_xywh: tuple[float, float, float, float],
@@ -581,116 +724,127 @@ def _run_static_ladder(
     move_dir = 1.0
     prev_gx = None
 
-    cap.set(cv2.CAP_PROP_POS_FRAMES, first)
-    total = max(1, last - first + 1)
+    segments = _parse_intervals(args.intervals, fps, first, last)
+    total = max(1, sum(b - a + 1 for a, b in segments))
+    done_active = 0
     frame_ids: list[int] = []
     kpts_list: list[np.ndarray] = []
 
     idx = first
-    while idx <= last:
-        ok, raw_frame = cap.read()
-        if not ok or raw_frame is None:
-            break
-        frame = deint_fn(raw_frame) if do_deinterlace else raw_frame
-        crop = frame[v_ry:v_ry + v_rh, v_rx:v_rx + v_rw]
-        crop_gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, first)
+    for seg_a, seg_b in segments:
+        while idx < seg_a:
+            frame_ids.append(idx)
+            kpts_list.append(np.full((9, 3), np.nan, dtype=np.float64))
+            idx += 1
+        _seek_or_advance(cap, idx, seg_a)
+        idx = seg_a
+        last_bbox_local = None
+        miss_count = 0
+        kalman.initialized = False
+        while idx <= seg_b:
+            ok, raw_frame = cap.read()
+            if not ok or raw_frame is None:
+                break
+            frame = deint_fn(raw_frame) if do_deinterlace else raw_frame
+            crop = frame[v_ry:v_ry + v_rh, v_rx:v_rx + v_rw]
+            crop_gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
 
-        active_base_gray, active_inv_ladder, active_fault_target = elastic_tracker.update(
-            crop_gray, mouse_bbox_local=last_bbox_local
-        )
-        active_base_smooth = (
-            base_smooth_static if active_base_gray is base_gray else cv2.GaussianBlur(active_base_gray, (3, 3), 0)
-        )
-        active_fault_scalar = int(np.median(active_fault_target))
-        torso_top_chk = max(12, min(v_rh, active_fault_scalar - 6))
-        upper_diff_chk = cv2.subtract(active_base_gray[:torso_top_chk, :], crop_gray[:torso_top_chk, :])
-        upper_fg_pixels = int(np.count_nonzero(
-            (upper_diff_chk > max(24, diff_t)) & (crop_gray[:torso_top_chk, :] < min(145, dark_t + 15))
-        ))
-        human_occluded = upper_fg_pixels > max(58000, int(v_rw * torso_top_chk * 0.18))
+            active_base_gray, active_inv_ladder, active_fault_target = elastic_tracker.update(
+                crop_gray, mouse_bbox_local=last_bbox_local
+            )
+            active_base_smooth = (
+                base_smooth_static if active_base_gray is base_gray else cv2.GaussianBlur(active_base_gray, (3, 3), 0)
+            )
+            active_fault_scalar = int(np.median(active_fault_target))
+            torso_top_chk = max(12, min(v_rh, active_fault_scalar - 6))
+            upper_diff_chk = cv2.subtract(active_base_gray[:torso_top_chk, :], crop_gray[:torso_top_chk, :])
+            upper_fg_pixels = int(np.count_nonzero(
+                (upper_diff_chk > max(24, diff_t)) & (crop_gray[:torso_top_chk, :] < min(145, dark_t + 15))
+            ))
+            human_occluded = upper_fg_pixels > max(58000, int(v_rw * torso_top_chk * 0.18))
 
-        row_kpts = np.full((9, 3), np.nan, dtype=np.float64)
-        if human_occluded:
-            miss_count += 1
-            if miss_count > 6:
-                last_bbox_local = None
-                kalman.initialized = False
-        else:
-            # Skip idle empty-ladder frames quickly when no mouse is currently tracked
-            skip_empty = False
-            if last_bbox_local is None and (idx % 5 != 0):
-                q_diff = cv2.subtract(active_base_gray, crop_gray)
-                if cv2.countNonZero(((q_diff > max(12, int(diff_t * 0.6))) & (crop_gray < min(215, dark_t + 15))).astype(np.uint8)) < 180:
-                    skip_empty = True
+            row_kpts = np.full((9, 3), np.nan, dtype=np.float64)
+            if human_occluded:
+                miss_count += 1
+                if miss_count > 6:
+                    last_bbox_local = None
+                    kalman.initialized = False
+            else:
+                skip_empty = False
+                if last_bbox_local is None and (idx % 5 != 0):
+                    q_diff = cv2.subtract(active_base_gray, crop_gray)
+                    if cv2.countNonZero(((q_diff > max(12, int(diff_t * 0.6))) & (crop_gray < min(215, dark_t + 15))).astype(np.uint8)) < 180:
+                        skip_empty = True
 
-            if not skip_empty:
-                prev_box = last_bbox_local
-                if prev_box is not None and kalman.initialized:
-                    pred_pos = kalman.predict_next(dt_frames=max(1, miss_count + 1))
-                    if pred_pos is not None:
-                        lbx, lby, lbw, lbh = prev_box
-                        shift_x = int(np.clip((pred_pos[0] - v_rx) - (lbx + lbw // 2), -45, 45))
-                        prev_box = (int(np.clip(lbx + shift_x, 0, max(0, v_rw - lbw))), lby, lbw, lbh)
+                if not skip_empty:
+                    prev_box = last_bbox_local
+                    if prev_box is not None and kalman.initialized:
+                        pred_pos = kalman.predict_next(dt_frames=max(1, miss_count + 1))
+                        if pred_pos is not None:
+                            lbx, lby, lbw, lbh = prev_box
+                            shift_x = int(np.clip((pred_pos[0] - v_rx) - (lbx + lbw // 2), -45, 45))
+                            prev_box = (int(np.clip(lbx + shift_x, 0, max(0, v_rw - lbw))), lby, lbw, lbh)
 
-                active_blemish = static_blemish_base if active_base_gray is base_gray else None
-                detected, final_mask, bbox, skin_map = tracker._detect_mouse_on_crop(
-                    crop, active_base_gray, active_inv_ladder, v_rw, v_rh, dark_t, diff_t,
-                    fault_y_local=active_fault_target, stream_id="pose", frame_idx=idx,
-                    ai_max_age=2, previous_bbox=prev_box, base_smooth_cached=active_base_smooth,
-                    return_skin=True, use_yolo=True, gray_raw_cached=crop_gray, static_blemish_cached=active_blemish,
-                )
+                    active_blemish = static_blemish_base if active_base_gray is base_gray else None
+                    detected, final_mask, bbox, skin_map = tracker._detect_mouse_on_crop(
+                        crop, active_base_gray, active_inv_ladder, v_rw, v_rh, dark_t, diff_t,
+                        fault_y_local=active_fault_target, stream_id="pose", frame_idx=idx,
+                        ai_max_age=2, previous_bbox=prev_box, base_smooth_cached=active_base_smooth,
+                        return_skin=True, use_yolo=True, gray_raw_cached=crop_gray, static_blemish_cached=active_blemish,
+                    )
 
-                f_idx, f_box, f_conf, f_kpts = locator.last_float_pose
-                if f_idx != idx:
-                    f_box, f_conf, f_kpts = None, 0.0, None
+                    f_idx, f_box, f_conf, f_kpts = locator.last_float_pose
+                    if f_idx != idx:
+                        f_box, f_conf, f_kpts = None, 0.0, None
 
-                if f_kpts is not None and np.isfinite(f_kpts[0, 0]) and np.isfinite(f_kpts[7, 0]):
-                    if float(f_kpts[0, 2]) >= 0.35 and float(f_kpts[7, 2]) >= 0.35:
-                        move_dir = 1.0 if f_kpts[0, 0] >= f_kpts[7, 0] else -1.0
+                    if f_kpts is not None and np.isfinite(f_kpts[0, 0]) and np.isfinite(f_kpts[7, 0]):
+                        if float(f_kpts[0, 2]) >= 0.35 and float(f_kpts[7, 2]) >= 0.35:
+                            move_dir = 1.0 if f_kpts[0, 0] >= f_kpts[7, 0] else -1.0
 
-                mask_area = cv2.countNonZero(final_mask) if (detected and final_mask is not None) else 0
-                if detected and bbox is not None and mask_area >= 900 and mask_area <= 54000 and bbox[2] <= max(640, int(v_rw * 0.48)):
-                    gx = v_rx + bbox[0] + bbox[2] * 0.5
-                    gy = v_ry + bbox[1] + bbox[3] * 0.5
-                    if prev_gx is not None and abs(gx - prev_gx) > 3.0 and (f_kpts is None or not np.isfinite(f_kpts[0, 0])):
-                        move_dir = 1.0 if gx >= prev_gx else -1.0
-                    prev_gx = gx
-                    if kalman.initialized:
-                        kalman.update(gx, gy, dt_frames=max(1, miss_count + 1))
+                    mask_area = cv2.countNonZero(final_mask) if (detected and final_mask is not None) else 0
+                    if detected and bbox is not None and mask_area >= 900 and mask_area <= 54000 and bbox[2] <= max(640, int(v_rw * 0.48)):
+                        gx = v_rx + bbox[0] + bbox[2] * 0.5
+                        gy = v_ry + bbox[1] + bbox[3] * 0.5
+                        if prev_gx is not None and abs(gx - prev_gx) > 3.0 and (f_kpts is None or not np.isfinite(f_kpts[0, 0])):
+                            move_dir = 1.0 if gx >= prev_gx else -1.0
+                        prev_gx = gx
+                        if kalman.initialized:
+                            kalman.update(gx, gy, dt_frames=max(1, miss_count + 1))
+                        else:
+                            kalman.reset(gx, gy)
+                        last_bbox_local = bbox
+                        miss_count = 0
+                        anat = tracker._extract_rodent_anatomy(
+                            final_mask, active_fault_target, bbox, previous_bbox=prev_box,
+                            move_dir=move_dir, crop=crop, skin_map=skin_map, stream_id="pose", frame_idx=idx, ai_max_age=2,
+                        )
+                        row_kpts = _hybrid_ladder_kpts(
+                            anat, f_kpts, bbox, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf
+                        )
+                    elif f_box is not None and f_kpts is not None and f_conf >= 0.35 and _passes_mouse_appearance(crop, f_box):
+                        row_kpts = _hybrid_ladder_kpts(
+                            None, f_kpts, f_box, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf
+                        )
+                        last_bbox_local = f_box
+                        miss_count = 0
+                        gx, gy = v_rx + f_box[0] + f_box[2] * 0.5, v_ry + f_box[1] + f_box[3] * 0.5
+                        if kalman.initialized:
+                            kalman.update(gx, gy, dt_frames=1)
+                        else:
+                            kalman.reset(gx, gy)
                     else:
-                        kalman.reset(gx, gy)
-                    last_bbox_local = bbox
-                    miss_count = 0
-                    anat = tracker._extract_rodent_anatomy(
-                        final_mask, active_fault_target, bbox, previous_bbox=prev_box,
-                        move_dir=move_dir, crop=crop, skin_map=skin_map, stream_id="pose", frame_idx=idx, ai_max_age=2,
-                    )
-                    row_kpts = _hybrid_ladder_kpts(
-                        anat, f_kpts, bbox, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf
-                    )
-                elif f_box is not None and f_kpts is not None and f_conf >= 0.35 and _passes_mouse_appearance(crop, f_box):
-                    row_kpts = _hybrid_ladder_kpts(
-                        None, f_kpts, f_box, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf
-                    )
-                    last_bbox_local = f_box
-                    miss_count = 0
-                    gx, gy = v_rx + f_box[0] + f_box[2] * 0.5, v_ry + f_box[1] + f_box[3] * 0.5
-                    if kalman.initialized:
-                        kalman.update(gx, gy, dt_frames=1)
-                    else:
-                        kalman.reset(gx, gy)
-                else:
-                    miss_count += 1
-                    if miss_count > 6:
-                        last_bbox_local = None
-                        kalman.initialized = False
+                        miss_count += 1
+                        if miss_count > 6:
+                            last_bbox_local = None
+                            kalman.initialized = False
 
-        frame_ids.append(idx)
-        kpts_list.append(row_kpts)
-        idx += 1
-        done = len(frame_ids)
-        if done % 16 == 0:
-            print(f"progress {done}/{total}", flush=True)
+            frame_ids.append(idx)
+            kpts_list.append(row_kpts)
+            idx += 1
+            done_active += 1
+            if done_active % 16 == 0:
+                print(f"progress {done_active}/{total}", flush=True)
 
     meta = {
         "kivagas": f"{v_rx},{v_ry},{v_rw},{v_rh}",
@@ -717,102 +871,125 @@ def _run_moving_ladder(
     do_deinterlace = bool(mce.needs_deinterlace(args.video))
     detector = mce.MovingCameraMouseDetector(model_path=args.model, imgsz=512, conf=0.22)
     rail_est = mce.DynamicLadderLineEstimator(H, W)
+    odo = mce.CameraPanOdometry(scale=0.5) if (args.reg and os.path.isfile(args.reg)) else None
 
-    cap.set(cv2.CAP_PROP_POS_FRAMES, first)
-    total = max(1, last - first + 1)
+    segments = _parse_intervals(args.intervals, fps, first, last)
+    total = max(1, sum(b - a + 1 for a, b in segments))
+    done_active = 0
     frame_ids: list[int] = []
     kpts_list: list[np.ndarray] = []
-
-    prev_bbox = None
-    prev_cx = None
-    prev_sec = -999.0
-    miss_count = 0
+    seg_records: list[Optional[tuple[int, float, float, Optional[float]]]] = []
 
     idx = first
-    while idx <= last:
-        ok, raw_frame = cap.read()
-        if not ok or raw_frame is None:
-            break
-        frame = mce.deinterlace_frame(raw_frame) if do_deinterlace else raw_frame
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-        sec = idx / fps
+    cap.set(cv2.CAP_PROP_POS_FRAMES, first)
+    for seg_id, (seg_a, seg_b) in enumerate(segments):
+        while idx < seg_a:
+            frame_ids.append(idx)
+            kpts_list.append(np.full((9, 3), np.nan, dtype=np.float64))
+            seg_records.append(None)
+            idx += 1
+        _seek_or_advance(cap, idx, seg_a)
+        idx = seg_a
+        if odo is not None:
+            odo.reset()
+        prev_bbox = None
+        prev_cx = None
+        prev_sec = -999.0
+        miss_count = 0
 
-        det = detector.detect(
-            frame, gray=gray, hsv=hsv, rail_estimator=rail_est,
-            prev_world_x=prev_cx, cum_cam_x=0.0, dt_since_prev=(sec - prev_sec),
-        )
-        yolo_model = detector._own_model
-        row_kpts = np.full((9, 3), np.nan, dtype=np.float64)
+        while idx <= seg_b:
+            ok, raw_frame = cap.read()
+            if not ok or raw_frame is None:
+                break
+            frame = mce.deinterlace_frame(raw_frame) if do_deinterlace else raw_frame
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+            sec = idx / fps
 
-        if det is None and prev_bbox is not None and miss_count <= 4 and yolo_model is not None:
-            z_box, z_conf, z_kpts = _run_zoom_pose(
-                yolo_model, detector.device, frame, prev_bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9
+            det = detector.detect(
+                frame, gray=gray, hsv=hsv, rail_estimator=rail_est,
+                prev_world_x=prev_cx, cum_cam_x=(odo.cum_cam_x if odo else 0.0), dt_since_prev=(sec - prev_sec),
             )
-            if z_box is not None and z_kpts is not None and z_conf >= 0.25 and _passes_mouse_appearance(frame, z_box):
-                if (not rail_est.initialized) or abs((z_box[1] + z_box[3]) - rail_est.rail_y_at(z_box[0] + z_box[2] * 0.5)) <= 0.22 * H:
-                    kpts_dict = {}
-                    move_dir = 1.0
-                    for k, name in enumerate(LADDER_ENGINE_KEYS):
-                        if np.isfinite(z_kpts[k, 0]) and z_kpts[k, 2] >= 0.18:
-                            kpts_dict[name] = (int(round(z_kpts[k, 0])), int(round(z_kpts[k, 1])))
-                            kpts_dict[name + "_conf"] = float(z_kpts[k, 2])
-                    if "nose_pt" in kpts_dict and "tail_base" in kpts_dict:
-                        move_dir = 1.0 if kpts_dict["nose_pt"][0] >= kpts_dict["tail_base"][0] else -1.0
-                    det = {
-                        "bbox": z_box,
-                        "conf": z_conf,
-                        "center": (z_box[0] + z_box[2] * 0.5, z_box[1] + z_box[3] * 0.5),
-                        "keypoints": kpts_dict,
-                        "move_dir": move_dir,
-                        "_zoom_kpts": z_kpts,
-                    }
+            yolo_model = detector._own_model
+            row_kpts = np.full((9, 3), np.nan, dtype=np.float64)
 
-        if det is not None:
-            bbox = det["bbox"]
-            z_kpts = det.get("_zoom_kpts")
-            if z_kpts is None and yolo_model is not None:
+            if det is None and prev_bbox is not None and miss_count <= 4 and yolo_model is not None:
                 z_box, z_conf, z_kpts = _run_zoom_pose(
-                    yolo_model, detector.device, frame, bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9
+                    yolo_model, detector.device, frame, prev_bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9
                 )
-                if z_box is None or z_kpts is None:
-                    z_kpts = None
-            det_kpts = det.get("keypoints") or {}
-            # Build float 9x3 from Stage-2 zoom when available, else from detector keypoints
-            merged_kpts = np.full((9, 3), np.nan, dtype=np.float64)
-            n_real = 0
-            for k, name in enumerate(LADDER_ENGINE_KEYS):
-                if z_kpts is not None and np.isfinite(z_kpts[k, 0]) and z_kpts[k, 2] >= 0.18:
-                    merged_kpts[k] = z_kpts[k]
-                elif name in det_kpts:
-                    merged_kpts[k] = [float(det_kpts[name][0]), float(det_kpts[name][1]), float(det_kpts.get(name + "_conf", 0.5))]
-                if np.isfinite(merged_kpts[k, 0]) and merged_kpts[k, 2] >= args.min_conf:
-                    n_real += 1
+                if z_box is not None and z_kpts is not None and z_conf >= 0.25 and _passes_mouse_appearance(frame, z_box):
+                    if (not rail_est.initialized) or abs((z_box[1] + z_box[3]) - rail_est.rail_y_at(z_box[0] + z_box[2] * 0.5)) <= 0.22 * H:
+                        kpts_dict = {}
+                        move_dir = 1.0
+                        for k, name in enumerate(LADDER_ENGINE_KEYS):
+                            if np.isfinite(z_kpts[k, 0]) and z_kpts[k, 2] >= 0.18:
+                                kpts_dict[name] = (int(round(z_kpts[k, 0])), int(round(z_kpts[k, 1])))
+                                kpts_dict[name + "_conf"] = float(z_kpts[k, 2])
+                        if "nose_pt" in kpts_dict and "tail_base" in kpts_dict:
+                            move_dir = 1.0 if kpts_dict["nose_pt"][0] >= kpts_dict["tail_base"][0] else -1.0
+                        det = {
+                            "bbox": z_box,
+                            "conf": z_conf,
+                            "center": (z_box[0] + z_box[2] * 0.5, z_box[1] + z_box[3] * 0.5),
+                            "keypoints": kpts_dict,
+                            "move_dir": move_dir,
+                            "_zoom_kpts": z_kpts,
+                        }
 
-            anat = mce._build_full_anatomy_from_det(det, W, H) if n_real >= 4 else None
-            for k, name in enumerate(LADDER_ENGINE_KEYS):
-                if np.isfinite(merged_kpts[k, 0]) and merged_kpts[k, 2] >= args.min_conf:
-                    row_kpts[k] = merged_kpts[k]
-                elif anat is not None and name in anat:
-                    row_kpts[k] = [float(anat[name][0]), float(anat[name][1]), 0.20]
+            mx_px: Optional[float] = None
+            if det is not None:
+                bbox = det["bbox"]
+                z_kpts = det.get("_zoom_kpts")
+                if z_kpts is None and yolo_model is not None:
+                    z_box, z_conf, z_kpts = _run_zoom_pose(
+                        yolo_model, detector.device, frame, bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9
+                    )
+                    if z_box is None or z_kpts is None:
+                        z_kpts = None
+                det_kpts = det.get("keypoints") or {}
+                merged_kpts = np.full((9, 3), np.nan, dtype=np.float64)
+                n_real = 0
+                for k, name in enumerate(LADDER_ENGINE_KEYS):
+                    if z_kpts is not None and np.isfinite(z_kpts[k, 0]) and z_kpts[k, 2] >= 0.18:
+                        merged_kpts[k] = z_kpts[k]
+                    elif name in det_kpts:
+                        merged_kpts[k] = [float(det_kpts[name][0]), float(det_kpts[name][1]), float(det_kpts.get(name + "_conf", 0.5))]
+                    if np.isfinite(merged_kpts[k, 0]) and merged_kpts[k, 2] >= args.min_conf:
+                        n_real += 1
 
-            rail_est.update(gray, mouse_bbox=bbox)
-            prev_bbox = bbox
-            prev_cx = float(det["center"][0])
-            prev_sec = sec
-            miss_count = 0
-        else:
-            rail_est.update(gray, mouse_bbox=None)
-            miss_count += 1
-            if miss_count > 6:
-                prev_bbox = None
+                anat = mce._build_full_anatomy_from_det(det, W, H) if n_real >= 4 else None
+                for k, name in enumerate(LADDER_ENGINE_KEYS):
+                    if np.isfinite(merged_kpts[k, 0]) and merged_kpts[k, 2] >= args.min_conf:
+                        row_kpts[k] = merged_kpts[k]
+                    elif anat is not None and name in anat:
+                        row_kpts[k] = [float(anat[name][0]), float(anat[name][1]), 0.20]
 
-        frame_ids.append(idx)
-        kpts_list.append(row_kpts)
-        idx += 1
-        done = len(frame_ids)
-        if done % 16 == 0:
-            print(f"progress {done}/{total}", flush=True)
+                rail_est.update(gray, mouse_bbox=bbox)
+                prev_bbox = bbox
+                prev_cx = float(det["center"][0])
+                mx_px = float(row_kpts[0, 0]) if np.isfinite(row_kpts[0, 0]) else prev_cx
+                prev_sec = sec
+                miss_count = 0
+            else:
+                rail_est.update(gray, mouse_bbox=None)
+                miss_count += 1
+                if miss_count > 6:
+                    prev_bbox = None
+
+            if odo is not None:
+                _, _, cum_x, _ = odo.update(gray, mouse_bbox=(det["bbox"] if det else None), hsv_frame=hsv)
+                rail_y = float(rail_est.rail_y_at(W * 0.5)) if rail_est.initialized else (H * 0.65)
+                seg_records.append((seg_id, 0.5 * cum_x, rail_y, mx_px))
+
+            frame_ids.append(idx)
+            kpts_list.append(row_kpts)
+            idx += 1
+            done_active += 1
+            if done_active % 16 == 0:
+                print(f"progress {done_active}/{total}", flush=True)
+
+    if odo is not None and frame_ids:
+        _write_moving_mm_sidecar(args.out, args.reg, args.events, frame_ids, fps, W, seg_records, engine_dir)
 
     meta = {
         "kivagas": f"0,0,{W},{H}",
@@ -846,7 +1023,9 @@ def _run_hotpad(
 
     model, dev = hpe._get_yolo_pose_model(args.model)
     n_pts = len(HOTPAD_POINTS)
-    total = max(1, last - first + 1)
+    segments = _parse_intervals(args.intervals, fps, first, last)
+    total = max(1, sum(b - a + 1 for a, b in segments))
+    done_active = 0
     frame_ids: list[int] = []
     kpts_list: list[np.ndarray] = []
 
@@ -855,71 +1034,54 @@ def _run_hotpad(
     bsize = max(1, int(args.batch))
     last_box: Optional[tuple[int, int, int, int]] = None
 
-    while idx <= last:
-        batch_frames, batch_ids, batch_boxes, skip_flags = [], [], [], []
-        while len(batch_frames) < bsize and idx <= last:
-            ok, fr = cap.read()
-            if not ok or fr is None:
-                last = idx - 1
-                break
-            rec = by_fidx.get(idx, {})
-            hand_only = bool(rec.get("hand_present")) and not bool(rec.get("mouse_present"))
-            box = rec.get("dlc_bbox") or rec.get("bbox")
-            if box is not None:
-                last_box = tuple(int(v) for v in box)
-            batch_frames.append(fr)
-            batch_ids.append(idx)
-            batch_boxes.append(box or last_box or plate_bbox)
-            skip_flags.append(hand_only)
+    for seg_a, seg_b in segments:
+        while idx < seg_a:
+            frame_ids.append(idx)
+            kpts_list.append(np.full((n_pts, 3), np.nan, dtype=np.float64))
             idx += 1
-        if not batch_frames:
-            break
+        _seek_or_advance(cap, idx, seg_a)
+        idx = seg_a
+        while idx <= seg_b:
+            batch_frames, batch_ids, batch_boxes, skip_flags = [], [], [], []
+            while len(batch_frames) < bsize and idx <= seg_b:
+                ok, fr = cap.read()
+                if not ok or fr is None:
+                    seg_b = idx - 1
+                    break
+                rec = by_fidx.get(idx, {})
+                hand_only = bool(rec.get("hand_present")) and not bool(rec.get("mouse_present"))
+                box = rec.get("dlc_bbox") or rec.get("bbox")
+                if box is not None:
+                    last_box = tuple(int(v) for v in box)
+                batch_frames.append(fr)
+                batch_ids.append(idx)
+                batch_boxes.append(box or last_box or plate_bbox)
+                skip_flags.append(hand_only)
+                idx += 1
+            if not batch_frames:
+                break
 
-        active_indices = [i for i, sk in enumerate(skip_flags) if not sk]
-        batch_out = [np.full((n_pts, 3), np.nan, dtype=np.float64) for _ in batch_frames]
+            active_indices = [i for i, sk in enumerate(skip_flags) if not sk]
+            batch_out = [np.full((n_pts, 3), np.nan, dtype=np.float64) for _ in batch_frames]
 
-        if active_indices:
-            crops, origins = [], []
-            for bi in active_indices:
-                c_img, org = hpe.compute_hotpad_pose_crop(
-                    batch_frames[bi], batch_boxes[bi], pad_scale=2.2, min_side=240
-                )
-                crops.append(c_img)
-                origins.append(org)
-            results = model.predict(crops, imgsz=320, conf=0.10, verbose=False, device=dev)
-
-            missed_local = []
-            for off, res in enumerate(results):
-                bi = active_indices[off]
-                row = hpe._extract_best_yolo_row(res)
-                if row is None or float(np.max(row[:, 2])) < 0.25:
-                    missed_local.append(bi)
-                    continue
-                ox, oy = origins[off]
-                for k in range(n_pts):
-                    kc = float(row[k, 2])
-                    if kc >= args.min_conf and row[k, 0] > 0 and row[k, 1] > 0:
-                        batch_out[bi][k] = [
-                            float(np.clip(row[k, 0] + ox, 0.0, float(W - 1))),
-                            float(np.clip(row[k, 1] + oy, 0.0, float(H - 1))),
-                            kc,
-                        ]
-
-            if missed_local:
-                fb_imgs, fb_orgs = [], []
-                for bi in missed_local:
-                    c_fb, org_fb = hpe.compute_hotpad_pose_crop(
-                        batch_frames[bi], plate_bbox, pad_scale=1.15, min_side=320
+            if active_indices:
+                crops, origins = [], []
+                for bi in active_indices:
+                    c_img, org = hpe.compute_hotpad_pose_crop(
+                        batch_frames[bi], batch_boxes[bi], pad_scale=2.2, min_side=240
                     )
-                    fb_imgs.append(c_fb)
-                    fb_orgs.append(org_fb)
-                res_fb = model.predict(fb_imgs, imgsz=320, conf=0.15, verbose=False, device=dev)
-                for off, res in enumerate(res_fb):
-                    bi = missed_local[off]
+                    crops.append(c_img)
+                    origins.append(org)
+                results = model.predict(crops, imgsz=320, conf=0.10, verbose=False, device=dev)
+
+                missed_local = []
+                for off, res in enumerate(results):
+                    bi = active_indices[off]
                     row = hpe._extract_best_yolo_row(res)
                     if row is None or float(np.max(row[:, 2])) < 0.25:
+                        missed_local.append(bi)
                         continue
-                    ox, oy = fb_orgs[off]
+                    ox, oy = origins[off]
                     for k in range(n_pts):
                         kc = float(row[k, 2])
                         if kc >= args.min_conf and row[k, 0] > 0 and row[k, 1] > 0:
@@ -929,9 +1091,34 @@ def _run_hotpad(
                                 kc,
                             ]
 
-        frame_ids.extend(batch_ids)
-        kpts_list.extend(batch_out)
-        print(f"progress {len(frame_ids)}/{total}", flush=True)
+                if missed_local:
+                    fb_imgs, fb_orgs = [], []
+                    for bi in missed_local:
+                        c_fb, org_fb = hpe.compute_hotpad_pose_crop(
+                            batch_frames[bi], plate_bbox, pad_scale=1.15, min_side=320
+                        )
+                        fb_imgs.append(c_fb)
+                        fb_orgs.append(org_fb)
+                    res_fb = model.predict(fb_imgs, imgsz=320, conf=0.15, verbose=False, device=dev)
+                    for off, res in enumerate(res_fb):
+                        bi = missed_local[off]
+                        row = hpe._extract_best_yolo_row(res)
+                        if row is None or float(np.max(row[:, 2])) < 0.25:
+                            continue
+                        ox, oy = fb_orgs[off]
+                        for k in range(n_pts):
+                            kc = float(row[k, 2])
+                            if kc >= args.min_conf and row[k, 0] > 0 and row[k, 1] > 0:
+                                batch_out[bi][k] = [
+                                    float(np.clip(row[k, 0] + ox, 0.0, float(W - 1))),
+                                    float(np.clip(row[k, 1] + oy, 0.0, float(H - 1))),
+                                    kc,
+                                ]
+
+            frame_ids.extend(batch_ids)
+            kpts_list.extend(batch_out)
+            done_active += len(batch_frames)
+            print(f"progress {done_active}/{total}", flush=True)
 
     px, py, pw, ph = plate_bbox
     meta = {
@@ -970,6 +1157,9 @@ def main() -> None:
     ap.add_argument("--calib-params", default="", help="JSON with dark_t, diff_t, ladder_t, fault_pct")
     ap.add_argument("--zoom-imgsz", type=int, default=320)
     ap.add_argument("--no-smooth", action="store_true")
+    ap.add_argument("--intervals", default="", help="JSON [[t0, t1], ...] intervals to track")
+    ap.add_argument("--reg", default="", help="Path to *_ladder_registration.json for moving-camera mm output")
+    ap.add_argument("--events", default="", help="Path to *_letra_hibak.csv for moving-camera gate alignment")
     args = ap.parse_args()
 
     cap = cv2.VideoCapture(args.video)

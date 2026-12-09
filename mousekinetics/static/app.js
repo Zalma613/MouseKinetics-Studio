@@ -1472,12 +1472,16 @@ async function loadReviewSubjects() {
   }
 }
 
-function renderReviewSubjects() {
+function visibleReviewSubjects() {
   const t = $("selRevTest").value;
   const s = $("selRevSession").value;
   const st = $("selRevState").value;
-  const rows = rv.subjects.filter((x) => (!t || x.test === t) && (!s || x.session === s)
+  return rv.subjects.filter((x) => (!t || x.test === t) && (!s || x.session === s)
     && (!st || (st === "open" ? x.open > 0 : x.open === 0)));
+}
+
+function renderReviewSubjects() {
+  const rows = visibleReviewSubjects();
   const body = $("tblRevSubjects").tBodies[0];
   body.innerHTML = "";
   for (const x of rows) {
@@ -1668,7 +1672,7 @@ function renderLadderStrip() {
     if (e.pos_mm === null || e.pos_mm === undefined) return;
     const dec = rv.decisions[e.id];
     const col = dec === "ok" ? "var(--ok)" : dec === "no" ? "var(--text-dim)" : "var(--warn)";
-    out += `<circle cx="${x(e.pos_mm)}" cy="36" r="${i === rv.idx ? 8 : 6}" fill="${col}" stroke="var(--bg, #000)" stroke-width="1.5"><title>${e.run}. futás · ${e.label}</title></circle>`;
+    out += `<circle cx="${x(e.pos_mm)}" cy="36" r="${i === rv.idx ? 8 : 6}" fill="${col}" stroke="var(--bg, #000)" stroke-width="1.5"><title>Run ${e.run} · ${e.code || e.label}</title></circle>`;
   });
   svg.setAttribute("viewBox", `0 0 ${W} 64`);
   svg.innerHTML = out;
@@ -1757,7 +1761,7 @@ function onReviewKey(e) {
 }
 
 /* ---------------------------------------------------------------- body position (pose) */
-const ps = { data: null, folder: "", drag: null, trace: false, poll: null, raf: 0 };
+const ps = { data: null, folder: "", drag: null, trace: false, poll: null, batchPoll: null, trainPoll: null, raf: 0 };
 const POSE_COLORS = ["#ff6b6b", "#ffa94d", "#ffd43b", "#69db7c", "#38d9a9", "#4dabf7", "#9775fa", "#f783ac", "#adb5bd"];
 
 function cssVar(name, fallback) {
@@ -1804,6 +1808,7 @@ function drawSkeleton(ctx, pts, map, opts = {}) {
     if (!pts[a] || !pts[b]) continue;
     const A = map(pts[a]);
     const B = map(pts[b]);
+    if (!A || !B) continue;
     ctx.strokeStyle = opts.bone || "rgba(255,255,255,0.85)";
     ctx.beginPath();
     ctx.moveTo(A[0], A[1]);
@@ -1812,7 +1817,9 @@ function drawSkeleton(ctx, pts, map, opts = {}) {
   }
   pts.forEach((pt, k) => {
     if (!pt) return;
-    const [x, y] = map(pt);
+    const mapped = map(pt);
+    if (!mapped) return;
+    const [x, y] = mapped;
     const r = opts.r || 4;
     ctx.globalAlpha = pt.c < 0 || pt.c >= 0.45 ? 1 : 0.55;
     ctx.fillStyle = POSE_COLORS[k];
@@ -1855,13 +1862,21 @@ function homography(H, x, y) {
 }
 
 function replayFrame() {
-  // the area drawn: ladder length (mm) when calibrated, else the region the body moved in (px)
+  // the area drawn: ladder length (mm) when calibrated (static or moving), else the region the body moved in (px)
   const cal = ps.data.calibration;
-  if (cal && cal.H_img_to_mm) {
+  if (cal && (cal.H_img_to_mm || cal.frame_mm)) {
     const rungs = (cal.rungs || []).map((r) => r.x_mm);
     const x0 = Math.min(0, cal.start_gate_mm ?? 0, ...rungs) - 15;
     const x1 = Math.max(cal.end_gate_mm ?? 0, ...rungs) + 15;
-    return { mm: true, x0, x1, y0: -95, y1: 35, toPlane: (p) => homography(cal.H_img_to_mm, p.x, p.y) };
+    const wEff = cal.width || (ps.data.pose && ps.data.pose.width) || 1440;
+    const toPlane = cal.H_img_to_mm
+      ? (p) => homography(cal.H_img_to_mm, p.x, p.y)
+      : (p, frameIdx) => {
+          const e = cal.frame_mm[frameIdx];
+          if (!e) return null;
+          return [(p.x - 0.5 * wEff) * e[1] + e[0], (p.y - e[2]) / e[3]];
+        };
+    return { mm: true, x0, x1, y0: -95, y1: 35, toPlane };
   }
   let xs = [];
   let ys = [];
@@ -1899,7 +1914,10 @@ function drawReplay() {
   const s = Math.min((W - 24) / (F.x1 - F.x0), (Hh - 24) / (F.y1 - F.y0));
   const ox = (W - (F.x1 - F.x0) * s) / 2;
   const oy = (Hh - (F.y1 - F.y0) * s) / 2;
-  const map = (q) => { const [a, b] = F.toPlane(q); return [ox + (a - F.x0) * s, oy + (b - F.y0) * s]; };
+  const map = (q, frameIdx) => {
+    const res = F.toPlane(q, frameIdx);
+    return res ? [ox + (res[0] - F.x0) * s, oy + (res[1] - F.y0) * s] : null;
+  };
   const mapMM = (a, b) => [ox + (a - F.x0) * s, oy + (b - F.y0) * s];
   const t = $("vidReview").currentTime || 0;
   const cal = ps.data.calibration;
@@ -1926,11 +1944,11 @@ function drawReplay() {
       ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(a, d); ctx.stroke();
     }
     ctx.fillStyle = ink;
-    ctx.fillText(T("start"), mapMM(cal.start_gate_mm ?? 0, -88)[0] + 4, mapMM(0, -84)[1]);
-    ctx.fillText(T("cél"), mapMM(cal.end_gate_mm ?? 0, -88)[0] - 22, mapMM(0, -84)[1]);
+    ctx.fillText("start", mapMM(cal.start_gate_mm ?? 0, -88)[0] + 4, mapMM(0, -84)[1]);
+    ctx.fillText("goal", mapMM(cal.end_gate_mm ?? 0, -88)[0] - 22, mapMM(0, -84)[1]);
   } else {
     ctx.fillStyle = ink;
-    ctx.fillText(T(isHotpad ? "Felülnézeti rekonstrukció (képpontban)" : "Kalibráció nélkül: képpontban (a fokok helye nem ismert)"), 10, 16);
+    ctx.fillText(isHotpad ? "Top-view reconstruction (px)" : "Uncalibrated: pixels (rung positions unknown)", 10, 16);
   }
   const run = currentRun(t);
   // faults of this run (their place on the ladder) once they happened
@@ -1956,8 +1974,9 @@ function drawReplay() {
     for (let j = Math.max(0, from); j <= Math.min(frames.length - 1, to); j++) {
       const x = frames[j][1 + 3 * k];
       if (x === null) { pen = false; continue; }
-      const [a, b] = map({ x, y: frames[j][2 + 3 * k] });
-      if (pen) ctx.lineTo(a, b); else ctx.moveTo(a, b);
+      const pt = map({ x, y: frames[j][2 + 3 * k] }, j);
+      if (!pt) { pen = false; continue; }
+      if (pen) ctx.lineTo(pt[0], pt[1]); else ctx.moveTo(pt[0], pt[1]);
       pen = true;
     }
     ctx.stroke();
@@ -1970,7 +1989,7 @@ function drawReplay() {
     const step = Math.max(1, Math.round(fps / 5));
     for (let j = Math.max(0, a); j <= Math.min(frames.length - 1, b); j += step) {
       ctx.globalAlpha = 0.18;
-      drawSkeleton(ctx, posePoints(j), map, { r: 1.5, width: 1, bone: ink });
+      drawSkeleton(ctx, posePoints(j), (q) => map(q, j), { r: 1.5, width: 1, bone: ink });
       ctx.globalAlpha = 1;
     }
     pawTrack(traceIdx[0], a, b, POSE_COLORS[traceIdx[0]], 0.9);
@@ -1981,15 +2000,164 @@ function drawReplay() {
     pawTrack(traceIdx[0], i - back, i, POSE_COLORS[traceIdx[0]], 0.6);
     pawTrack(traceIdx[1], i - back, i, POSE_COLORS[traceIdx[1]], 0.6);
   }
-  if (i >= 0) drawSkeleton(ctx, posePoints(i), map, { r: 4, width: 2.5 });
+  if (i >= 0) drawSkeleton(ctx, posePoints(i), (q) => map(q, i), { r: 4, width: 2.5 });
   ctx.fillStyle = ink;
-  const label = `${fmtT(t)}${run ? ` · ${run.label}` : ""}${F.mm ? ` · ${cal.source || "kalibrálva"}` : ""}`;
-  ctx.fillText(T(label), 10, Hh - 8);
+  const runEn = run ? ` · Run ${run.run}` : "";
+  const srcEn = F.mm ? ` · ${cal.source === "mozgó kamera regisztráció" ? "moving-camera registration" : (cal.source || "calibrated")}` : "";
+  ctx.fillText(`${fmtT(t)}${runEn}${srcEn}`, 10, Hh - 8);
+}
+
+function drawDepthChart() {
+  const cv = $("cnvDepth");
+  const ana = ps.data && ps.data.analysis;
+  const series = (ana && ana.series) || [];
+  if (!series.length || ps.data.mode === "hotpad") {
+    cv.classList.add("hidden");
+    return;
+  }
+  cv.classList.remove("hidden");
+  const ctx = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth || 600;
+  const Hh = cv.clientHeight || 118;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const bg = cssVar("--surface-2", "#232327");
+  const ink = cssVar("--text-dim", "#9a9aa3");
+  const accent = cssVar("--accent", "#5bc0be");
+  const danger = cssVar("--danger", "#e5484d");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, Hh);
+
+  const span = reviewSpan();
+  const thresh = ana.threshold || 5;
+  let yMin = -12;
+  let yMax = Math.max(thresh * 2.2, 18);
+  for (const [, f, h] of series) {
+    if (f !== null) { yMin = Math.min(yMin, f); yMax = Math.max(yMax, f); }
+    if (h !== null) { yMin = Math.min(yMin, h); yMax = Math.max(yMax, h); }
+  }
+  const padL = 34; const padR = 10; const padT = 10; const padB = 16;
+  const xOf = (t) => padL + (Math.max(0, Math.min(span, t)) / span) * (W - padL - padR);
+  const yOf = (v) => padT + ((yMax - v) / Math.max(1e-3, yMax - yMin)) * (Hh - padT - padB);
+
+  // Zero (rung) line & threshold line
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(padL, yOf(0)); ctx.lineTo(W - padR, yOf(0)); ctx.stroke();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = danger;
+  ctx.beginPath(); ctx.moveTo(padL, yOf(thresh)); ctx.lineTo(W - padR, yOf(thresh)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  const drawLine = (colIdx, col) => {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    let pen = false;
+    for (const row of series) {
+      const v = row[colIdx];
+      if (v === null) { pen = false; continue; }
+      const x = xOf(row[0]);
+      const y = yOf(v);
+      if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      pen = true;
+    }
+    ctx.stroke();
+  };
+  drawLine(1, POSE_COLORS[3]);
+  drawLine(2, POSE_COLORS[6]);
+
+  for (const s of ana.suspects || []) {
+    const x = xOf(s.t);
+    const y = yOf(s.depth);
+    ctx.fillStyle = s.matched ? accent : danger;
+    ctx.beginPath(); ctx.arc(x, y, s.matched ? 3 : 4.2, 0, Math.PI * 2); ctx.fill();
+  }
+
+  const curT = $("vidReview").currentTime || 0;
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(xOf(curT), padT); ctx.lineTo(xOf(curT), Hh - padB); ctx.stroke();
+
+  ctx.fillStyle = ink;
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText(`0 ${ana.unit}`, 4, yOf(0) + 3);
+  ctx.fillText("Paw depth (green: forepaw, purple: hindpaw)", padL + 4, 12);
+}
+
+function renderPoseSuspects() {
+  const box = $("poseSuspects");
+  const ana = ps.data && ps.data.analysis;
+  const suspects = (ana && ana.suspects) || [];
+  if (!suspects.length || ps.data.mode === "hotpad") {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hidden");
+  const unmatched = suspects.filter((s) => !s.matched).length;
+  box.innerHTML = "";
+  const hdr = el("div", { textContent: `Gyanús pontok a pózból: ${unmatched} új · ${suspects.length - unmatched} már jelölve` });
+  const list = el("div", { className: "suspects-list" });
+  for (const s of suspects) {
+    const chip = el("div", { className: `suspect-chip${s.matched ? "" : " unmatched"}` });
+    const rungTxt = s.rung ? ` · ${s.rung}. fok` : "";
+    const jump = el("button", { type: "button", className: "btn btn-quiet", textContent: `${fmtT(s.t)} · ${s.label} (${s.depth} ${s.unit}${rungTxt})` });
+    jump.addEventListener("click", () => seekReview(s.t - 1.2, s.t + 1.2));
+    chip.appendChild(jump);
+    if (!s.matched) {
+      const add = el("button", { type: "button", className: "btn", textContent: "+ Hozzáadás" });
+      add.addEventListener("click", () => {
+        rv.added.push({ t: s.t, run: s.run || 0, code: s.code, note: `${s.label} (${s.depth} ${s.unit})` });
+        rv.added.sort((a, b) => a.t - b.t);
+        s.matched = true;
+        renderReview();
+        renderPoseSuspects();
+        drawDepthChart();
+        saveReview();
+      });
+      chip.appendChild(add);
+    }
+    list.appendChild(chip);
+  }
+  box.append(hdr, list);
+}
+
+function renderPoseMetrics() {
+  const dl = $("poseMetrics");
+  const ov = ps.data && ps.data.analysis && ps.data.analysis.overall;
+  if (!ov) {
+    dl.classList.add("hidden");
+    dl.innerHTML = "";
+    return;
+  }
+  const labels = {
+    Gerinc_Szog_fok: ["Gerincszög", "°"],
+    Orr_Lehajlas_pct: ["Orr-lehajlás", "%"],
+    Max_Mancs_Melyseg_mm: ["Max. mancs-mélység", "mm"],
+    Lepeshossz_mm: ["Lépéshossz", "mm"],
+    Lepesfrekvencia_Hz: ["Lépésfrekvencia", "Hz"],
+    Poz_Sebesseg_cm_mp: ["Póz-sebesség", "cm/s"],
+    Hotpad_TestHossz_px: ["Átlagos testhossz", "px"],
+    Hotpad_Osszehuzodas_pct: ["Test-összehúzódás", "%"],
+    Hotpad_Fordulasi_Seb_fok_mp: ["Fordulási sebesség", "°/s"],
+    Hotpad_Gerinc_Gorbulet_fok: ["Gerincgörbület", "°"],
+  };
+  dl.innerHTML = "";
+  let any = false;
+  for (const [k, [lbl, unit]] of Object.entries(labels)) {
+    if (ov[k] === null || ov[k] === undefined) continue;
+    any = true;
+    dl.append(el("dt", { textContent: lbl }), el("dd", { textContent: `${ov[k]} ${unit}` }));
+  }
+  dl.classList.toggle("hidden", !any);
 }
 
 function drawPose() {
   drawPoseOverlay();
   drawReplay();
+  drawDepthChart();
 }
 
 function poseLoop() {
@@ -2022,8 +2190,8 @@ function renderPoseState() {
       for (let k = 0; k < nPts; k++) if (f[1 + 3 * k] !== null) return true;
       return false;
     }).length;
-    const eng = d.pose.engine ? ` · Motor: ${d.pose.engine}` : "";
-    const spaceNote = hotpad ? "" : (d.calibration ? " A létra milliméterben, a markerek alapján." : " A videó nincs kalibrálva: a rekonstrukció képpontban.");
+    const eng = d.pose.engine ? ` · Motor: ${d.pose.engine}${d.custom_model ? " (saját)" : ""}` : "";
+    const spaceNote = hotpad ? "" : (d.calibration ? " A létra milliméterben." : " A videó nincs kalibrálva: a rekonstrukció képpontban.");
     msg = `${n} képkocka, ${Math.round((found / n) * 100)}%-ban megtalálta az egeret${d.pose.fixed ? `; ${d.pose.fixed} képkockán kézzel javítva` : ""}.${eng}${spaceNote}`;
   } else if (rv.cur && !rv.cur.video) msg = "A videó nem található, így a testhelyzet nem számolható.";
   setStatus("stPose", msg, kind);
@@ -2034,7 +2202,80 @@ function renderPoseState() {
       fillSelect($("selPosePoint"), [{ value: "", label: "–" }, ...d.points.map((p, k) => ({ value: String(k), label: d.labels[k] }))]);
     }
   }
+  renderPoseSuspects();
+  renderPoseMetrics();
   drawPose();
+  loadPoseTrainStatus();
+}
+
+function renderAiProviderFields(pid) {
+  if (!ps.aiMeta || !ps.aiMeta.providers) return;
+  const meta = ps.aiMeta.providers.find((x) => x.id === pid) || ps.aiMeta.providers[0];
+  if (!meta) return;
+  const dl = $("dlAiModels");
+  if (dl) dl.replaceChildren(...(meta.models || []).map((m) => el("option", { value: m })));
+  $("inpAiModel").value = meta.model || meta.default_model || "";
+  $("fldAiBaseUrl").classList.toggle("hidden", meta.id !== "openai_compat");
+  $("inpAiBaseUrl").value = meta.base_url || meta.default_base_url || "";
+  $("inpAiKey").placeholder = meta.key_placeholder || "";
+  $("btnAiClear").classList.toggle("hidden", meta.source !== "settings");
+  let txt = "Nincs kulcs megadva";
+  if (meta.source === "local") txt = "Helyi szerver (kulcs nem szükséges)";
+  else if (meta.configured) txt = `Kulcs beállítva (${meta.key_hint || meta.source})`;
+  setStatus("stAiConfig", txt);
+}
+
+async function loadPoseAISettings() {
+  try {
+    const s = await (await api("/api/ai/settings")).json();
+    ps.aiMeta = s;
+    fillSelect($("selAiProvider"), (s.providers || []).map((p) => ({ value: p.id, label: p.label })));
+    $("selAiProvider").value = s.provider;
+    renderAiProviderFields(s.provider);
+  } catch (_) { /* ignore */ }
+}
+
+async function loadPoseTrainStatus() {
+  if (!st.project) return;
+  try {
+    const t = await (await api("/api/review/pose/train")).json();
+    const kind = (ps.data && ps.data.mode === "hotpad") || (rv.cur && rv.cur.test === "hotpad") ? "hotpad" : "ladder";
+    const cnt = (t.samples && t.samples[kind]) || 0;
+    const mod = t.models && t.models[kind];
+    $("poseTrainInfo").textContent = `${cnt} javított képkocka a projektben (${kind === "hotpad" ? "hotpad" : "létra"}).`
+      + (mod ? ` Saját modell aktív (${mod.samples} minta, ${mod.epochs} korszak).` : " Legalább 4 javított képkocka kell a továbbtanításhoz.");
+    $("btnPoseTrain").disabled = t.state === "fut" || cnt < 4;
+    $("btnPoseTrainReset").classList.toggle("hidden", !mod);
+    if (t.state === "fut") {
+      setStatus("stPoseTrain", t.message);
+      clearTimeout(ps.trainPoll);
+      ps.trainPoll = setTimeout(loadPoseTrainStatus, 2000);
+    } else if (t.state === "kész") {
+      setStatus("stPoseTrain", t.message, "ok");
+    } else if (t.state === "hiba") {
+      setStatus("stPoseTrain", t.message, "error");
+    } else {
+      setStatus("stPoseTrain", "");
+    }
+  } catch (_) { /* ignore */ }
+}
+
+async function pollPoseBatch() {
+  try {
+    const b = await (await api("/api/review/pose/batch")).json();
+    const running = b.state === "fut";
+    $("btnPoseBatch").disabled = running;
+    $("btnPoseBatchCancel").classList.toggle("hidden", !running);
+    setStatus("stPoseBatch", b.message || "", b.state === "hiba" ? "error" : (b.state === "kész" ? "ok" : undefined));
+    if (running) {
+      clearTimeout(ps.batchPoll);
+      ps.batchPoll = setTimeout(pollPoseBatch, 1800);
+    } else if (rv.cur) {
+      loadPose(rv.cur.folder);
+    }
+  } catch (err) {
+    setStatus("stPoseBatch", err.message, "error");
+  }
 }
 
 async function loadPose(folder) {
@@ -2051,6 +2292,7 @@ async function loadPose(folder) {
   renderPoseState();
   clearTimeout(ps.poll);
   if (ps.data.runner && ps.data.runner.state === "fut") ps.poll = setTimeout(() => { if (ps.folder === folder) loadPose(folder); }, 1500);
+  if (ps.data.batch && ps.data.batch.state === "fut") pollPoseBatch();
 }
 
 function poseHit(e) {
@@ -2166,13 +2408,105 @@ function bindPose() {
   });
   $("btnPoseRun").addEventListener("click", async () => {
     try {
-      ps.data = await (await api("/api/review/pose", { method: "POST", body: JSON.stringify({ folder: rv.cur.folder }) })).json();
+      const runs_only = $("chkPoseRunsOnly").checked;
+      ps.data = await (await api("/api/review/pose", { method: "POST", body: JSON.stringify({ folder: rv.cur.folder, runs_only }) })).json();
       renderPoseState();
       ps.poll = setTimeout(() => loadPose(rv.cur.folder), 1500);
     } catch (err) {
       setStatus("stPose", err.message, "error");
     }
   });
+  $("btnPoseBatch").addEventListener("click", async () => {
+    const folders = visibleReviewSubjects().map((x) => x.folder);
+    try {
+      await (await api("/api/review/pose/batch", {
+        method: "POST",
+        body: JSON.stringify({ folders, runs_only: $("chkPoseBatchRuns").checked, only_missing: $("chkPoseBatchMissing").checked }),
+      })).json();
+      pollPoseBatch();
+    } catch (err) {
+      setStatus("stPoseBatch", err.message, "error");
+    }
+  });
+  $("btnPoseBatchCancel").addEventListener("click", async () => {
+    await api("/api/review/pose/cancel", { method: "POST" });
+    pollPoseBatch();
+  });
+  $("cnvDepth").addEventListener("click", (e) => {
+    const rect = $("cnvDepth").getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const span = reviewSpan();
+    const frac = Math.max(0, Math.min(1, (x - 34) / Math.max(1, rect.width - 44)));
+    const t = frac * span;
+    v.currentTime = t;
+  });
+  $("selAiProvider").addEventListener("change", () => renderAiProviderFields($("selAiProvider").value));
+  $("btnAiSave").addEventListener("click", async () => {
+    const prov = $("selAiProvider").value;
+    try {
+      await api("/api/ai/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          provider: prov,
+          api_key: $("inpAiKey").value,
+          model: $("inpAiModel").value,
+          base_url: prov === "openai_compat" ? $("inpAiBaseUrl").value : null,
+        }),
+      });
+      $("inpAiKey").value = "";
+      await loadPoseAISettings();
+    } catch (err) {
+      setStatus("stAiConfig", err.message, "error");
+    }
+  });
+  $("btnAiClear").addEventListener("click", async () => {
+    await api("/api/ai/settings", { method: "PUT", body: JSON.stringify({ provider: $("selAiProvider").value, clear: true }) });
+    await loadPoseAISettings();
+  });
+  const runAICheck = async (suspects) => {
+    if (!rv.cur) return;
+    const prov = $("selAiProvider").value;
+    const fi = ps.data && ps.data.pose ? (ps.data.pose.first_frame + Math.max(0, poseFrameIndex(v.currentTime || 0))) : Math.round((v.currentTime || 0) * 30);
+    setStatus("stPoseAI", "AI vision elemzés folyamatban…");
+    try {
+      const res = await (await api("/api/review/pose/ai-check", {
+        method: "POST",
+        body: JSON.stringify({
+          folder: rv.cur.folder,
+          frame: suspects ? null : fi,
+          suspects,
+          apply: true,
+          provider: prov,
+          model: $("inpAiModel").value,
+          base_url: prov === "openai_compat" ? $("inpAiBaseUrl").value : null,
+        }),
+      })).json();
+      ps.data = { ...res.state, runner: ps.data && ps.data.runner };
+      renderPoseState();
+      const notes = (res.results || []).slice(0, 3).map((r) => `#${r.frame} [${r.event_assessment}]: ${r.note}`).join(" | ");
+      setStatus("stPoseAI", `${res.checked} képkocka ellenőrizve, ${res.applied_points} pont frissítve (${res.provider}/${res.model}). ${notes}`, "ok");
+    } catch (err) {
+      setStatus("stPoseAI", err.message, "error");
+    }
+  };
+  $("btnPoseAICur").addEventListener("click", () => runAICheck(false));
+  $("btnPoseAISuspect").addEventListener("click", () => runAICheck(true));
+  $("btnPoseTrain").addEventListener("click", async () => {
+    const kind = (ps.data && ps.data.mode === "hotpad") || (rv.cur && rv.cur.test === "hotpad") ? "hotpad" : "ladder";
+    try {
+      await api("/api/review/pose/train", { method: "POST", body: JSON.stringify({ kind, epochs: Number($("inpPoseEpochs").value) || 15 }) });
+      loadPoseTrainStatus();
+    } catch (err) {
+      setStatus("stPoseTrain", err.message, "error");
+    }
+  });
+  $("btnPoseTrainReset").addEventListener("click", async () => {
+    const kind = (ps.data && ps.data.mode === "hotpad") || (rv.cur && rv.cur.test === "hotpad") ? "hotpad" : "ladder";
+    await api(`/api/review/pose/train?kind=${encodeURIComponent(kind)}`, { method: "DELETE" });
+    await loadPoseTrainStatus();
+    if (rv.cur) loadPose(rv.cur.folder);
+  });
+  loadPoseAISettings();
   $("btnPoseTrace").addEventListener("click", () => {
     ps.trace = !ps.trace;
     $("btnPoseTrace").setAttribute("aria-pressed", String(ps.trace));
@@ -2181,7 +2515,7 @@ function bindPose() {
   $("btnPoseSave").addEventListener("click", () => {
     $("cnvReplay").toBlob((b) => {
       if (!b) return;
-      const a = el("a", { href: URL.createObjectURL(b), download: `${rv.cur.animal}_${rv.cur.session}_rekonstrukcio.png` });
+      const a = el("a", { href: URL.createObjectURL(b), download: `${rv.cur.animal}_${rv.cur.session}_reconstruction.png` });
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2637,7 +2971,7 @@ function renderJrChart(d) {
   let svg = "";
   for (let i = 0; i <= 4; i++) {
     const v = lo + ((hi - lo) * i) / 4;
-    svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-dim)">${fmtNumHu(v.toFixed(1))}</text>`;
+    svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-dim)">${v.toFixed(1)}</text>`;
   }
   const step = Math.max(1, Math.ceil(dates.length / 8));
   dates.forEach((dd, i) => {
@@ -2653,7 +2987,7 @@ function renderJrChart(d) {
       return v.length ? [dd, v.reduce((s, z) => s + z, 0) / v.length] : null;
     }).filter(Boolean);
     svg += `<polyline points="${mean.map((p) => `${x(p[0])},${y(p[1])}`).join(" ")}" fill="none" stroke="${col(g)}" stroke-width="3"/>`;
-    for (const p of mean) svg += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.5" fill="${col(g)}"><title>${g}: ${fmtNumHu(p[1].toFixed(2))}</title></circle>`;
+    for (const p of mean) svg += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.5" fill="${col(g)}"><title>${g}: ${p[1].toFixed(2)}</title></circle>`;
   }
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${d.quantity.name} idősora">${svg}</svg>`;
   const leg = el("div", { className: "legend" });
@@ -2709,7 +3043,7 @@ function bindJournal() {
 }
 
 /* ---------------------------------------------------------------- audit log */
-const au = { events: [], lang: window.MKS_LANG === "en" ? "en" : "hu" }; // methods text follows the interface language at first
+const au = { events: [], lang: window.MKS_LANG === "hu" ? "hu" : "en" }; // methods text follows the interface language at first
 
 async function loadAudit() {
   try {
