@@ -1,8 +1,8 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="mousekinetics/assets/logo/mousekinetics_logo_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="mousekinetics/assets/logo/mousekinetics_logo_light.png">
-    <img alt="MouseKinetics Studio" src="mousekinetics/assets/logo/mousekinetics_logo_light.png" width="520">
+    <source media="(prefers-color-scheme: dark)" srcset="mousekinetics/assets/logo/mousekinetics_logo_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="mousekinetics/assets/logo/mousekinetics_logo_light.svg">
+    <img alt="MouseKinetics Studio" src="mousekinetics/assets/logo/mousekinetics_logo_light.svg" width="520">
   </picture>
 
   <p><strong>Local all-in-one workstation for rodent behavioural experiments (horizontal ladder, hot plate):</strong><br>preparation, calibration, analysis, review and statistics in one window.</p>
