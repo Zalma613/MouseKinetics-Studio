@@ -2,7 +2,12 @@
 
 const $ = (id) => document.getElementById(id);
 const STEPS = ["projekt", "elokeszites", "felvetel", "kalibracio", "elemzes", "atnezes", "statisztika"];
-const COL_LABELS = { Egyed_ID: "Állat", Csoport: "Csoport", Bevon: "Bevonva", Megjegyzes: "Megjegyzés", Dozis: "Dózis" };
+const COL_LABELS = { Egyed_ID: "Állat", Csoport: "Csoport", Bevon: "Bevonva", Megjegyzes: "Megjegyzés", Dozis: "Dózis",
+  Bevetel_datum: "Bekerült" };
+// life status: kept in its own cell (select + date + reason), not as free-text columns
+const STATUS_COLS = ["Allapot", "Allapot_datum", "Allapot_ok"];
+const LIFE_LABELS = { el: "Él", elhullott: "Elhullott", kiveve: "Kivéve" };
+const animalStatus = (r) => (LIFE_LABELS[(r.Allapot || "").trim().toLowerCase()] ? (r.Allapot || "").trim().toLowerCase() : "el");
 const TEST_LABELS = { letra: "Létra", hotpad: "Hotpad" };
 const COL_PLACEHOLDERS = { Egyed_ID: "pl. A1", Csoport: "pl. Kontroll", Megjegyzes: "", Dozis: "pl. 0" };
 const state = {
@@ -272,8 +277,8 @@ function applyProject(p, keepTable = false) {
 
 /* ---------------------------------------------------------------- animal sheet */
 function dataColumns() {
-  // Bevon is shown as the checkbox column, after the text columns
-  return state.columns.filter((c) => c !== "Bevon");
+  // Bevon is shown as the checkbox column and the life status in its own cell, after the text columns
+  return state.columns.filter((c) => c !== "Bevon" && !STATUS_COLS.includes(c));
 }
 
 function renderAnimals() {
@@ -281,6 +286,7 @@ function renderAnimals() {
   tbl.innerHTML = "";
   const head = tbl.createTHead().insertRow();
   for (const c of dataColumns()) head.appendChild(el("th", { scope: "col", textContent: COL_LABELS[c] || c }));
+  head.appendChild(el("th", { scope: "col", textContent: "Állapot", className: "col-status" }));
   head.appendChild(el("th", { scope: "col", textContent: "Bevonva", className: "col-check" }));
   const thDel = el("th", { scope: "col" });
   thDel.appendChild(el("span", { className: "hidden", textContent: "Törlés" }));
@@ -307,6 +313,7 @@ function animalRow(row) {
     td.appendChild(inp);
     tr.appendChild(td);
   });
+  tr.appendChild(statusCell(tr));
   const tdChk = el("td", { className: "col-check" });
   const chk = el("input", { type: "checkbox", checked: ghost ? true : isIncluded(row) });
   chk.dataset.col = "Bevon";
@@ -335,6 +342,58 @@ function animalRow(row) {
   return tr;
 }
 
+function statusCell(tr) {
+  const td = el("td", { className: "col-status" });
+  const sel = el("select");
+  sel.setAttribute("aria-label", "Állapot");
+  for (const [v, l] of Object.entries(LIFE_LABELS)) sel.appendChild(el("option", { value: v, textContent: l }));
+  const date = el("input", { type: "date" });
+  date.setAttribute("aria-label", "Ettől a naptól nincs a kísérletben");
+  const why = el("input", { type: "text", placeholder: "ok, pl. elpusztult" });
+  why.setAttribute("aria-label", "Az állapot oka");
+  const extra = el("span", { className: "status-extra" });
+  extra.append(date, why);
+  const sync = () => {
+    const r = tr._row;
+    const st = r ? animalStatus(r) : "el";
+    sel.value = st;
+    sel.disabled = !r;
+    date.value = r ? r.Allapot_datum || "" : "";
+    why.value = r ? r.Allapot_ok || "" : "";
+    extra.classList.toggle("hidden", st === "el");
+    tr.classList.toggle("dead", st !== "el");
+  };
+  const ensureCols = () => {
+    for (const c of STATUS_COLS) if (!state.columns.includes(c)) state.columns.push(c);
+  };
+  sel.addEventListener("change", () => {
+    if (!tr._row) return;
+    ensureCols();
+    tr._row.Allapot = sel.value === "el" ? "" : sel.value;
+    if (sel.value === "el") {
+      tr._row.Allapot_datum = "";
+      tr._row.Allapot_ok = "";
+    } else if (!tr._row.Allapot_datum) {
+      tr._row.Allapot_datum = state.today;
+    }
+    sync();
+    renderSummary();
+    scheduleSave();
+  });
+  for (const [inp, col] of [[date, "Allapot_datum"], [why, "Allapot_ok"]]) {
+    inp.addEventListener("change", () => {
+      if (!tr._row) return;
+      ensureCols();
+      tr._row[col] = inp.value.trim();
+      scheduleSave();
+    });
+  }
+  td.append(sel, extra);
+  tr._syncStatus = sync;
+  sync();
+  return td;
+}
+
 function onCellInput(tr, col, value) {
   if (!tr._row) {
     // first keystroke in the ghost row: it becomes a real animal, a new ghost row appears below
@@ -343,7 +402,8 @@ function onCellInput(tr, col, value) {
     state.rows.push(row);
     tr._row = row;
     tr.classList.remove("ghost");
-    for (const inp of tr.querySelectorAll('input[type="text"]')) inp.placeholder = "";
+    for (const inp of tr.querySelectorAll('td:not(.col-status) input[type="text"]')) inp.placeholder = "";
+    if (tr._syncStatus) tr._syncStatus();
     tr.parentNode.appendChild(animalRow(null));
   }
   tr._row[col] = value.trim();
@@ -355,7 +415,7 @@ function onCellInput(tr, col, value) {
 function cellAt(r, c) {
   const rows = $("tblAnimals").tBodies[0].rows;
   if (r < 0 || r >= rows.length) return null;
-  const cells = rows[r].querySelectorAll("input");
+  const cells = rows[r].querySelectorAll("td:not(.col-status) input");
   return cells[Math.max(0, Math.min(c, cells.length - 1))] || null;
 }
 
@@ -363,7 +423,8 @@ function onSheetKey(e) {
   const inp = e.target;
   const tr = inp.closest("tr");
   const r = tr.sectionRowIndex;
-  const cells = [...tr.querySelectorAll("input")];
+  if (inp.closest(".col-status")) return;
+  const cells = [...tr.querySelectorAll("td:not(.col-status) input")];
   const c = cells.indexOf(inp);
   const isText = inp.type === "text";
   const atStart = !isText || (inp.selectionStart === 0 && inp.selectionEnd === 0);
@@ -416,7 +477,10 @@ function renderSummary() {
   const groups = new Set(named.map((r) => r.Csoport).filter(Boolean));
   const box = $("animalSummary");
   box.innerHTML = "";
-  for (const [n, label] of [[named.length, "állat"], [inc, "bevonva"], [groups.size, "csoport"]]) {
+  const gone = named.filter((r) => animalStatus(r) !== "el").length;
+  const parts = [[named.length, "állat"], [inc, "bevonva"], [groups.size, "csoport"]];
+  if (gone) parts.push([gone, "elhullott / kivéve"]);
+  for (const [n, label] of parts) {
     const s = el("span");
     s.append(el("b", { textContent: String(n) }), ` ${label}`);
     box.appendChild(s);
@@ -717,7 +781,7 @@ async function loadHealth() {
 const rc = { status: null, timer: null, liveOn: false, camIndex: null };
 
 function fillRecAnimals() {
-  const ids = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r)).map((r) => r.Egyed_ID.trim());
+  const ids = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r) && animalStatus(r) === "el").map((r) => r.Egyed_ID.trim());
   fillSelect($("selRecAnimal"), ids.map((a) => ({ value: a, label: a })));
 }
 
@@ -747,6 +811,12 @@ function renderRec(st) {
   $("recState").dataset.state = st.state;
   $("recMessage").textContent = st.message || "";
   $("recWarning").textContent = st.warning || "";
+  const unk = st.unknown_animal || "";
+  $("recUnknown").classList.toggle("hidden", !unk);
+  if (unk && $("recUnknownId").textContent !== unk) {
+    $("recUnknownId").textContent = unk;
+    $("inpUnknownGroup").value = "";
+  }
   $("btnWatch").textContent = st.watching ? "Kártyafigyelés leállítása" : "Kártyafigyelés indítása";
   $("btnWatch").classList.toggle("btn-primary", !st.watching);
   $("btnRecStop").disabled = !recording;
@@ -1669,6 +1739,12 @@ function renderStats() {
   const s = d.settings;
   $("statMissing").classList.toggle("hidden", !d.missing.length);
   $("statMissingText").textContent = `A statisztikához hiányzik néhány Python-csomag (${d.missing.join(", ")}). Az Elemzés lépésben egy kattintással telepíthetők.`;
+  const life = d.life_events || [];
+  $("statLife").classList.toggle("hidden", !life.length);
+  $("statLife").textContent = life.length
+    ? "Nem végig volt a kísérletben: " + life.map((e) => `${e.animal} – ${e.status || "később került be"}${e.joined ? `, bekerült ${e.joined}` : ""}`).join("; ")
+      + ". Az addigi (illetve a bekerülés utáni) adataik szerepelnek, a többi alkalomnál nincs adatuk."
+    : "";
   // data per session
   const body = $("tblStatData").tBodies[0];
   body.innerHTML = "";
@@ -1878,7 +1954,10 @@ function renderJrDay() {
   $("jrNoAnimals").classList.toggle("hidden", jr.animals.length > 0);
   for (const a of jr.animals) {
     const tr = el("tr");
-    tr.append(el("td", { className: "mono", textContent: a.id }), el("td", { className: "dim", textContent: a.group || "–" }));
+    const gone = (jr.day.inactive || {})[a.id];
+    tr.classList.toggle("inactive", Boolean(gone));
+    tr.append(el("td", { className: "mono", textContent: a.id }),
+      el("td", { className: "dim", textContent: gone ? `${a.group || "–"} · ${gone}` : a.group || "–" }));
     for (const q of jr.q) {
       const td = el("td");
       const v = jr.day.values[a.id] ? jr.day.values[a.id][q.key] : undefined;
@@ -1903,6 +1982,7 @@ function renderJrDay() {
       inp.addEventListener("keydown", onJrKey);
       inp.addEventListener("focus", () => inp.select());
       mark();
+      if (gone && v === undefined) inp.disabled = true; // not in the experiment that day
       td.append(inp, note);
       tr.appendChild(td);
     }
@@ -2414,6 +2494,22 @@ function bind() {
     renderAnimals();
     scheduleSave();
   });
+  $("btnUnknownAdd").addEventListener("click", async () => {
+    const id = $("recUnknownId").textContent;
+    try {
+      const p = await (await api("/api/project/animals/add", { method: "POST",
+        body: JSON.stringify({ id, group: $("inpUnknownGroup").value.trim() }) })).json();
+      applyProject(p);
+      renderRec(await (await api("/api/record/unknown/clear", { method: "POST" })).json());
+      setStatus("stRecManual", `${id} felvéve az állattáblába.`, "ok");
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
+  $("btnUnknownDismiss").addEventListener("click", async () => {
+    renderRec(await (await api("/api/record/unknown/clear", { method: "POST" })).json());
+  });
+
   $("btnPaste").addEventListener("click", async () => {
     try {
       const p = await (await api("/api/project/animals", { method: "PUT", body: JSON.stringify({ csv_text: $("txtPaste").value }) })).json();

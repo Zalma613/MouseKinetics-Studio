@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
+from ...core.animals import active_on, status_text
 from ...core.naming import clean_part, parse_filename
 from ...core.project import Project
 
@@ -91,7 +92,8 @@ def _analysed(p: Project, test: str, session: str, animal: str, trial: int) -> b
     return any(x.is_dir() and x.name.startswith(prefix) for x in d.iterdir())
 
 
-def describe(p: Project, path: Path, state: dict[str, Any], source: str) -> dict[str, Any]:
+def describe(p: Project, path: Path, state: dict[str, Any], source: str,
+             animal_rows: Optional[dict[str, dict[str, str]]] = None) -> dict[str, Any]:
     item: dict[str, Any] = {"path": str(path), "name": path.name, "source": source, "size_mb": round(path.stat().st_size / 1e6, 1),
                             "animal": "", "test": "", "session": "", "trial": 1, "how": "", "warning": ""}
     meta: Optional[dict[str, Any]] = None
@@ -113,12 +115,22 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str) -> dict
         item["warning"] = item["warning"] or "ismeretlen mérési alkalom"
     if item["test"] not in KINDS:
         item["warning"] = item["warning"] or "ehhez a teszthez nincs elemző"
+    row = (animal_rows or {}).get(str(item["animal"]).upper())
+    sess = p.session(item["session"])
+    if animal_rows is not None and row is None:
+        item["warning"] = item["warning"] or "nincs az állattáblában"
+    elif row is not None and sess is not None and sess.date and not active_on(row, sess.date):
+        item["warning"] = item["warning"] or f"az alkalom napján nem volt a kísérletben ({status_text(row) or 'később került be'})"
     item["status"] = "elemezve" if _analysed(p, item["test"], item["session"], item["animal"], int(item["trial"])) else "új"
     return item
 
 
 def scan(p: Project) -> list[dict[str, Any]]:
     state = load_state(p)
+    try:
+        animal_rows: Optional[dict[str, dict[str, str]]] = {r["Egyed_ID"].upper(): r for r in p.animals()[1]}
+    except (OSError, ValueError):
+        animal_rows = None
     seen: set[str] = set()
     items = []
     folders = [(p.folder / RECORDINGS_DIR, "Felvétel")] + [(Path(s), Path(s).name) for s in state["sources"]]
@@ -128,7 +140,7 @@ def scan(p: Project) -> list[dict[str, Any]]:
             if key in seen:
                 continue
             seen.add(key)
-            items.append(describe(p, f, state, label))
+            items.append(describe(p, f, state, label, animal_rows))
     return items
 
 

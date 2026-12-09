@@ -767,6 +767,45 @@ input[type="date"] {
   text-decoration: line-through;
 }
 
+.sheet td.col-status {
+  white-space: nowrap;
+}
+
+.sheet td.col-status select {
+  width: auto;
+  min-width: 108px;
+}
+
+.sheet td.col-status .status-extra {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s1, 4px);
+}
+
+.sheet td.col-status .status-extra.hidden {
+  display: none;
+}
+
+.sheet td.col-status .status-extra input[type="date"] {
+  width: 132px;
+}
+
+.sheet td.col-status .status-extra input[type="text"] {
+  width: 150px;
+}
+
+.sheet tr.dead td:not(.col-status) input[type="text"] {
+  color: var(--text-dim);
+}
+
+.sheet tr.dead td.col-status select {
+  color: var(--danger);
+}
+
+.sheet tr.ghost td.col-status select {
+  visibility: hidden;
+}
+
 .sheet tr.dup td.col-id input {
   color: var(--danger);
 }
@@ -785,6 +824,34 @@ input[type="date"] {
 
 .page-foot .btn-next {
   margin-left: auto;
+}
+
+.grid-table tr.inactive td {
+  color: var(--text-dim);
+}
+
+.grid-table tr.inactive td input:disabled {
+  opacity: 0.35;
+}
+
+.unknown-animal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  margin: var(--s3) 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--warn, var(--danger));
+  border-radius: 8px;
+}
+
+.unknown-animal p {
+  margin: 0;
+  flex-basis: 100%;
+}
+
+.unknown-animal.hidden {
+  display: none;
 }
 
 /* ------------------------------------------------------------------ responsive + motion */

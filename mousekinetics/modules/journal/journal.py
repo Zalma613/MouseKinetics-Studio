@@ -16,7 +16,7 @@ import re
 import unicodedata
 from typing import Any, Optional
 
-from ...core.animals import included, read_animals
+from ...core.animals import active_on, included, read_animals, status_text
 from ...core.project import ANIMALS_FILE, Project
 
 QUANTITIES_FILE = "naplo_mennyisegek.json"
@@ -103,12 +103,14 @@ def _write_entries(p: Project, rows: list[dict[str, str]]) -> None:
     tmp.replace(p.folder / ENTRIES_FILE)
 
 
-def animals(p: Project) -> list[dict[str, str]]:
+def animals(p: Project, date: str = "") -> list[dict[str, Any]]:
+    """Animals of the experiment; with ``date``, whether each was in it on that day (alive, already joined)."""
     try:
         _, rows = read_animals(p.folder / ANIMALS_FILE)
     except OSError:
         return []
-    return [{"id": r["Egyed_ID"].strip(), "group": (r.get("Csoport") or "").strip()} for r in included(rows) if r.get("Egyed_ID", "").strip()]
+    return [{"id": r["Egyed_ID"].strip(), "group": (r.get("Csoport") or "").strip(), "active": active_on(r, date),
+             "status": status_text(r)} for r in included(rows) if r.get("Egyed_ID", "").strip()]
 
 
 def dates(p: Project) -> list[str]:
@@ -131,7 +133,8 @@ def day(p: Project, date: str) -> dict[str, Any]:
             cur = previous.setdefault(a, {}).get(q)
             if cur is None or d > cur["date"]:
                 previous[a][q] = {"date": d, "value": v}
-    return {"date": date, "values": values, "previous": previous}
+    return {"date": date, "values": values, "previous": previous,
+            "inactive": {a["id"]: a["status"] or "még nem volt a kísérletben" for a in animals(p, date) if not a["active"]}}
 
 
 def save_day(p: Project, date: str, values: dict[str, dict[str, Any]], recorder: str = "") -> dict[str, Any]:

@@ -106,6 +106,8 @@ class RecSettings:
     moving_camera: bool = False  # a tracking camera: its movement is not a fault
     marker_dictionary: Optional[str] = None  # ArUco dictionary of the project's ladder markers, if any
     quality_every_s: float = 0.5
+    # animal ID -> {"exists", "active", "text"}: is the card's animal in the table and still in the experiment
+    animal_info: Optional[Callable[[str], Optional[dict]]] = None
 
 
 @dataclass
@@ -156,6 +158,7 @@ class Recorder:
         self.history: list[Recording] = []
         self.quality = QualityMonitor()
         self.quality_state: Optional[dict[str, Any]] = None
+        self.unknown_animal = ""
         self.fps = 30.0
         self._stop_evt = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -266,7 +269,7 @@ class Recorder:
         self.warning, self._warning_t = text, now
 
     def on_card(self, payload: Optional[str], now: float) -> None:
-        if self.warning and now - self._warning_t > 4.0:
+        if self.warning and now - self._warning_t > (12.0 if self.unknown_animal else 4.0):
             self.warning = ""
         if self._ignore_payload is not None:
             if payload == self._ignore_payload:
@@ -298,8 +301,16 @@ class Recorder:
         if self._pending_payload != payload:  # require two consecutive sightings
             self._pending_payload = payload
             return
+        info = self.settings.animal_info(card.animal) if self.settings.animal_info else None
+        if info is not None and info.get("exists") and not info.get("active"):
+            self._warn(f"{card.animal}: {info.get('text') or 'nincs a kísérletben'}. Nem indítok felvételt; ha mégis ő, indítsd kézzel.", now)
+            self._pending_payload = None
+            return
         if a is not None:
             self._finish("új kártya: következő állat")
+        if info is not None and not info.get("exists"):
+            self.unknown_animal = card.animal  # recorded anyway, so nothing is lost; the page offers to add it
+            self._warn(f"Új állat: {card.animal} nincs az állattáblában. A felvétel elindult; vedd fel az állattáblába.", now)
         try:
             self._begin(card.animal, card.test, card.time, "QR-kártya", payload, now)
         except RuntimeError as exc:
@@ -420,6 +431,7 @@ class Recorder:
                 "settings": {"stop_on_same_card": self.settings.stop_on_same_card, "max_seconds": self.settings.max_seconds,
                              "moving_camera": self.settings.moving_camera},
                 "quality": self.quality_state, "reference_set": self.quality.reference is not None,
+                "unknown_animal": self.unknown_animal,
             }
 
     def preview_jpeg(self, max_w: int = 960) -> Optional[bytes]:

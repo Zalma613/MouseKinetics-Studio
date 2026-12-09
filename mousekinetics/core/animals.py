@@ -2,6 +2,10 @@
 
 Columns: ``Egyed_ID`` (required) plus any group columns. ``Bevon`` (igen / nem) excludes an animal
 from the analyses. The same file drives the ID cards, the file names and the statistics.
+
+Life status (optional columns): ``Allapot`` (``el`` / ``elhullott`` / ``kiveve`` — taken out of the experiment),
+``Allapot_datum`` (from when), ``Allapot_ok`` (why) and ``Bevetel_datum`` (an animal that joined later). An animal
+that died stays in the analyses with the data recorded before its death; it simply has none afterwards.
 """
 
 from __future__ import annotations
@@ -11,6 +15,8 @@ import io
 from pathlib import Path
 
 BASE_COLUMNS = ["Egyed_ID", "Csoport", "Bevon", "Megjegyzes"]
+STATUS_COLUMNS = ["Allapot", "Allapot_datum", "Allapot_ok", "Bevetel_datum"]
+STATUSES = {"el": "Él", "elhullott": "Elhullott", "kiveve": "Kivéve a kísérletből"}
 TEMPLATE_COLUMNS = ["Egyed_ID", "Csoport", "Dozis", "Bevon", "Megjegyzes"]
 
 
@@ -63,3 +69,28 @@ def write_animals(path: Path, columns: list[str], rows: list[dict[str, str]]) ->
 
 def included(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return [r for r in rows if r.get("Bevon", "igen").strip().lower() not in ("nem", "0", "false", "n", "no")]
+
+
+def status(row: dict[str, str]) -> str:
+    s = (row.get("Allapot") or "").strip().lower()
+    return s if s in STATUSES else "el"
+
+
+def active_on(row: dict[str, str], date: str) -> bool:
+    """Whether the animal was in the experiment on ``date`` (ISO); an empty date means today's state."""
+    st = status(row)
+    since = (row.get("Allapot_datum") or "").strip()
+    joined = (row.get("Bevetel_datum") or "").strip()
+    if date and joined and date < joined:
+        return False
+    if st == "el":
+        return True
+    return bool(date and since and date < since)
+
+
+def status_text(row: dict[str, str]) -> str:
+    st = status(row)
+    if st == "el":
+        return ""
+    since = (row.get("Allapot_datum") or "").strip()
+    return STATUSES[st] + (f" ({since})" if since else "")

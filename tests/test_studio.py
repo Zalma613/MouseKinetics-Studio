@@ -386,6 +386,21 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(len(log), 4)
         self.assertTrue(log[0].startswith("Fajl;Egyed_ID"))
 
+    def test_unknown_and_dead_animals(self) -> None:
+        table = {"A1": {"exists": True, "active": False, "text": "Elhullott (2027-01-10)"}}
+        r = self._recorder()
+        r.settings.animal_info = lambda aid: table.get(aid, {"exists": False, "active": True, "text": ""})
+        r.on_card(self.pA, 0.0)
+        r.on_card(self.pA, 0.1)
+        self.assertIsNone(r.active)  # a dead animal's card starts nothing
+        self.assertIn("Elhullott", r.warning)
+        r.on_card(None, 1.5)
+        r.on_card(self.pB, 1.6)
+        r.on_card(self.pB, 1.7)
+        self.assertEqual(r.active.rec.animal, "A2")  # unknown animal: recorded anyway, flagged
+        self.assertEqual(r.status()["unknown_animal"], "A2")
+        r.stop_recording()
+
     def test_manual_and_auto_off(self) -> None:
         r = self._recorder()
         r.set_watch(False)
@@ -912,6 +927,29 @@ class TestJournal(unittest.TestCase):
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_life_status(self) -> None:
+        from mousekinetics.core import animals  # noqa: PLC0415
+
+        dead = {"Egyed_ID": "A2", "Allapot": "elhullott", "Allapot_datum": "2027-02-05"}
+        late = {"Egyed_ID": "A4", "Bevetel_datum": "2027-02-03"}
+        self.assertTrue(animals.active_on(dead, "2027-02-01"))
+        self.assertFalse(animals.active_on(dead, "2027-02-05"))
+        self.assertFalse(animals.active_on(dead, ""))
+        self.assertFalse(animals.active_on(late, "2027-02-01"))
+        self.assertTrue(animals.active_on(late, "2027-02-04"))
+        self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport;Bevon;Allapot;Allapot_datum;Allapot_ok\n"
+                                                      "A1;K;igen;;;\nA2;Q;igen;elhullott;2027-02-05;ketrecben\nA3;Q;nem;;;"})
+        self.assertEqual(self.client.get("/api/journal/day", params={"date": "2027-02-06"}).json()["inactive"],
+                         {"A2": "Elhullott (2027-02-05)"})
+        self.assertEqual(self.client.get("/api/journal/day", params={"date": "2027-02-01"}).json()["inactive"], {})
+        # a card seen during recording for an animal not in the table can be added
+        p = self.client.post("/api/project/animals/add", json={"id": "A9", "group": "K"}).json()
+        self.assertIn("A9", [r["Egyed_ID"] for r in p["animals"]])
+        self.assertEqual(self.client.post("/api/project/animals/add", json={"id": "a9"}).status_code, 409)
+        events = [e["details"].get("event") for e in self.client.get("/api/audit").json()["events"] if e["action"] == "allat"]
+        self.assertEqual(sorted(events), ["elhullott", "uj"])
+        self.assertEqual([e["animal"] for e in self.client.get("/api/stats").json()["life_events"]], ["A2", "A9"])
 
     def test_quantities_days_flags_series_export(self) -> None:
         st = self.client.get("/api/journal").json()

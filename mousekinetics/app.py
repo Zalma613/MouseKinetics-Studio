@@ -19,12 +19,16 @@ from . import __version__
 from .core import audit, dialogs
 from .core import settings as ana_settings
 from .core.animals import (
+    BASE_COLUMNS,
     TEMPLATE_COLUMNS,
+    active_on,
     included,
     parse_animals,
     template_rows,
     write_animals,
 )
+from .core.animals import status as animal_status
+from .core.animals import status_text as animal_status_text
 from .core.device import detect_device
 from .core.naming import RecordingName, clean_part, parse_filename
 from .core.project import (
@@ -172,7 +176,42 @@ def animals_put(req: AnimalsReq) -> dict[str, Any]:
         cols, rows = parse_animals(req.csv_text)
     except ValueError as exc:
         raise _bad(exc) from exc
+    old = {r["Egyed_ID"]: r for r in p.animals()[1]} if (p.folder / ANIMALS_FILE).is_file() else {}
     write_animals(p.folder / ANIMALS_FILE, cols, rows)
+    for r in rows:  # life events go into the project log
+        before = old.get(r["Egyed_ID"])
+        key = (animal_status(r), r.get("Allapot_datum", ""), r.get("Allapot_ok", ""))
+        if before is None and old:
+            audit.log(p.folder, "allat", {"animal": r["Egyed_ID"], "event": "uj", "group": r.get("Csoport", ""),
+                                          "date": r.get("Bevetel_datum", "")}, key=f"uj-{r['Egyed_ID']}")
+        elif before is not None and key != (animal_status(before), before.get("Allapot_datum", ""), before.get("Allapot_ok", "")):
+            audit.log(p.folder, "allat", {"animal": r["Egyed_ID"], "event": key[0], "date": key[1], "reason": key[2]},
+                      key=f"st-{r['Egyed_ID']}")
+    return _project_json(p)
+
+
+class AddAnimalReq(BaseModel):
+    id: str = Field(min_length=1, max_length=40)
+    group: str = ""
+    joined: str = ""
+
+
+@app.post("/api/project/animals/add")
+def animals_add(req: AddAnimalReq) -> dict[str, Any]:
+    """Add one animal (e.g. its card was shown during recording but it is not in the table yet)."""
+    p = _project()
+    cols, rows = p.animals() if (p.folder / ANIMALS_FILE).is_file() else (list(BASE_COLUMNS), [])
+    aid = clean_part(req.id)
+    if not aid:
+        raise HTTPException(status_code=400, detail="Érvénytelen azonosító")
+    if any(r["Egyed_ID"].upper() == aid.upper() for r in rows):
+        raise HTTPException(status_code=409, detail=f"{aid} már szerepel az állattáblában")
+    row = {c: "" for c in cols}
+    row.update({"Egyed_ID": aid, "Csoport": req.group.strip(), "Bevon": "igen",
+                "Bevetel_datum": req.joined or dt.date.today().isoformat()})
+    cols = list(dict.fromkeys(list(cols) + ["Csoport", "Bevon", "Bevetel_datum"]))
+    write_animals(p.folder / ANIMALS_FILE, cols, rows + [row])
+    audit.log(p.folder, "allat", {"animal": aid, "event": "uj", "group": row["Csoport"], "date": row["Bevetel_datum"]})
     return _project_json(p)
 
 
@@ -213,6 +252,8 @@ def prep_idcards(req: CardsReq) -> Response:
         wanted = {a.strip().upper() for a in req.animals}
         rows = [r for r in rows if r["Egyed_ID"].upper() in wanted]
     date = s.date or dt.date.today().isoformat()
+    if req.animals is None:  # the whole set: only animals that are in the experiment on the session's day
+        rows = [r for r in rows if active_on(r, date)]
     cards = [Card(animal=r["Egyed_ID"], group=r.get("Csoport", ""), test=clean_part(req.test), time=s.key,
                   round=p.code, date=date, time_label=s.name) for r in rows for _ in range(req.copies)]
     try:
@@ -513,8 +554,19 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
     _release_camera()
     folder = p.folder
     markers = _setup(p).dictionary if p.ladder else None  # the ladder check also counts markers once set up
+    def animal_info(aid: str) -> dict[str, Any]:
+        try:
+            rows = p.animals()[1]
+        except (OSError, ValueError):
+            return {"exists": True, "active": True, "text": ""}
+        row = next((r for r in rows if r["Egyed_ID"].upper() == aid.upper()), None)
+        if row is None:
+            return {"exists": False, "active": True, "text": ""}
+        return {"exists": True, "active": active_on(row, dt.date.today().isoformat()), "text": animal_status_text(row)}
+
     settings = rec.RecSettings(project_code=p.code, folder=folder, stop_on_same_card=req.stop_on_same_card,
-                               max_seconds=req.max_seconds, moving_camera=req.moving_camera, marker_dictionary=markers)
+                               max_seconds=req.max_seconds, moving_camera=req.moving_camera, marker_dictionary=markers,
+                               animal_info=animal_info)
     r = rec.Recorder(settings, lambda key: folder / REC_DIR / key)
     r.watching = req.watch
     try:
@@ -558,6 +610,15 @@ class WatchReq(BaseModel):
 def record_watch(req: WatchReq) -> dict[str, Any]:
     r = _recorder()
     r.set_watch(req.on)
+    return r.status()
+
+
+@app.post("/api/record/unknown/clear")
+def record_unknown_clear() -> dict[str, Any]:
+    r = _recorder()
+    with r.lock:
+        r.unknown_animal = ""
+        r.warning = ""
     return r.status()
 
 
@@ -914,7 +975,7 @@ def stats_state() -> dict[str, Any]:
     p = _project()
     e = ana_engine.find_engine()
     return {"overview": st_mod.overview(p), "columns": st_mod.animal_columns(p), "settings": st_mod.load_settings(p),
-            "quantities": jr.load_quantities(p),
+            "quantities": jr.load_quantities(p), "life_events": st_mod.life_events(p),
             "missing": _stats_packages(e), "runner": _STATS.status(), "results": st_mod.results(p)}
 
 

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from ...core.animals import BASE_COLUMNS
+from ...core.animals import BASE_COLUMNS, STATUS_COLUMNS, included, status, status_text
 from ...core.project import Project
 from ..journal import journal as jr
 from ..review import review
@@ -35,7 +35,7 @@ def animal_columns(p: Project) -> list[dict[str, Any]]:
     cols = list(rows[0].keys()) if rows else []
     out = []
     for c in cols:
-        if c in ("Egyed_ID", "Bevon", "Megjegyzes") or c is None:
+        if c in ("Egyed_ID", "Bevon", "Megjegyzes") or c in STATUS_COLUMNS or c is None:
             continue
         vals = sorted({(r.get(c) or "").strip() for r in rows if (r.get(c) or "").strip()})
         numeric = bool(vals) and all(_is_num(v) for v in vals)
@@ -82,6 +82,20 @@ def save_settings(p: Project, s: dict[str, Any]) -> dict[str, Any]:
     }
     (p.folder / SETTINGS_FILE).write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
     return clean
+
+
+def life_events(p: Project) -> list[dict[str, str]]:
+    """Animals that died or were taken out, or joined later: shown with the statistics."""
+    try:
+        rows = p.animals()[1]
+    except (OSError, ValueError):
+        return []
+    out = []
+    for r in included(rows):
+        if status(r) != "el" or (r.get("Bevetel_datum") or "").strip():
+            out.append({"animal": r["Egyed_ID"], "group": r.get("Csoport", ""), "status": status_text(r),
+                        "joined": (r.get("Bevetel_datum") or "").strip()})
+    return out
 
 
 def overview(p: Project) -> list[dict[str, Any]]:

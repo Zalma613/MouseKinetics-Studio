@@ -345,6 +345,12 @@
             <h2>Élőkép</h2>
             <p class="rec-state" id="recState" data-state="armed" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="recMessage">Kártyára vár.</span></p>
             <p class="status error" id="recWarning"></p>
+            <div class="unknown-animal hidden" id="recUnknown" role="alert">
+              <p><strong id="recUnknownId"></strong> nincs az állattáblában. A felvétel ettől még megy.</p>
+              <label>Csoport <input type="text" id="inpUnknownGroup" placeholder="pl. Kontroll"></label>
+              <button type="button" class="btn primary" id="btnUnknownAdd">Felvétel az állattáblába</button>
+              <button type="button" class="btn" id="btnUnknownDismiss">Nem kell</button>
+            </div>
             <ul class="quality" id="recQuality" aria-label="Képellenőrzés"></ul>
             <figure class="frame-view live-view">
               <img id="imgLive" alt="A kamera élőképe">
@@ -767,6 +773,7 @@
                 <thead><tr><th scope="col" class="col-check"><span class="hidden">Bevonva</span></th><th scope="col">Mérési alkalom</th><th scope="col">Létra: állatok</th><th scope="col">Hotpad: állatok</th><th scope="col">Ellenőrizetlen esemény</th></tr></thead>
                 <tbody></tbody>
               </table>
+              <p class="hint-line hidden" id="statLife"></p>
             </div>
             <p class="lead" id="statDataLead">Csak a bejelölt mérési alkalmak kerülnek a számításba, a projektben megadott sorrendben.</p>
           </div>

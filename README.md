@@ -33,9 +33,8 @@ Download the installer of the newest release from the [Releases](../../releases)
   rights needed), with a Start menu and an optional desktop shortcut.
 
 Both bring their own Python. The analysis packages (PyTorch, Ultralytics, …, about 1–2 GB) are installed on first
-use with the one-click install in the Elemzés step. Build scripts: `packaging/macos/build_app.sh` and
-`packaging/windows/build.ps1`. `packaging/release.yml` is a GitHub Actions workflow that builds both installers for
-every release tag and attaches them to the release; to switch it on, copy it to `.github/workflows/release.yml`.
+use with the one-click install in the Elemzés step. The installers are built by `.github/workflows/release.yml`
+(`packaging/`) for every release tag.
 
 ## Run from source
 
@@ -76,7 +75,7 @@ advanced option.
 
 Ladder plane: millimetres on the camera-facing side, `x` along the ladder from the start end, `y` downward, `y = 0` = rung line.
 
-`Bevon=nem` excludes an animal everywhere (cards, analyses, statistics).
+`Bevon=nem` excludes an animal everywhere (cards, analyses, statistics). An animal that died or was taken out keeps `Bevon=igen` and gets `Allapot` (`elhullott` / `kiveve`) with `Allapot_datum`: its data up to that day stay in the analyses, and from that day on it gets no cards, no recordings and no journal entries. `Bevetel_datum` marks an animal that joined later.
 
 ## ID cards and markers
 

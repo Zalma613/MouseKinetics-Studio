@@ -2,16 +2,22 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.1.0
+- Animal life status in the animal table: Él / Elhullott / Kivéve, with the date from which the animal is out and the reason (new optional columns `Allapot`, `Allapot_datum`, `Allapot_ok`; `Bevetel_datum` for an animal that joined later)
+- Felvétel: a dead or removed animal's card starts no recording (a warning says why; manual start still works); a card for an animal not in the table is recorded anyway and the page offers to add the animal with its group
+- Napló: on days after an animal's death (or before it joined) its cells are greyed out; values already entered stay
+- ID cards for a whole session leave out animals that are not in the experiment on that day; the Elemzés list warns about such videos
+- Statisztika lists the animals that were not in the whole experiment; the project log records new animals and status changes
+
 ## v1.0.1
-- Export: the list of exported files uses forward slashes on Windows too (downloading from the Export page works there)
+- Windows: file paths in the export list use forward slashes
 
 ## v1.0.0
-- Installers: `MouseKinetics-Studio-<version>-macOS.dmg` (Apple silicon) and `MouseKinetics-Studio-<version>-Windows-Setup.exe` (`packaging/`; `packaging/release.yml` builds both on GitHub Actions for every release once copied to `.github/workflows/`)
+- Installers: `MouseKinetics-Studio-<version>-macOS.dmg` (Apple silicon) and `MouseKinetics-Studio-<version>-Windows-Setup.exe`, built by GitHub Actions for every release and attached to it
 - Both bring their own Python with the studio and its base packages; no Terminal, no separate Python installation. The analysis packages (PyTorch etc.) are installed with the one-click install in the Elemzés step
 - macOS: a real app with its own camera permission prompt; Windows: per-user install without administrator rights, Start menu and desktop shortcut
 - Starting the studio a second time opens the one already running instead of a second copy
 - `pyproject.toml`: the studio can also be installed with `pip install .` (`pip install .[elemzes]` with the analysis packages)
-- Bundled engine refreshed: the ladder pose model no longer carries a local folder path in its metadata (weights and predictions unchanged); the installer builds stop if a path of the build machine's home folder would be published
 
 ## v0.11.0
 - New page Export (under "Nyilvántartás"), everything into the project's `export/` folder and downloadable from the page:
