@@ -1087,6 +1087,8 @@ print("progress 20/20", flush=True)
             "AI_API_KEY": "",
         }
         with mock.patch.dict("os.environ", env_clean, clear=False):
+            with mock.patch("importlib.util.find_spec", side_effect=ModuleNotFoundError("No module named 'google'")):
+                self.assertFalse(pose_ai.sdk_installed())
             init_ai = self.client.get("/api/ai/settings").json()
             self.assertFalse(init_ai["configured"])
             self.assertEqual({p["id"] for p in init_ai["providers"]}, {"openai", "anthropic", "gemini", "openai_compat"})

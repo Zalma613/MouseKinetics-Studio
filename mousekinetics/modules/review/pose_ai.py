@@ -71,7 +71,10 @@ class _HttpError(RuntimeError):
 
 
 def sdk_installed() -> bool:
-    return importlib.util.find_spec("google.genai") is not None
+    try:
+        return importlib.util.find_spec("google.genai") is not None
+    except (ModuleNotFoundError, ValueError):
+        return False
 
 
 def _is_local_url(url: str) -> bool:
