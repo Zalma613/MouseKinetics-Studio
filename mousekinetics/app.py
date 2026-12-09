@@ -42,6 +42,7 @@ from .core.project import (
     open_project,
     update_settings,
 )
+from .modules.analysis import calib_link
 from .modules.analysis import engine as ana_engine
 from .modules.analysis import inventory as ana_inv
 from .modules.analysis import jobs as ana_jobs
@@ -790,6 +791,18 @@ def record_preview() -> Response:
 # ------------------------------------------------------------------------------------- analysis
 _JOBS = ana_jobs.JobRunner()
 _JOBS.on_done = _BACKUP.touch
+
+
+def _job_calibrations(job: ana_jobs.Job, folder: Path, names: list[str]) -> dict[str, Any]:
+    """Marker calibration of each ladder video (own markers, else a saved calibration); {} = none set up."""
+    p = open_project(job.out_dir.parents[2])  # <project>/eredmenyek/<test>/<session>
+    cdir = p.folder / CALIB_DIR
+    if not p.ladder and not any(cdir.glob("*.json")):
+        return {}
+    return calib_link.resolve(p, _setup(p), job.session, {n: folder / n for n in names}, cdir, log=job.log.append)
+
+
+_JOBS.calibrate = _job_calibrations
 
 
 _INSTALLER = ana_engine.Installer()

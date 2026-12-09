@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -255,6 +256,66 @@ class TestCalibration(unittest.TestCase):
         self.assertEqual(client.post("/api/calib/model", json={"path": str(model_path)}).json()["model"]["rung_count"], 2)
         with mock.patch("mousekinetics.core.dialogs.choose", return_value="/x/y"):
             self.assertEqual(client.post("/api/dialog", json={"kind": "folder"}).json()["path"], "/x/y")
+
+
+    def test_analysis_uses_the_markers(self) -> None:
+        """Each ladder video gets its own homography; faults and path come out in mm and by rung."""
+        import csv  # noqa: PLC0415
+        import json  # noqa: PLC0415
+
+        from mousekinetics.core.project import create_project  # noqa: PLC0415
+        from mousekinetics.modules.analysis import calib_link  # noqa: PLC0415
+        from mousekinetics.modules.analysis import ladder_calibrated as lc  # noqa: PLC0415
+
+        C = self.C
+        p = create_project(self.tmp / "pc", "Kal", "EXP3", ["letra"], [{"name": "Kiindulás"}])
+        cals = calib_link.resolve(p, self.setup_, "Kiindulas", {"B14_p1.avi": Path(self.video)}, p.folder / "kalibracio")
+        c = cals["B14_p1.avi"]
+        self.assertEqual(c["source"], "a videó saját markerei")
+        self.assertEqual(len(cals["_rungs"]), 30)
+        # the gates of the model land where the true homography puts them
+        start, end = calib_link.gates_mm(self.setup_.model)
+        true = C.project(self.syn.true_homography(),
+                         np.array([[start, 0.0], [end, 0.0]]))
+        lg, rg = lc.gates_px(c)
+        self.assertLess(abs(lg - min(true[:, 0])), 2.0)
+        self.assertLess(abs(rg - max(true[:, 0])), 2.0)
+        # a video without markers falls back to a saved calibration of the same frame size
+        blank = str(self.tmp / "blank.avi")
+        w = cv2.VideoWriter(blank, cv2.VideoWriter_fourcc(*"MJPG"), 25, (int(C.video_info(Path(self.video))["width"]),
+                                                                          int(C.video_info(Path(self.video))["height"])))
+        for _ in range(30):
+            w.write(np.full((int(C.video_info(Path(self.video))["height"]), int(C.video_info(Path(self.video))["width"]), 3), 200, np.uint8))
+        w.release()
+        self.assertEqual(calib_link.resolve(p, self.setup_, "Kiindulas", {"x.avi": Path(blank)}, p.folder / "kalibracio"), {})
+        frame, idx = C.read_frame(Path(self.video), 1.5)
+        C.save_calibration(p.folder / "kalibracio", C.video_info(Path(self.video)), 1.5, idx, C.fit_frame(frame, self.setup_),
+                           self.setup_, {"moved": False}, self.card)
+        fb = calib_link.resolve(p, self.setup_, "Kiindulas", {"x.avi": Path(blank)}, p.folder / "kalibracio")
+        self.assertTrue(fb["x.avi"]["source"].startswith("mentett kalibráció"))
+        # positions: a fault drawn at rung 10 is reported at rung 10, within a mm
+        rung10 = next(r for r in self.setup_.model["rungs"] if r["id"] == 10)
+        px = C.project(np.array(c["H_mm_to_img"]), np.array([[rung10["x_mm"] + 0.5, 8.0]]))[0]
+        out = self.tmp / "res"
+        out.mkdir(exist_ok=True)
+        res = {"output_dir": str(out), "safe_id": "B14", "animal_id": "B14", "video_name": "B14_p1.avi",
+               "runs": [{"run_num": 1, "start_time": 1.0, "end_time": 4.0, "trajectory": [(px[0], px[1] - 30, 2.0)],
+                         "dips": [{"x": px[0], "y": px[1], "sec": 2.5, "dlc_code": "PAW", "dlc_part": "Mancs", "dip_depth": 9}]}]}
+        sys.path.insert(0, str(ROOT / "mousekinetics" / "engine"))
+        from moving_camera_engine import write_moving_fault_timestamps_csv  # noqa: PLC0415
+
+        lc.write_positions(res, c, cals["_rungs"], write_moving_fault_timestamps_csv)
+        with open(out / "egyed_B14_letra_hibak.csv", encoding="utf-8-sig") as fh:
+            rows = list(csv.DictReader(fh, delimiter=";"))
+        fault = next(r for r in rows if r["Esemeny"] == "HIBA")
+        self.assertEqual(fault["Letrafok_ID"], "10")
+        self.assertLess(abs(float(fault["Pozicio_mm"]) - (rung10["x_mm"] + 0.5)), 1.0)
+        self.assertTrue((out / "egyed_B14_palya.csv").is_file())
+        self.assertIn("H_img_to_mm", json.loads((out / "egyed_B14_kalibracio.json").read_text(encoding="utf-8")))
+        from mousekinetics.modules.review import review  # noqa: PLC0415
+
+        ev = review.load_events(out)["events"]
+        self.assertEqual((ev[0]["rung"], ev[0]["code"]), (10, "PAW"))
 
 
 class TestLauncher(unittest.TestCase):
@@ -549,6 +610,36 @@ class TestAnalysis(unittest.TestCase):
                 return st
             time.sleep(0.1)
         self.fail("a futás nem fejeződött be")
+
+    def test_calibrated_and_plain_passes(self) -> None:
+        """Calibrated ladder videos go through the studio's own script, the rest through the engine as usual."""
+        self.client.put("/api/analysis/engine", json={"folder": str(self.engine)})
+        fake = self.tmp / "fake_calibrated.py"
+        fake.write_text(FAKE_BATCH.replace("{suffix}", "_eredmenyek").replace("{table}", "kalibralt.txt")
+                        .replace('ap.add_argument("--videos")', 'ap.add_argument("--videos"); ap.add_argument("--engine"); '
+                                 'ap.add_argument("--calib")'), encoding="utf-8")
+        calls = []
+
+        def cal(job, folder, names):
+            calls.append(list(names))
+            return {names[0]: {"source": "a videó saját markerei", "rms_mm": 0.3, "px_per_mm": 2.0}, "_rungs": []}
+
+        by = {i["name"]: i for i in self.client.post("/api/analysis/sources", json={"folder": str(self.other)}).json()["items"]}
+        paths = [by[n]["path"] for n in ("EXP3_letra_t0_A1_p1.mp4", "EXP3_letra_t0_A2_p1.mp4")]
+        with mock.patch.object(self.app_mod._JOBS, "calibrate", cal), \
+                mock.patch("mousekinetics.modules.analysis.jobs.CALIBRATED_SCRIPT", fake):
+            self.client.post("/api/analysis/run", json={"paths": paths})
+            st = self._wait_jobs()
+        job = st["jobs"][-1]
+        self.assertEqual(job["state"], "kész", job)
+        self.assertIn("1 kalibrálva", job["message"])
+        out = self.tmp / "p" / "eredmenyek" / "letra" / "t0"
+        self.assertTrue((out / "kalibralt.txt").is_file() and (out / "Minden_Egyed_Meresi_Adatai.csv").is_file())
+        self.assertTrue((out / "Egyed_A1_eredmenyek").is_dir() and (out / "Egyed_A2_eredmenyek").is_dir())
+        rec = json.loads(next(out.glob("_jegyzokonyv_*.json")).read_text(encoding="utf-8"))
+        self.assertEqual(list(rec["calibration"].values())[0]["source"], "a videó saját markerei")
+        with self.app_mod._JOBS.lock:
+            self.app_mod._JOBS.jobs.clear()  # the runner is shared between the tests
 
     def test_engine_videos_identify_run(self) -> None:
         with mock.patch("mousekinetics.modules.analysis.engine.BUNDLED_DIR", self.tmp / "nincs"):

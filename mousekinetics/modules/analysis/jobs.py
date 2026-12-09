@@ -22,6 +22,7 @@ from typing import Any, Callable, Optional
 from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem
 
+CALIBRATED_SCRIPT = Path(__file__).resolve().with_name("ladder_calibrated.py")
 KIND_LABELS = {"letra": "Létra, álló kamera", "letra-mozgo": "Létra, mozgó kamera", "hotpad": "Hotpad"}
 
 
@@ -98,6 +99,8 @@ def command(engine: Engine, job: Job, folder: Path, names: list[str]) -> list[st
 class JobRunner:
     def __init__(self) -> None:
         self.on_done: Optional[Callable[[], None]] = None
+        # (job, staging folder, staged names) -> {staged name: calibration}; set by the app
+        self.calibrate: Optional[Callable[[Job, Path, list[str]], dict[str, Any]]] = None
         self.lock = threading.Lock()
         self.jobs: list[Job] = []
         self._next = 1
@@ -160,48 +163,86 @@ class JobRunner:
                 job.state, job.started = "fut", time.time()
             self._run(job)
 
+    def _passes(self, engine: Engine, job: Job, folder: Path, names: list[str]) -> list[tuple[list[str], str]]:
+        """The engine runs for this job: calibrated ladder videos first (own script), the rest as usual."""
+        if job.kind != "letra" or self.calibrate is None:
+            return [(command(engine, job, folder, names), "")]
+        try:
+            cals = self.calibrate(job, folder, names)
+        except (OSError, ValueError) as exc:
+            cals = {}
+            job.log.append(f"⚠️ A kalibrációk nem olvashatók, automatikus kapukkal megy: {exc}")
+        job.record["calibration"] = {n: {k: c.get(k) for k in ("source", "rms_mm", "px_per_mm")} for n, c in cals.items()
+                                     if not n.startswith("_")}
+        done = [n for n in names if n in cals]
+        rest = [n for n in names if n not in cals]
+        passes: list[tuple[list[str], str]] = []
+        if done:
+            cfile = folder / f"_kalibraciok_{job.stamp}.json"
+            cfile.write_text(json.dumps(cals, ensure_ascii=False), encoding="utf-8")
+            passes.append(([engine.python, str(CALIBRATED_SCRIPT), "--engine", str(engine.folder), "--videos", str(folder),
+                            "--out", str(job.out_dir), "--calib", str(cfile), "--runs", str(int(job.options.get("runs", 3))),
+                            "--only", *done], f"{len(done)} kalibrált videó"))
+        if rest:
+            passes.append((command(engine, job, folder, rest), f"{len(rest)} videó kalibráció nélkül (becsült kapukkal)"))
+        return passes
+
     def _run(self, job: Job) -> None:
         engine = self.engine
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+        job.stamp = stamp
         try:
             folder, names = stage(job)
-            cmd = command(engine, job, folder, names)
         except (OSError, ValueError) as exc:
             self._end(job, "hiba", f"Nem indult el: {exc}")
             return
-        job.stamp = stamp
         job.record = self._record(job, engine)
+        with self.lock:
+            job.message = "Kalibrációk keresése…" if job.kind == "letra" and self.calibrate else job.message
+        try:
+            passes = self._passes(engine, job, folder, names)
+        except (OSError, ValueError) as exc:
+            self._end(job, "hiba", f"Nem indult el: {exc}")
+            return
         self._audit(job, "elemzes_indul", job.record)
         job.out_dir.mkdir(parents=True, exist_ok=True)
         log_path = job.out_dir / f"_futas_{stamp}.log"
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
-        try:
-            proc = subprocess.Popen(cmd, cwd=str(engine.folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                    encoding="utf-8", errors="replace", bufsize=1, env=env,
-                                    start_new_session=(os.name == "posix"))
-        except OSError as exc:
-            self._end(job, "hiba", f"Nem indult el: {exc}")
-            return
-        with self.lock:
-            self._proc = proc
-            job.message = f"{len(names)} videó elemzése…"
+        rc = 0
         with log_path.open("w", encoding="utf-8") as fh:
-            fh.write(" ".join(cmd) + "\n")
-            for line in proc.stdout:  # type: ignore[union-attr]
-                line = line.rstrip()
-                fh.write(line + "\n")
+            for cmd, label in passes:
+                try:
+                    proc = subprocess.Popen(cmd, cwd=str(engine.folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+                                            start_new_session=(os.name == "posix"))
+                except OSError as exc:
+                    self._end(job, "hiba", f"Nem indult el: {exc}")
+                    return
                 with self.lock:
-                    job.log.append(line)
-        proc.stdout.close()  # type: ignore[union-attr]
-        rc = proc.wait()
+                    self._proc = proc
+                    job.message = f"{label or str(len(names)) + ' videó'} elemzése…"
+                fh.write(" ".join(cmd) + "\n")
+                for line in proc.stdout:  # type: ignore[union-attr]
+                    line = line.rstrip()
+                    fh.write(line + "\n")
+                    with self.lock:
+                        job.log.append(line)
+                proc.stdout.close()  # type: ignore[union-attr]
+                rc = proc.wait()
+                with self.lock:
+                    self._proc = None
+                    cancelled = job.id in self._cancel
+                if rc != 0 or cancelled:
+                    break
         with self.lock:
-            self._proc = None
             job.returncode = rc
             cancelled = job.id in self._cancel
         if cancelled:
             self._end(job, "leállítva", "Leállítva. A félkész eredmények a mappában maradtak.")
         elif rc == 0:
-            self._end(job, "kész", f"Kész: {len(names)} videó. Eredmények: {job.out_dir.name}")
+            ncal = len(job.record.get("calibration") or {})
+            extra = f" ({ncal} kalibrálva, a hibák fokra és mm-re számolva)" if ncal else ""
+            self._end(job, "kész", f"Kész: {len(names)} videó{extra}. Eredmények: {job.out_dir.name}")
         else:
             self._end(job, "hiba", f"Az elemző hibával állt le (kód {rc}). A részletek a naplóban: {log_path.name}")
 

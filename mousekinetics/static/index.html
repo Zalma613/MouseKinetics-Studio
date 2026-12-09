@@ -456,7 +456,7 @@
           <div>
             <h1 id="h-kalibracio">Kalibráció</h1>
             <p>A program a létrán lévő ArUco-markerekből kiszámolja, hol van a felvételen a létra milliméterre pontosan. Egy kalibráció egy kamerabeállításra érvényes.</p>
-            <p class="note">Nem kötelező. Marker nélküli felvételeken az elemzés a létrát a korábbi módon, a fokokból és a kapukból ismeri fel; a kalibráció csak pontosabb, milliméteres eredményt ad.</p>
+            <p class="note">Nem kötelező. Ha a markerek be vannak mérve, az elemzés minden létra-videóban a saját markereiből számolja ki a start- és célvonalat és a léptéket, és minden hibát fokra és milliméterre ad meg. Ha egy videóban nem látszanak jól a markerek, az itt mentett kalibrációt használja (ugyanarról a mérési alkalomról, ha van). Marker nélkül a korábbi módon, becsült kapukkal megy.</p>
           </div>
         </header>
 
@@ -557,7 +557,7 @@
           <div>
             <h1 id="h-elemzes">Elemzés</h1>
             <p>A felvételek kötegelt elemzése a gép GPU-ján, a beépített MouseAnalyzer-elemzőkkel. Hogy melyik videó melyik állaté, azt a program a fájlnévből vagy a felvétel elején mutatott ID-kártyából tudja.</p>
-            <p class="note">Marker nélküli felvételeken a létrát a fokokból és a piros kapukból ismeri fel, mint eddig. A Kalibráció lépés eredményét az elemzés még nem használja.</p>
+            <p class="note">Álló kamerás létra-videóknál a Kalibráció lépés markereit használja: a kapuk és a lépték mérve vannak, a hibák fokra és milliméterre számolva. Marker nélküli felvételeken a létrát a fokokból és a piros kapukból ismeri fel, mint eddig.</p>
           </div>
         </header>
 
@@ -659,6 +659,7 @@
               <div class="field">
                 <label for="inpGateCm">Kapuk távolsága (cm)</label>
                 <input type="number" id="inpGateCm" min="1" max="500" step="1" value="60">
+                <span class="hint">Csak kalibráció nélküli videókhoz; kalibrált videóknál a létramodellből jön.</span>
               </div>
               <div class="field"></div>
               <div class="field">

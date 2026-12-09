@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.3.0
+- The analysis uses the marker calibration: for every fixed-camera ladder video the start and goal lines and the scale come from the video's own ArUco markers through the ladder model (previously guessed gates and an assumed 60 cm between them)
+- A video whose markers are not seen well uses a calibration saved on the Kalibráció page (same session first, same frame size, only if the camera did not move)
+- Every fault gets its rung and its position along the ladder in mm (`egyed_<id>_letra_hibak.csv`, shown in Átnézés); the body's path in px and mm (`egyed_<id>_palya.csv`); the calibration used is kept next to the results and in the project log
+- Videos without any calibration are analysed as before; one job runs the calibrated and the uncalibrated videos in two passes
+- The engine itself is unchanged: the calibrated pass is the studio's own script built on it
+
 ## v1.2.0
 - Automatic backup of the open project (Projekt page, "Biztonsági mentés"); setting it up is optional: by default it goes to `Documents/MouseKinetics mentés/<code>_<name>/`, any other folder (another drive, a synced cloud folder) can be chosen
 - Updated a few seconds after every change, every minute while a project is open and every 15 seconds during an analysis, so each video's results are backed up soon after the video is done; only new or changed files are copied
