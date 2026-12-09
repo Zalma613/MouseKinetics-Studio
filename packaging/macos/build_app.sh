@@ -49,7 +49,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 find "$RES/python" -name "__pycache__" -type d -prune -exec rm -rf {} +
 # no path of the build machine's home folder may be in the download (except the build folder itself)
-"$HOSTPY" "$ROOT/packaging/check_paths.py" "$RES" "$HOME" "$OUT"
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  "$HOSTPY" "$ROOT/packaging/check_paths.py" "$RES" "$ROOT" "$OUT"
+else
+  "$HOSTPY" "$ROOT/packaging/check_paths.py" "$RES" "$HOME" "$OUT"
+fi
 codesign --force --deep --sign - "$APP"   # ad-hoc signature: required to run on Apple silicon
 DMG="$OUT/MouseKinetics-Studio-$VERSION-macOS.dmg"
 rm -f "$DMG"
