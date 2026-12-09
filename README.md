@@ -1,7 +1,12 @@
-# MouseKinetics Studio
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="mousekinetics/assets/logo/mousekinetics_logo_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="mousekinetics/assets/logo/mousekinetics_logo_light.png">
+    <img alt="MouseKinetics Studio" src="mousekinetics/assets/logo/mousekinetics_logo_light.png" width="520">
+  </picture>
 
-Local all-in-one workstation for rodent behavioural experiments (horizontal ladder, hot plate):
-preparation, calibration, analysis, review and statistics in one window.
+  <p><strong>Local all-in-one workstation for rodent behavioural experiments (horizontal ladder, hot plate):</strong><br>preparation, calibration, analysis, review and statistics in one window.</p>
+</div>
 
 The program runs on your own computer: a Python backend listens on `127.0.0.1` only, and the user
 interface opens in the browser. Analyses use the local GPU when there is one (Apple Metal / NVIDIA
