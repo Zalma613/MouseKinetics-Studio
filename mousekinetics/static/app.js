@@ -190,6 +190,7 @@ function setMode(mode) {
   $("fieldFolder").classList.toggle("hidden", edit);
   $("btnSwitchProject").classList.toggle("hidden", !edit);
   $("secAnimals").classList.toggle("hidden", !edit);
+  $("secBackup").classList.toggle("hidden", !edit);
   $("hSettings").textContent = edit ? "Projektbeállítások" : "Új projekt";
   $("leadSettings").textContent = edit
     ? `Mappa: ${state.project.folder}`
@@ -273,6 +274,9 @@ function applyProject(p, keepTable = false) {
   renderSummary();
   updateGates();
   if (!keepTable) loadCalib();
+  loadBackup();
+  clearTimeout(bkState.soon);
+  bkState.soon = setTimeout(loadBackup, 6000); // the copy runs a few seconds after a change
 }
 
 /* ---------------------------------------------------------------- animal sheet */
@@ -589,6 +593,111 @@ const updateFilename = debounce(async () => {
     setStatus("stName", err.message, "error");
   }
 }, 200);
+
+/* ---------------------------------------------------------------- backup */
+const bkState = { data: null };
+
+function fmtWhen(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const today = new Date().toDateString() === d.toDateString();
+  const t = d.toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" });
+  return today ? `ma ${t}` : `${d.toLocaleDateString("hu-HU")} ${t}`;
+}
+
+function fmtBytes(n) {
+  if (!n) return "0 B";
+  const u = ["B", "kB", "MB", "GB"];
+  const i = Math.min(u.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${(n / 1024 ** i).toFixed(i ? 1 : 0).replace(".", ",")} ${u[i]}`;
+}
+
+function renderBackup(d) {
+  bkState.data = d;
+  const last = d.last && d.last.project === (state.project && state.project.folder) ? d.last : null;
+  $("bkWhere").textContent = `Ide ment: ${d.this_project || d.root}`;
+  $("bkLast").textContent = !d.enabled ? "Az automatikus mentés ki van kapcsolva."
+    : d.running ? "Mentés folyamatban…"
+      : last ? `Utolsó mentés: ${fmtWhen(last.time)} – ${last.copied ? `${last.copied} új vagy módosult fájl (${fmtBytes(last.bytes)})` : "minden naprakész volt"}.`
+        : "Még nem volt mentés.";
+  if (document.activeElement !== $("inpBackupDir")) $("inpBackupDir").value = d.custom || "";
+  $("inpBackupDir").placeholder = `alapból: ${d.default_root}`;
+  $("chkBackupOn").checked = d.enabled;
+  $("chkBackupVideos").checked = d.videos;
+  if (d.error) setStatus("stBackup", `A mentés nem sikerült: ${d.error}`, "error");
+  $("footBackup").textContent = !d.enabled ? "kikapcsolva" : d.error ? "hiba" : last ? fmtWhen(last.time) : "–";
+  $("footBackup").title = d.this_project || d.root;
+  const body = $("tblBackups").tBodies[0];
+  body.innerHTML = "";
+  $("bkNone").classList.toggle("hidden", d.backups.length > 0);
+  for (const b of d.backups) {
+    const tr = el("tr");
+    const btn = el("button", { type: "button", className: "btn", textContent: "Visszaállítás…" });
+    btn.addEventListener("click", () => restoreBackup(b));
+    const td = el("td");
+    td.appendChild(btn);
+    tr.append(el("td", { textContent: b.code ? `${b.name} (${b.code})` : b.name }), el("td", { textContent: fmtWhen(b.last) || "–" }),
+      el("td", { className: "dim", textContent: b.old_versions.length ? b.old_versions.join(", ") : "–" }), td);
+    body.appendChild(tr);
+  }
+}
+
+async function loadBackup() {
+  try {
+    renderBackup(await (await api("/api/backup")).json());
+  } catch (err) {
+    setStatus("stBackup", err.message, "error");
+  }
+}
+
+async function saveBackupSettings(values) {
+  try {
+    renderBackup(await (await api("/api/backup/settings", { method: "PUT", body: JSON.stringify(values) })).json());
+    setStatus("stBackup", "Beállítás mentve.", "ok");
+  } catch (err) {
+    setStatus("stBackup", err.message, "error");
+  }
+}
+
+async function restoreBackup(b) {
+  try {
+    const target = await browse("folder", "Válassz egy új, üres mappát a visszaállított projektnek");
+    if (!target) return;
+    const r = await (await api("/api/backup/restore", { method: "POST", body: JSON.stringify({ backup: b.folder, target }) })).json();
+    applyProject(r.project);
+    setStatus("stBackup", `Visszaállítva ide: ${r.project.folder} (${r.files} fájl). Ez a projekt van most megnyitva.`, "ok");
+    loadBackup();
+  } catch (err) {
+    setStatus("stBackup", err.message, "error");
+  }
+}
+
+function bindBackup() {
+  $("btnBackupNow").addEventListener("click", async () => {
+    setStatus("stBackup", "Mentés…");
+    try {
+      renderBackup(await (await api("/api/backup/run", { method: "POST" })).json());
+      setStatus("stBackup", "Mentve.", "ok");
+    } catch (err) {
+      setStatus("stBackup", err.message, "error");
+    }
+  });
+  $("btnBackupBrowse").addEventListener("click", async () => {
+    try {
+      const p = await browse("folder", "Válaszd ki a mentési mappát");
+      if (p) saveBackupSettings({ folder: p });
+    } catch (err) {
+      setStatus("stBackup", err.message, "error");
+    }
+  });
+  $("btnBackupDefault").addEventListener("click", () => saveBackupSettings({ folder: "" }));
+  $("inpBackupDir").addEventListener("change", () => saveBackupSettings({ folder: $("inpBackupDir").value }));
+  $("chkBackupOn").addEventListener("change", () => saveBackupSettings({ enabled: $("chkBackupOn").checked }));
+  $("chkBackupVideos").addEventListener("change", () => saveBackupSettings({ videos: $("chkBackupVideos").checked }));
+  setInterval(() => {
+    if (state.project && !document.hidden) loadBackup();
+  }, 20000);
+}
 
 /* ---------------------------------------------------------------- native pickers */
 async function browse(kind, title, extensions = []) {
@@ -2339,6 +2448,7 @@ function bindExport() {
 }
 
 function bind() {
+  bindBackup();
   for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
 

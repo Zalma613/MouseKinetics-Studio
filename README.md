@@ -77,6 +77,10 @@ Ladder plane: millimetres on the camera-facing side, `x` along the ladder from t
 
 `Bevon=nem` excludes an animal everywhere (cards, analyses, statistics). An animal that died or was taken out keeps `Bevon=igen` and gets `Allapot` (`elhullott` / `kiveve`) with `Allapot_datum`: its data up to that day stay in the analyses, and from that day on it gets no cards, no recordings and no journal entries. `Bevetel_datum` marks an animal that joined later.
 
+## Backup
+
+The open project is copied automatically into a backup folder: by default `Documents/MouseKinetics mentés/<code>_<name>/`, or any folder chosen on the Projekt page (setting per computer). Results are backed up while an analysis runs, video by video. Raw recordings are copied only when that option is on. Nothing is deleted from the backup, and earlier versions of changed files are kept under `_korabbi/`. A backup is restored into a new, empty folder.
+
 ## ID cards and markers
 
 - **ID card:** shown to the camera for 2–3 s at the start of every recording. In the Felvétel step the

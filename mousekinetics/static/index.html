@@ -48,6 +48,7 @@
           <dt>Projekt</dt><dd id="footProject">–</dd>
           <dt>Állatok</dt><dd id="footAnimals">–</dd>
           <dt>Számítás</dt><dd id="footDevice">…</dd>
+          <dt>Mentés</dt><dd id="footBackup">–</dd>
           <dt>Verzió</dt><dd id="footVersion">…</dd>
         </dl>
         <div class="theme-switch" role="group" aria-label="Megjelenés">
@@ -165,6 +166,47 @@
               </div>
             </details>
           </div>
+        </div>
+
+        <div class="section hidden" id="secBackup">
+          <div>
+            <h2>Biztonsági mentés</h2>
+            <p class="lead" id="bkLead">A program magától másolatot tart a projektről egy másik mappában: minden változás után néhány másodperccel, elemzés közben videónként. Beállítani nem kötelező.</p>
+            <p class="hint-line" id="bkWhere"></p>
+            <p class="summary-line" id="bkLast"></p>
+            <div class="fields">
+              <div class="field span-2">
+                <label for="inpBackupDir">Mentési mappa</label>
+                <div class="path-row">
+                  <input type="text" id="inpBackupDir" placeholder="alapból a Dokumentumok mappába" autocomplete="off">
+                  <button class="btn" type="button" id="btnBackupBrowse">Tallózás</button>
+                  <button class="btn btn-quiet" type="button" id="btnBackupDefault">Alapértelmezett</button>
+                </div>
+                <span class="hint">Legjobb egy másik meghajtó vagy egy szinkronizált felhőmappa. A projektmappán belül nem lehet.</span>
+              </div>
+              <fieldset class="field span-2 checks">
+                <legend>Mit mentsen</legend>
+                <label><input type="checkbox" id="chkBackupOn" checked> Automatikus mentés</label>
+                <label><input type="checkbox" id="chkBackupVideos"> A nyers felvételeket is (sok hely)</label>
+              </fieldset>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnBackupNow">Mentés most</button>
+            </div>
+            <p class="status" id="stBackup" role="status"></p>
+            <details class="paste" id="bkRestoreBox">
+              <summary>Visszaállítás mentésből</summary>
+              <p class="hint-line">A mentett projekt egy új, üres mappába kerül, és ott nyílik meg. Az eredeti mappához nem nyúl. A korábbi fájlváltozatok a mentés <span class="mono">_korabbi</span> mappájában vannak, dátum szerint.</p>
+              <div class="table-wrap">
+                <table class="grid-table" id="tblBackups">
+                  <thead><tr><th scope="col">Mentett projekt</th><th scope="col">Utolsó mentés</th><th scope="col">Korábbi változatok</th><th scope="col"><span class="hidden">Visszaállítás</span></th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <p class="hint-line hidden" id="bkNone">Ebben a mentési mappában még nincs mentett projekt.</p>
+            </details>
+          </div>
+          <div></div>
         </div>
 
         <nav class="page-foot" aria-label="Következő lépés">

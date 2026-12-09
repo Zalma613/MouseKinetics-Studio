@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -12,6 +13,8 @@ from unittest import mock
 
 import cv2
 import numpy as np
+
+os.environ.setdefault("MKS_BACKUP_OFF", "1")  # no backup timer writing into the real Documents folder
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -1014,6 +1017,84 @@ class TestAudit(unittest.TestCase):
                 self.assertIn("még nincs", audit.methods_text(tmp))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestBackup(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_bk_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
+        self.env.start()
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+        self.client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "Mentés próba", "code": "B1",
+                                                      "tests": ["letra"], "sessions": [{"name": "t0", "date": "2027-02-01"}]})
+        self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport\nA1;K"})
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _age(self, folder: Path, seconds: float) -> None:
+        t = int(time.time() - seconds)
+        for f in [folder] if folder.is_file() else folder.rglob("*"):
+            if f.is_file():
+                os.utime(f, (t, t))
+
+    def test_sync_versions_and_restore(self) -> None:
+        from mousekinetics.core import backup  # noqa: PLC0415
+
+        proj = self.tmp / "p"
+        (proj / "eredmenyek" / "letra" / "t0" / "Egyed_A1_eredmenyek").mkdir(parents=True)
+        res = proj / "eredmenyek" / "letra" / "t0" / "Egyed_A1_eredmenyek" / "A1_letra_hibak.csv"
+        res.write_text("v1", encoding="utf-8")
+        (proj / "eredmenyek" / "letra" / "t0" / "_bemenet").mkdir()
+        (proj / "eredmenyek" / "letra" / "t0" / "_bemenet" / "x.mp4").write_bytes(b"0" * 10)
+        (proj / "felvetelek" / "t0").mkdir(parents=True)
+        (proj / "felvetelek" / "t0" / "B1_letra_t0_A1_p1.mp4").write_bytes(b"0" * 100)
+        (proj / "felvetelek.csv").write_text("Fajl\n", encoding="utf-8")
+        self._age(proj, 10)
+        # default folder: Documents/MouseKinetics mentés
+        st = self.client.get("/api/backup").json()
+        self.assertTrue(st["root"].endswith(backup.BACKUP_DIR_NAME))
+        dest_root = self.tmp / "mentes"
+        st = self.client.put("/api/backup/settings", json={"folder": str(dest_root)}).json()
+        self.assertEqual(Path(st["this_project"]), dest_root / "B1_Mentes-proba")
+        self.assertEqual(self.client.put("/api/backup/settings", json={"folder": str(proj / "x")}).status_code, 400)
+        st = self.client.post("/api/backup/run").json()
+        dest = Path(st["this_project"])
+        self.assertEqual((dest / res.relative_to(proj)).read_text(encoding="utf-8"), "v1")
+        self.assertTrue((dest / "allatok.csv").is_file() and (dest / "felvetelek.csv").is_file())
+        self.assertFalse((dest / "felvetelek" / "t0" / "B1_letra_t0_A1_p1.mp4").exists())  # raw videos only on request
+        self.assertFalse((dest / "eredmenyek" / "letra" / "t0" / "_bemenet").exists())
+        self.assertEqual(st["backups"][0]["code"], "B1")
+        # unchanged: nothing copied; changed after an hour: the earlier copy is kept
+        self.assertEqual(backup.sync(proj, dest)["copied"], 0)
+        self._age(proj, 7200)
+        self._age(dest, 7200)
+        res.write_text("v2", encoding="utf-8")
+        self._age(res, 10)
+        r = backup.sync(proj, dest)
+        self.assertEqual((r["copied"], r["kept_old"]), (1, 1))
+        olds = list((dest / backup.OLD_DIR).rglob("A1_letra_hibak.csv"))
+        self.assertEqual(olds[0].read_text(encoding="utf-8"), "v1")
+        # a file still being written waits for the next pass
+        res.write_text("v3", encoding="utf-8")
+        self.assertEqual(backup.sync(proj, dest)["busy"], 1)
+        # videos too, when asked
+        self.client.put("/api/backup/settings", json={"videos": True})
+        self.client.post("/api/backup/run")
+        self.assertTrue((dest / "felvetelek" / "t0" / "B1_letra_t0_A1_p1.mp4").is_file())
+        # restore into a new folder and open it there
+        self.assertEqual(self.client.post("/api/backup/restore", json={"backup": str(dest), "target": str(proj)}).status_code, 400)
+        r = self.client.post("/api/backup/restore", json={"backup": str(dest), "target": str(self.tmp / "vissza")}).json()
+        self.assertEqual(r["project"]["code"], "B1")
+        self.assertTrue((self.tmp / "vissza" / res.relative_to(proj)).is_file())
+        self.assertFalse((self.tmp / "vissza" / backup.OLD_DIR).exists())
+        self.assertEqual(self.client.get("/api/project").json()["folder"], str((self.tmp / "vissza").resolve()))
 
 
 class TestImageChecks(unittest.TestCase):

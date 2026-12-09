@@ -6,17 +6,19 @@ import asyncio
 import datetime as dt
 import io
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
 from .core import audit, dialogs
+from .core import backup as bk
 from .core import settings as ana_settings
 from .core.animals import (
     BASE_COLUMNS,
@@ -63,6 +65,29 @@ app.mount("/brand", StaticFiles(directory=str(BRAND_DIR)), name="brand")
 _LOCK = threading.Lock()
 _STATE: dict[str, Any] = {"project": None}
 _DEVICE: dict[str, str] = {}
+
+
+def _current_project() -> Optional[Project]:
+    with _LOCK:
+        return _STATE["project"]
+
+
+_BACKUP = bk.BackupService(_current_project, busy=lambda: _JOBS.busy())
+
+
+def _start_backup() -> None:
+    if not os.environ.get("MKS_BACKUP_OFF"):  # the tests switch the timer off
+        _BACKUP.start()
+    _BACKUP.touch()
+
+
+@app.middleware("http")
+async def _backup_after_changes(request: Request, call_next):
+    response = await call_next(request)
+    if request.method != "GET" and request.url.path.startswith("/api/") and response.status_code < 400 \
+            and not request.url.path.startswith("/api/backup"):
+        _BACKUP.touch()  # copied a few seconds later, once things are quiet
+    return response
 
 
 def _project() -> Project:
@@ -131,6 +156,7 @@ def project_open(req: OpenReq) -> dict[str, Any]:
     _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
+    _start_backup()
     return _project_json(p)
 
 
@@ -145,6 +171,7 @@ def project_create(req: CreateReq) -> dict[str, Any]:
     _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
+    _start_backup()
     audit.log(p.folder, "projekt", {"name": p.name, "code": p.code, "tests": list(p.tests),
                                     "sessions": [s.key for s in p.sessions], "environment": audit.environment()})
     return _project_json(p)
@@ -328,6 +355,78 @@ def prep_aruco_preview(marker_id: int = 0, dictionary: str = "DICT_4X4_50") -> R
     except ValueError as exc:
         raise _bad(exc) from exc
     return Response(content=svg, media_type="image/svg+xml")
+
+
+# --------------------------------------------------------------------------------------- backup
+@app.get("/api/backup")
+def backup_state() -> dict[str, Any]:
+    st = _BACKUP.status()
+    p = _current_project()
+    st["this_project"] = str(bk.project_dir(Path(st["root"]), p.code, p.name)) if p else ""
+    st["backups"] = bk.list_backups(Path(st["root"]))
+    return st
+
+
+class BackupSettingsReq(BaseModel):
+    folder: Optional[str] = None  # "" = back to the default (Documents)
+    enabled: Optional[bool] = None
+    videos: Optional[bool] = None
+
+
+@app.put("/api/backup/settings")
+def backup_settings(req: BackupSettingsReq) -> dict[str, Any]:
+    vals: dict[str, Any] = {}
+    if req.folder is not None:
+        f = req.folder.strip()
+        if f:
+            path = Path(f).expanduser()
+            p = _current_project()
+            if p is not None and (path.resolve() == p.folder or p.folder in path.resolve().parents):
+                raise HTTPException(status_code=400, detail="A mentés nem lehet a projektmappán belül")
+            if not path.is_absolute():
+                raise HTTPException(status_code=400, detail="Teljes elérési utat adj meg")
+        vals["backup_dir"] = f
+    if req.enabled is not None:
+        vals["backup_enabled"] = req.enabled
+    if req.videos is not None:
+        vals["backup_videos"] = req.videos
+    ana_settings.save(vals)
+    _BACKUP.touch()
+    return backup_state()
+
+
+@app.post("/api/backup/run")
+def backup_run() -> dict[str, Any]:
+    _project()
+    try:
+        _BACKUP.run_now()
+    except (OSError, ValueError) as exc:
+        raise _bad(exc) from exc
+    return backup_state()
+
+
+class RestoreReq(BaseModel):
+    backup: str
+    target: str
+
+
+@app.post("/api/backup/restore")
+def backup_restore(req: RestoreReq) -> dict[str, Any]:
+    """Copy a backup into a new folder and open it there (the original folder is not touched)."""
+    if not req.target.strip():
+        raise HTTPException(status_code=400, detail="Add meg, hova kerüljön a visszaállított projekt")
+    target = Path(req.target.strip()).expanduser()
+    try:
+        n = bk.restore(Path(req.backup), target)
+        p = open_project(target)
+    except (OSError, ValueError, FileNotFoundError) as exc:
+        raise _bad(exc) from exc
+    _release_camera()
+    with _LOCK:
+        _STATE["project"] = p
+    audit.log(p.folder, "visszaallitas", {"from": Path(req.backup).name, "files": n})
+    _start_backup()
+    return {"project": _project_json(p), "files": n}
 
 
 # -------------------------------------------------------------------------------------- dialogs
@@ -690,6 +789,7 @@ def record_preview() -> Response:
 
 # ------------------------------------------------------------------------------------- analysis
 _JOBS = ana_jobs.JobRunner()
+_JOBS.on_done = _BACKUP.touch
 
 
 _INSTALLER = ana_engine.Installer()

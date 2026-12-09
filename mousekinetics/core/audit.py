@@ -34,6 +34,7 @@ ACTIONS = {
     "naplo": "Napló",
     "export": "Export",
     "allat": "Állat",
+    "visszaallitas": "Visszaállítás mentésből",
 }
 
 
@@ -138,6 +139,8 @@ def summary_text(e: dict[str, Any]) -> str:
     if a == "statisztika":
         s = d.get("summary", {})
         return f"{', '.join(d.get('sessions', []))} · {s.get('tests', 0)} teszt, {s.get('significant_q05', 0)} szignifikáns (q<0,05)"
+    if a == "visszaallitas":
+        return f"{d.get('files', 0)} fájl a(z) {d.get('from', '')} mentésből"
     if a == "allat":
         ev = {"uj": "új állat", "elhullott": "elhullott", "kiveve": "kivéve a kísérletből", "el": "újra él (javítás)"}
         txt = f"{d.get('animal', '')}: {ev.get(d.get('event', ''), d.get('event', ''))}"

@@ -17,7 +17,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem
@@ -97,6 +97,7 @@ def command(engine: Engine, job: Job, folder: Path, names: list[str]) -> list[st
 
 class JobRunner:
     def __init__(self) -> None:
+        self.on_done: Optional[Callable[[], None]] = None
         self.lock = threading.Lock()
         self.jobs: list[Job] = []
         self._next = 1
@@ -207,6 +208,8 @@ class JobRunner:
     def _end(self, job: Job, state: str, message: str) -> None:
         with self.lock:
             job.state, job.message, job.ended = state, message, time.time()
+        if self.on_done is not None:
+            self.on_done()  # e.g. back the results up at once
         if job.record:
             rec = {**job.record, "state": state, "message": message, "returncode": job.returncode,
                    "seconds": round(job.ended - job.started, 1)}

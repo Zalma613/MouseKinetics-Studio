@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.2.0
+- Automatic backup of the open project (Projekt page, "Biztonsági mentés"); setting it up is optional: by default it goes to `Documents/MouseKinetics mentés/<code>_<name>/`, any other folder (another drive, a synced cloud folder) can be chosen
+- Updated a few seconds after every change, every minute while a project is open and every 15 seconds during an analysis, so each video's results are backed up soon after the video is done; only new or changed files are copied
+- Nothing is deleted from the backup; a file overwritten after it had settled keeps its earlier copy under `_korabbi/<date>/`
+- Raw recordings only when asked ("A nyers felvételeket is"); staging folders are never copied
+- "Mentés most" button, last backup time in the sidebar, and restore: a backup is copied into a new empty folder and opened there (the original folder is not touched)
+
 ## v1.1.0
 - Animal life status in the animal table: Él / Elhullott / Kivéve, with the date from which the animal is out and the reason (new optional columns `Allapot`, `Allapot_datum`, `Allapot_ok`; `Bevetel_datum` for an animal that joined later)
 - Felvétel: a dead or removed animal's card starts no recording (a warning says why; manual start still works); a card for an animal not in the table is recorded anyway and the page offers to add the animal with its group
