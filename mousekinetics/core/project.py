@@ -12,17 +12,27 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
+import time
+from collections import deque
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
+from . import settings as user_settings
 from .animals import BASE_COLUMNS, read_animals, write_animals
-from .naming import clean_part
+from .naming import clean_part, parse_filename
 
 PROJECT_FILE = "mousekinetics_project.json"
 ANIMALS_FILE = "allatok.csv"
 LADDER_MODEL_FILE = "letramodell.json"
 CALIB_DIR = "kalibracio"
+_VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".mts", ".m2ts"}
+_SKIP_DIRS = {
+    ".git", ".venv", "venv", "node_modules", "__pycache__", "Library", "Applications",
+    "AppData", "Windows", "Program Files", "Program Files (x86)", "mousekinetics",
+    "packaging", "build", "dist", "site-packages",
+}
 
 
 @dataclass
@@ -149,3 +159,246 @@ def update_settings(proj: Project, name: str, code: str, tests: list[str], sessi
     proj.sessions = sess
     proj.save()
     return proj
+
+
+def _is_code_repo(folder: Path) -> bool:
+    return (folder / "pyproject.toml").is_file() or (folder / "mousekinetics" / "__init__.py").is_file()
+
+
+def _count_animals(csv_path: Path) -> int:
+    try:
+        lines = [ln for ln in csv_path.read_text(encoding="utf-8-sig").splitlines() if ln.strip()]
+        return max(0, len(lines) - 1)
+    except OSError:
+        return 0
+
+
+def _count_videos(folder: Path) -> int:
+    total = 0
+    for d in (folder, folder / "felvetelek"):
+        if not d.is_dir():
+            continue
+        try:
+            for p in d.iterdir():
+                if p.is_file() and not p.name.startswith("._") and p.suffix.lower() in _VIDEO_EXTS:
+                    total += 1
+        except OSError:
+            pass
+    return total
+
+
+def recent_projects(limit: int = 8) -> list[Path]:
+    raw = user_settings.load().get("recent_projects") or []
+    out: list[Path] = []
+    seen: set[str] = set()
+    for item in raw:
+        try:
+            p = Path(str(item)).expanduser().resolve()
+        except OSError:
+            continue
+        key = str(p)
+        if key in seen or not p.is_dir():
+            continue
+        seen.add(key)
+        out.append(p)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def remember_project(folder: Path, limit: int = 8) -> None:
+    try:
+        target = str(Path(folder).expanduser().resolve())
+        cur = [str(p) for p in recent_projects(limit)]
+        nxt = [target] + [p for p in cur if p != target]
+        user_settings.save({"recent_projects": nxt[:limit]})
+    except OSError:
+        pass
+
+
+def detect_project_folder(folder: Path) -> Optional[dict[str, Any]]:
+    """Return metadata if ``folder`` is a MouseKinetics project or contains recognisable studio files."""
+    try:
+        folder = Path(folder).expanduser().resolve()
+        if not folder.is_dir() or _is_code_repo(folder):
+            return None
+    except OSError:
+        return None
+
+    pf = folder / PROJECT_FILE
+    animals_n = _count_animals(folder / ANIMALS_FILE) if (folder / ANIMALS_FILE).is_file() else 0
+    videos_n = _count_videos(folder)
+    if pf.is_file():
+        try:
+            data = json.loads(pf.read_text(encoding="utf-8"))
+            mtime = int(pf.stat().st_mtime)
+        except (OSError, ValueError):
+            return None
+        code = str(data.get("code") or data.get("round_code") or "EXP1")
+        return {
+            "folder": str(folder),
+            "name": str(data.get("name") or folder.name),
+            "code": code,
+            "kind": "project",
+            "animals": animals_n,
+            "videos": videos_n,
+            "signals": [PROJECT_FILE],
+            "mtime": mtime,
+        }
+
+    signals: list[str] = []
+    for fname in (ANIMALS_FILE, "felvetelek.csv", LADDER_MODEL_FILE, "elemzes.json"):
+        if (folder / fname).is_file():
+            signals.append(fname)
+    if (folder / "felvetelek").is_dir() and videos_n > 0:
+        signals.append("felvetelek/")
+    try:
+        if (folder / "eredmenyek").is_dir() and any(x.is_dir() for x in (folder / "eredmenyek").iterdir()):
+            signals.append("eredmenyek/")
+        if any(x.is_dir() and x.name.startswith("Egyed_") and x.name.endswith("_eredmenyek") for x in folder.iterdir()):
+            signals.append("Egyed_*_eredmenyek")
+    except OSError:
+        pass
+
+    if not signals:
+        return None
+    try:
+        mtime = int(folder.stat().st_mtime)
+    except OSError:
+        mtime = 0
+    return {
+        "folder": str(folder),
+        "name": folder.name,
+        "code": clean_part(folder.name)[:10].upper() or "EXP1",
+        "kind": "candidate",
+        "animals": animals_n,
+        "videos": videos_n,
+        "signals": signals,
+        "mtime": mtime,
+    }
+
+
+def _default_scan_roots() -> list[Path]:
+    home = Path.home()
+    candidates = [
+        Path.cwd(),
+        Path.cwd().parent,
+        home / "Dokumentumok",
+        home / "Documents",
+        home / "Asztal",
+        home / "Desktop",
+        home / "Downloads",
+        home / "Letöltések",
+        home / "MouseKinetics",
+    ]
+    out: list[Path] = []
+    seen: set[str] = set()
+    for c in candidates:
+        try:
+            r = c.expanduser().resolve()
+        except OSError:
+            continue
+        k = str(r)
+        if k not in seen and r.is_dir():
+            seen.add(k)
+            out.append(r)
+    return out
+
+
+def discover_projects(
+    roots: Optional[list[Path]] = None,
+    max_depth: int = 3,
+    time_budget_s: float = 1.2,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Suggest recent projects first, then shallow-scan user folders for existing or recognisable projects."""
+    found: dict[str, dict[str, Any]] = {}
+    recent_order: list[str] = []
+
+    for rp in recent_projects():
+        info = detect_project_folder(rp)
+        if info is not None:
+            info["source"] = "recent"
+            found[info["folder"]] = info
+            recent_order.append(info["folder"])
+
+    scan_roots = _default_scan_roots() if roots is None else [Path(r).expanduser().resolve() for r in roots if Path(r).is_dir()]
+    deadline = time.monotonic() + time_budget_s
+    queue: deque[tuple[Path, int]] = deque((r, 0) for r in scan_roots)
+    visited: set[str] = set()
+
+    while queue and time.monotonic() < deadline and len(found) < limit * 2:
+        cur, depth = queue.popleft()
+        key = str(cur)
+        if key in visited:
+            continue
+        visited.add(key)
+        if cur.name.startswith(".") or cur.name in _SKIP_DIRS or _is_code_repo(cur):
+            continue
+
+        if key not in found:
+            info = detect_project_folder(cur)
+            if info is not None:
+                info["source"] = "discovered"
+                found[key] = info
+                continue  # projects are not nested inside projects
+
+        if depth >= max_depth:
+            continue
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                    if entry.name.startswith(".") or entry.name in _SKIP_DIRS:
+                        continue
+                    queue.append((Path(entry.path), depth + 1))
+        except OSError:
+            continue
+
+    rec_rank = {p: idx for idx, p in enumerate(recent_order)}
+    items = list(found.values())
+    items.sort(
+        key=lambda it: (
+            0 if it["source"] == "recent" else 1,
+            rec_rank.get(it["folder"], 999) if it["source"] == "recent" else (0 if it["kind"] == "project" else 1),
+            -int(it.get("mtime") or 0),
+        )
+    )
+    return items[:limit]
+
+
+def init_existing_project(folder: Path) -> Project:
+    """Create ``mousekinetics_project.json`` inside a recognised folder without disturbing existing files."""
+    folder = Path(folder).expanduser().resolve()
+    if (folder / PROJECT_FILE).is_file():
+        return open_project(folder)
+
+    tests_found: list[str] = []
+    sessions_found: list[str] = []
+    res_dir = folder / "eredmenyek"
+    if res_dir.is_dir():
+        for td in sorted(res_dir.iterdir()):
+            if td.is_dir() and clean_part(td.name):
+                tkey = clean_part(td.name)
+                if tkey not in tests_found:
+                    tests_found.append(tkey)
+                for sd in sorted(td.iterdir()):
+                    if sd.is_dir() and clean_part(sd.name) and sd.name not in sessions_found:
+                        sessions_found.append(sd.name)
+
+    rec_dir = folder / "felvetelek"
+    if rec_dir.is_dir():
+        for f in sorted(rec_dir.rglob("*")):
+            if f.is_file() and f.suffix.lower() in _VIDEO_EXTS:
+                parsed = parse_filename(f.name)
+                if parsed:
+                    if parsed.test and parsed.test not in tests_found:
+                        tests_found.append(parsed.test)
+                    if parsed.time and parsed.time not in sessions_found:
+                        sessions_found.append(parsed.time)
+
+    tests = tests_found or ["letra", "hotpad"]
+    sessions = [{"name": s, "date": ""} for s in sessions_found] or [{"name": "1. mérés", "date": dt.date.today().isoformat()}]
+    code = clean_part(folder.name)[:10].upper() or "EXP1"
+    return create_project(folder, folder.name, code, tests, sessions)

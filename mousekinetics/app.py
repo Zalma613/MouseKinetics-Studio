@@ -7,6 +7,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Optional
@@ -39,7 +40,10 @@ from .core.project import (
     LADDER_MODEL_FILE,
     Project,
     create_project,
+    discover_projects,
+    init_existing_project,
     open_project,
+    remember_project,
     update_settings,
 )
 from .modules.analysis import calib_link
@@ -149,6 +153,11 @@ class CreateReq(SettingsReq):
     folder: str
 
 
+@app.get("/api/projects/discover")
+def projects_discover() -> dict[str, Any]:
+    return {"projects": discover_projects()}
+
+
 @app.post("/api/project/open")
 def project_open(req: OpenReq) -> dict[str, Any]:
     try:
@@ -158,7 +167,24 @@ def project_open(req: OpenReq) -> dict[str, Any]:
     _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
+    remember_project(p.folder)
     _start_backup()
+    return _project_json(p)
+
+
+@app.post("/api/project/adopt")
+def project_adopt(req: OpenReq) -> dict[str, Any]:
+    try:
+        p = init_existing_project(Path(req.folder))
+    except (FileNotFoundError, FileExistsError, OSError, ValueError) as exc:
+        raise _bad(exc) from exc
+    _release_camera()
+    with _LOCK:
+        _STATE["project"] = p
+    remember_project(p.folder)
+    _start_backup()
+    audit.log(p.folder, "projekt", {"name": p.name, "code": p.code, "tests": list(p.tests),
+                                    "sessions": [s.key for s in p.sessions], "environment": audit.environment()})
     return _project_json(p)
 
 
@@ -173,6 +199,7 @@ def project_create(req: CreateReq) -> dict[str, Any]:
     _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
+    remember_project(p.folder)
     _start_backup()
     audit.log(p.folder, "projekt", {"name": p.name, "code": p.code, "tests": list(p.tests),
                                     "sessions": [s.key for s in p.sessions], "environment": audit.environment()})
@@ -182,6 +209,144 @@ def project_create(req: CreateReq) -> dict[str, Any]:
 @app.get("/api/project")
 def project_get() -> dict[str, Any]:
     return _project_json(_project())
+
+
+def _subject_is_reviewed(s: dict[str, Any]) -> bool:
+    if s.get("open", 0) > 0:
+        return False
+    if (s.get("confirmed", 0) + s.get("rejected", 0) + s.get("added", 0)) > 0:
+        return True
+    if s.get("found", 0) > 0:
+        return True
+    folder = s.get("folder")
+    return bool(folder and (Path(folder) / review.REVIEW_FILE).is_file())
+
+
+@app.get("/api/home/summary")
+def home_summary() -> dict[str, Any]:
+    with _LOCK:
+        p = _STATE["project"]
+    if p is None:
+        return {
+            "open": False, "animals": 0, "recordings": 0, "analyzed": 0,
+            "reviewed": 0, "calibrations": 0, "active_jobs": 0, "steps": {},
+        }
+    _, rows = p.animals()
+    animals_n = len(included(rows))
+    items = ana_inv.scan(p)
+    rec_n = len(items)
+    ana_n = sum(1 for i in items if i["status"] == "elemezve")
+    cal_dir = p.folder / CALIB_DIR
+    calibs = len(list(cal_dir.glob("*.json"))) if cal_dir.is_dir() else 0
+    rev_subs = review.subjects(p)
+    rev_n = sum(1 for s in rev_subs if _subject_is_reviewed(s))
+    active_jobs = sum(1 for j in _JOBS.status()["jobs"] if j["state"] in ("sorban", "fut"))
+    stats_ready = (p.folder / "statisztika" / "osszefoglalo.json").is_file()
+    export_ready = (p.folder / "export" / "export.json").is_file()
+    journal_ready = (p.folder / "naplo.csv").is_file()
+    audit_ready = (p.folder / "jegyzokonyv.jsonl").is_file()
+    steps = {
+        "projekt": "done" if animals_n > 0 else "",
+        "elokeszites": "done" if (rec_n > 0 or calibs > 0 or ana_n > 0) else "",
+        "felvetel": "done" if (rec_n > 0 or ana_n > 0) else "",
+        "kalibracio": "done" if calibs > 0 else "optional",
+        "elemzes": "done" if ana_n > 0 else "",
+        "atnezes": "done" if rev_n > 0 else "",
+        "statisztika": "done" if stats_ready else "",
+        "naplo": "done" if journal_ready else "",
+        "export": "done" if export_ready else "",
+        "jegyzokonyv": "done" if audit_ready else "",
+    }
+    return {
+        "open": True,
+        "animals": animals_n,
+        "recordings": rec_n,
+        "analyzed": ana_n,
+        "reviewed": rev_n,
+        "calibrations": calibs,
+        "active_jobs": active_jobs,
+        "steps": steps,
+    }
+
+
+def _progress_matrix(p: Project) -> dict[str, Any]:
+    _, raw_rows = p.animals()
+    rows = included(raw_rows)
+    items = ana_inv.scan(p)
+    rev_subs = review.subjects(p)
+
+    def _sess_key(val: str) -> str:
+        s = p.session(val)
+        return s.key if s is not None else clean_part(val)
+
+    rec_status: dict[tuple[str, str, str], str] = {}
+    for it in items:
+        aid = str(it.get("animal") or "").upper()
+        test = str(it.get("test") or "")
+        skey = _sess_key(str(it.get("session") or ""))
+        if not (aid and test and skey):
+            continue
+        k = (aid, test, skey)
+        cur = rec_status.get(k)
+        st = "analyzed" if it.get("status") == "elemezve" else "recorded"
+        if cur != "analyzed":
+            rec_status[k] = st
+
+    rev_info: dict[tuple[str, str, str], tuple[bool, str]] = {}
+    for sub in rev_subs:
+        k = (str(sub["animal"]).upper(), str(sub["test"]), _sess_key(str(sub["session"])))
+        prev_done, prev_folder = rev_info.get(k, (False, ""))
+        done = prev_done or _subject_is_reviewed(sub)
+        folder = prev_folder or str(sub.get("folder") or "")
+        rev_info[k] = (done, folder)
+
+    animals_out: list[dict[str, Any]] = []
+    totals: dict[str, dict[str, int]] = {
+        t: {"total": 0, "recorded": 0, "analyzed": 0, "reviewed": 0}
+        for t in p.tests
+    }
+    for r in rows:
+        aid = r["Egyed_ID"]
+        cells: dict[str, dict[str, dict[str, str]]] = {}
+        for test in p.tests:
+            test_cells: dict[str, dict[str, str]] = {}
+            for s in p.sessions:
+                if s.date and not active_on(r, s.date):
+                    test_cells[s.key] = {"state": "inactive", "folder": ""}
+                    continue
+                k = (aid.upper(), test, s.key)
+                rev_done, folder = rev_info.get(k, (False, ""))
+                r_st = rec_status.get(k, "")
+                if rev_done:
+                    cell_state = "reviewed"
+                elif r_st == "analyzed" or folder:
+                    cell_state = "analyzed"
+                elif r_st == "recorded":
+                    cell_state = "recorded"
+                else:
+                    cell_state = "missing"
+                test_cells[s.key] = {"state": cell_state, "folder": folder}
+                totals[test]["total"] += 1
+                if cell_state in ("recorded", "analyzed", "reviewed"):
+                    totals[test]["recorded"] += 1
+                if cell_state in ("analyzed", "reviewed"):
+                    totals[test]["analyzed"] += 1
+                if cell_state == "reviewed":
+                    totals[test]["reviewed"] += 1
+            cells[test] = test_cells
+        animals_out.append({"id": aid, "group": r.get("Csoport", ""), "cells": cells})
+
+    return {
+        "tests": list(p.tests),
+        "sessions": [{"key": s.key, "name": s.name, "date": s.date} for s in p.sessions],
+        "animals": animals_out,
+        "totals": totals,
+    }
+
+
+@app.get("/api/home/matrix")
+def home_matrix() -> dict[str, Any]:
+    return _progress_matrix(_project())
 
 
 @app.put("/api/project/settings")
@@ -642,11 +807,14 @@ class CameraReq(BaseModel):
     index: int = Field(default=0, ge=0, le=16)
     width: int = Field(default=1920, ge=160, le=7680)
     height: int = Field(default=1080, ge=120, le=4320)
-    fps: float = Field(default=30.0, ge=1, le=240)
+    fps: float = Field(default=60.0, ge=1, le=240)
     stop_on_same_card: bool = True
     max_seconds: float = Field(default=600.0, ge=5, le=7200)
     watch: bool = False  # card search starts only when the assistant starts it
     moving_camera: bool = False
+    live_analysis: bool = False
+    live_mode: str = "ladder"
+    auto_analyze: bool = False
 
 
 @app.post("/api/record/camera")
@@ -655,6 +823,8 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
     _release_camera()
     folder = p.folder
     markers = _setup(p).dictionary if p.ladder else None  # the ladder check also counts markers once set up
+    eng = ana_engine.find_engine()
+
     def animal_info(aid: str) -> dict[str, Any]:
         try:
             rows = p.animals()[1]
@@ -665,9 +835,36 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
             return {"exists": False, "active": True, "text": ""}
         return {"exists": True, "active": active_on(row, dt.date.today().isoformat()), "text": animal_status_text(row)}
 
-    settings = rec.RecSettings(project_code=p.code, folder=folder, stop_on_same_card=req.stop_on_same_card,
-                               max_seconds=req.max_seconds, moving_camera=req.moving_camera, marker_dictionary=markers,
-                               animal_info=animal_info)
+    def on_saved(rec_obj: rec.Recording, path: Path) -> str:
+        cur_eng = ana_engine.find_engine()
+        if cur_eng is None or ana_engine.missing_packages(cur_eng.python):
+            return "elemző csomagok hiányoznak"
+        test = rec_obj.test
+        if test not in ana_inv.KINDS:
+            return ""
+        cur_rec = _REC["recorder"]
+        is_mov = bool(cur_rec and cur_rec.settings.moving_camera)
+        kind = "hotpad" if test == "hotpad" else ("letra-mozgo" if is_mov else "letra")
+        if kind not in [k for k, _ in ana_inv.KINDS[test]]:
+            kind = ana_inv.KINDS[test][0][0]
+        known = {str(Path(i["path"]).resolve()): i for i in ana_inv.scan(p)}
+        item = known.get(str(path.resolve())) or {
+            "path": str(path), "name": path.name, "test": test, "session": rec_obj.session,
+            "animal": rec_obj.animal, "trial": 1, "status": "új",
+        }
+        job = _JOBS.submit(
+            cur_eng, kind, test, rec_obj.session, [item], ana_inv.out_dir(p, test, rec_obj.session),
+            {"runs": 3, "gate_cm": 60.0, "cutoff_s": 30.0, "score_cap_s": 20.0},
+        )
+        return f"#{job.id} {rec_obj.animal} ({kind})"
+
+    settings = rec.RecSettings(
+        project_code=p.code, folder=folder, stop_on_same_card=req.stop_on_same_card,
+        max_seconds=req.max_seconds, moving_camera=req.moving_camera, marker_dictionary=markers,
+        live_analysis=req.live_analysis, live_mode=req.live_mode, auto_analyze=req.auto_analyze,
+        engine_folder=eng.folder if eng else None, on_recording_saved=on_saved,
+        animal_info=animal_info,
+    )
     r = rec.Recorder(settings, lambda key: folder / REC_DIR / key)
     r.watching = req.watch
     try:
@@ -690,6 +887,9 @@ class RecSettingsReq(BaseModel):
     stop_on_same_card: bool = True
     max_seconds: float = Field(default=600.0, ge=5, le=7200)
     moving_camera: bool = False
+    live_analysis: bool = False
+    live_mode: str = "ladder"
+    auto_analyze: bool = False
 
 
 @app.post("/api/record/settings")
@@ -699,7 +899,12 @@ def record_settings(req: RecSettingsReq) -> dict[str, Any]:
         r.settings.stop_on_same_card = req.stop_on_same_card
         r.settings.max_seconds = req.max_seconds
         r.settings.moving_camera = req.moving_camera
+        r.settings.live_analysis = req.live_analysis
+        r.settings.live_mode = "hotpad" if req.live_mode == "hotpad" else "ladder"
+        r.settings.auto_analyze = req.auto_analyze
         r.quality.settings.moving_camera = req.moving_camera
+    r.live_analyzer.set_enabled(req.live_analysis)
+    r.live_analyzer.set_mode(req.live_mode)
     return r.status()
 
 
@@ -905,6 +1110,116 @@ def analysis_identify(req: PathsReq) -> dict[str, Any]:
             ana_inv.remember_card(p, path, res["card"])
             found += 1
     return {**_videos_json(p), "found": found, "checked": len(req.paths)}
+
+
+def _match_imported_video(
+    p: Project, dest: Path, default_test: str, default_session: str, default_animal: str
+) -> tuple[str, dict[str, Any]]:
+    """Try strict filename -> QR ID card -> loose filename token matching."""
+    parsed = parse_filename(dest.name)
+    if parsed is not None:
+        return "fájlnév", {"animal": parsed.animal, "test": parsed.test, "session": parsed.time}
+
+    try:
+        res = calib.scan_id_card(dest)
+    except Exception:  # noqa: BLE001 - unreadable/tiny clips still keep loose matching
+        res = {}
+    if res.get("found") and isinstance(res.get("card"), dict):
+        card = res["card"]
+        ana_inv.remember_card(p, str(dest.resolve()), card, how="QR-kártya")
+        return "QR-kártya", {"animal": card.get("animal", ""), "test": card.get("test", ""), "session": card.get("time", "")}
+
+    tokens = [tok for tok in re.split(r"[^A-Za-z0-9]+", dest.stem) if tok]
+    low_tokens = [t.lower() for t in tokens]
+
+    matched_animal = ""
+    _, rows = p.animals()
+    # Match longest animal IDs first so e.g. 'B14' does not lose to 'B1'
+    ids = sorted([str(r.get("Egyed_ID", "")).strip() for r in rows if r.get("Egyed_ID")], key=len, reverse=True)
+    for aid in ids:
+        if aid.lower() in low_tokens or clean_part(aid).lower() in low_tokens:
+            matched_animal = aid
+            break
+    if not matched_animal and default_animal.strip():
+        matched_animal = clean_part(default_animal)
+
+    matched_test = ""
+    if any(t in ("letra", "ladder") for t in low_tokens):
+        matched_test = "letra"
+    elif any(t in ("hotpad", "hotplate") for t in low_tokens):
+        matched_test = "hotpad"
+    else:
+        for t in p.tests:
+            if t.lower() in low_tokens:
+                matched_test = t
+                break
+    if not matched_test:
+        dt_clean = clean_part(default_test)
+        matched_test = dt_clean if dt_clean in p.tests else (p.tests[0] if p.tests else "")
+
+    matched_session = ""
+    for s in p.sessions:
+        cand = {s.key.lower(), clean_part(s.name).lower()}
+        if any(tok in cand for tok in low_tokens):
+            matched_session = s.key
+            break
+    if not matched_session:
+        ds = p.session(default_session) if default_session else None
+        matched_session = ds.key if ds is not None else (p.sessions[0].key if p.sessions else "")
+
+    if matched_animal and matched_test and matched_session:
+        card_meta = {"animal": matched_animal, "test": matched_test, "time": matched_session, "round": p.code}
+        ana_inv.remember_card(p, str(dest.resolve()), card_meta, how="fájlnév (felismerve)")
+        return "fájlnév (felismerve)", {"animal": matched_animal, "test": matched_test, "session": matched_session}
+    return "ismeretlen", {}
+
+
+@app.post("/api/analysis/import-video")
+async def analysis_import_video(
+    request: Request, filename: str, test: str = "", session: str = "", animal: str = ""
+) -> dict[str, Any]:
+    """Stream one dropped/picked video file into ``felvetelek/`` and auto-match animal/test/session."""
+    p = _project()
+    base = Path(filename or "").name.strip()
+    if not base:
+        raise HTTPException(status_code=400, detail="Hiányzó fájlnév")
+    ext = Path(base).suffix.lower()
+    if ext not in ana_inv.VIDEO_EXTS:
+        raise HTTPException(status_code=400, detail="Ez nem videófájl (mov, mp4, avi, mkv, mts)")
+
+    sess_obj = p.session(session) if session else None
+    sub_dir = sess_obj.key if sess_obj is not None else "import"
+    target_dir = p.folder / REC_DIR / sub_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    stem = Path(base).stem
+    dest = target_dir / f"{stem}{ext}"
+    idx = 2
+    while dest.exists():
+        dest = target_dir / f"{stem}_{idx}{ext}"
+        idx += 1
+
+    tmp = target_dir / f".{dest.name}.{os.getpid()}.part"
+    size = 0
+    try:
+        with tmp.open("wb") as fh:
+            async for chunk in request.stream():
+                if chunk:
+                    fh.write(chunk)
+                    size += len(chunk)
+        if size == 0:
+            raise HTTPException(status_code=400, detail="A feltöltött videófájl üres")
+        tmp.replace(dest)
+    except HTTPException:
+        tmp.unlink(missing_ok=True)
+        raise
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"Nem menthető: {exc}") from exc
+
+    matched_by, meta = await asyncio.to_thread(_match_imported_video, p, dest, test, session, animal)
+    audit.log(p.folder, "import", {"file": dest.name, "matched_by": matched_by, "animal": meta.get("animal", "")})
+    return {"file": dest.name, "path": str(dest.resolve()), "matched_by": matched_by, **meta, **_videos_json(p)}
 
 
 class RunReq(BaseModel):

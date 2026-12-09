@@ -47,7 +47,7 @@ def schema_for(mode: str) -> tuple[list[str], list[str], list[tuple[int, int]]]:
 
 
 def project_root_of(folder: Path) -> Optional[Path]:
-    for par in folder.parents:
+    for par in (folder, *folder.parents):
         if (par / "mousekinetics_project.json").is_file():
             return par
     return None

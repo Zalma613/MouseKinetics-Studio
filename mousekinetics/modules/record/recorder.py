@@ -29,6 +29,7 @@ import numpy as np
 
 from ...core.naming import RecordingName
 from ..prep.qr_cards import Card, parse_card_payload
+from .live_analyzer import LiveAnalyzer
 from .quality import QualityMonitor, QualitySettings
 
 LOG_FILE = "felvetelek.csv"
@@ -42,13 +43,19 @@ class FrameSource(Protocol):
 
 
 class CameraSource:
-    def __init__(self, index: int, width: int = 1920, height: int = 1080, fps: float = 30.0) -> None:
+    def __init__(self, index: int, width: int = 1920, height: int = 1080, fps: float = 60.0) -> None:
         self.cap = cv2.VideoCapture(index)
         if not self.cap.isOpened():
             raise RuntimeError(f"a(z) {index + 1}. kamera nem nyitható meg; macOS-en engedélyezd a kamerát a Rendszerbeállítások > Adatvédelem > Kamera alatt annak az alkalmazásnak, amelyből a programot indítottad")
+        if float(fps) >= 60.0:
+            # High-speed USB webcams usually require MJPG for 60 / 120 fps capture
+            self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         self.cap.set(cv2.CAP_PROP_FPS, fps)
+        self.requested_fps = float(fps)
+        self.width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH) or width)
+        self.height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or height)
         self._fps = float(self.cap.get(cv2.CAP_PROP_FPS) or fps) or fps
 
     def read(self) -> tuple[bool, Optional[np.ndarray]]:
@@ -88,8 +95,30 @@ def list_cameras(max_index: int = 6) -> list[dict[str, Any]]:
                     frame = f
             if frame is None:
                 continue
-            out.append({"index": i, "label": f"Kamera {i + 1}", "width": int(frame.shape[1]), "height": int(frame.shape[0]),
-                        "thumb": _thumb_data_url(frame)})
+            cur_fps = round(float(cap.get(cv2.CAP_PROP_FPS) or 0.0), 1)
+            max_fps = max(cur_fps, 60.0 if cur_fps >= 55.0 else cur_fps)
+            # Probe high-speed capability briefly at 720p MJPG
+            try:
+                ow = float(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or frame.shape[1])
+                oh = float(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or frame.shape[0])
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                for cand in (60.0, 120.0):
+                    cap.set(cv2.CAP_PROP_FPS, cand)
+                    got = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+                    if got >= cand * 0.9:
+                        max_fps = max(max_fps, round(got, 1))
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, ow)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, oh)
+            except Exception:  # noqa: BLE001
+                pass
+            out.append({
+                "index": i, "label": f"Kamera {i + 1}",
+                "width": int(frame.shape[1]), "height": int(frame.shape[0]),
+                "fps": cur_fps, "max_fps": round(max_fps, 1),
+                "thumb": _thumb_data_url(frame),
+            })
         finally:
             cap.release()
     return out
@@ -106,6 +135,11 @@ class RecSettings:
     moving_camera: bool = False  # a tracking camera: its movement is not a fault
     marker_dictionary: Optional[str] = None  # ArUco dictionary of the project's ladder markers, if any
     quality_every_s: float = 0.5
+    live_analysis: bool = False
+    live_mode: str = "ladder"  # ladder | hotpad
+    auto_analyze: bool = False
+    engine_folder: Optional[Path] = None
+    on_recording_saved: Optional[Callable[[Recording, Path], Any]] = None
     # animal ID -> {"exists", "active", "text"}: is the card's animal in the table and still in the experiment
     animal_info: Optional[Callable[[str], Optional[dict]]] = None
 
@@ -159,7 +193,16 @@ class Recorder:
         self.quality = QualityMonitor()
         self.quality_state: Optional[dict[str, Any]] = None
         self.unknown_animal = ""
-        self.fps = 30.0
+        self.fps = 60.0
+        self.requested_fps = 60.0
+        self.frame_size = (0, 0)
+        self.live_analyzer = LiveAnalyzer(
+            project_root=settings.folder,
+            engine_folder=settings.engine_folder,
+            mode=settings.live_mode,
+        )
+        self.live_analyzer.set_enabled(settings.live_analysis)
+        self.last_auto_job = ""
         self._stop_evt = threading.Event()
         self._threads: list[threading.Thread] = []
         self._qr = cv2.QRCodeDetector()
@@ -168,14 +211,17 @@ class Recorder:
     def start(self, source: FrameSource) -> None:
         self.stop_camera()
         self.source = source
-        self.fps = max(1.0, min(120.0, float(getattr(source, "fps", 30.0) or 30.0)))
+        self.fps = max(1.0, min(240.0, float(getattr(source, "fps", 60.0) or 60.0)))
+        self.requested_fps = float(getattr(source, "requested_fps", self.fps) or self.fps)
+        self.frame_size = (int(getattr(source, "width", 0) or 0), int(getattr(source, "height", 0) or 0))
         self.quality = QualityMonitor(QualitySettings(moving_camera=self.settings.moving_camera), nominal_fps=self.fps,
                                       marker_dictionary=self.settings.marker_dictionary)
         self._fps_probe = []
         self._stop_evt.clear()
         self._set_idle()
         self._threads = [threading.Thread(target=self._capture_loop, daemon=True),
-                         threading.Thread(target=self._detect_loop, daemon=True)]
+                         threading.Thread(target=self._detect_loop, daemon=True),
+                         threading.Thread(target=self._live_analysis_loop, daemon=True)]
         for t in self._threads:
             t.start()
 
@@ -210,6 +256,8 @@ class Recorder:
             now = time.monotonic()
             with self.lock:
                 self.latest, self.latest_t = frame, now
+                if not self.frame_size[0]:
+                    self.frame_size = (int(frame.shape[1]), int(frame.shape[0]))
                 self.quality.frame_arrived(now)
                 if len(self._fps_probe) < 40:  # measure the real frame rate on the first frames
                     self._fps_probe.append(now)
@@ -252,6 +300,23 @@ class Recorder:
             payload = self._decode(frame)
             with self.lock:
                 self.on_card(payload, time.monotonic())
+
+    def _live_analysis_loop(self) -> None:
+        last_t = 0.0
+        while not self._stop_evt.is_set():
+            with self.lock:
+                enabled = self.settings.live_analysis
+                frame = self.latest.copy() if (enabled and self.latest is not None) else None
+                t = self.latest_t
+            if not enabled:
+                time.sleep(0.15)
+                continue
+            if frame is None or t == last_t:
+                time.sleep(0.03)
+                continue
+            last_t = t
+            self.live_analyzer.process_frame(frame, time.monotonic())
+            time.sleep(0.10)
 
     def _decode(self, frame: np.ndarray) -> Optional[str]:
         small = frame
@@ -346,6 +411,7 @@ class Recorder:
                         trigger=trigger, started=dt.datetime.now().isoformat(timespec="seconds"))
         self.active = _Active(rec, writer, path, payload, now, now)
         self.quality.start_recording()
+        self.live_analyzer.reset_recording()
         self.state = "recording"
         self.message = f"Felvétel: {animal} · {test} · {session}"
 
@@ -360,9 +426,23 @@ class Recorder:
         self.history.insert(0, a.rec)
         self._append_log(a.rec)
         threading.Thread(target=self._audit, args=(a.rec, a.path), daemon=True).start()
+        if self.settings.auto_analyze and self.settings.on_recording_saved is not None:
+            threading.Thread(target=self._trigger_auto_analysis, args=(a.rec, a.path), daemon=True).start()
         self.active = None
         if self.source is not None:
             self._set_idle(f"Mentve: {Path(a.rec.file).name} ({reason}). ")
+
+    def _trigger_auto_analysis(self, rec: Recording, path: Path) -> None:
+        if self.settings.on_recording_saved is None:
+            return
+        try:
+            msg = self.settings.on_recording_saved(rec, path)
+            if msg:
+                with self.lock:
+                    self.last_auto_job = str(msg)
+        except Exception as exc:  # noqa: BLE001
+            with self.lock:
+                self.last_auto_job = f"error: {exc}"
 
     def _audit(self, rec: Recording, path: Path) -> None:
         from ...core import audit  # noqa: PLC0415
@@ -422,14 +502,23 @@ class Recorder:
     def status(self) -> dict[str, Any]:
         with self.lock:
             a = self.active
+            fw, fh = self.frame_size
+            if (not fw or not fh) and self.latest is not None:
+                fh, fw = self.latest.shape[:2]
             return {
                 "state": self.state, "message": self.message, "warning": self.warning, "watching": self.watching,
-                "fps": round(self.fps, 2),
+                "fps": round(self.fps, 2), "requested_fps": round(self.requested_fps, 1),
+                "width": fw, "height": fh,
                 "recording": None if a is None else {**a.rec.__dict__, "seconds": round(a.rec.seconds, 1)},
                 "last_card": None if self.last_card is None else self.last_card.__dict__,
                 "history": [r.__dict__ for r in self.history[:50]],
                 "settings": {"stop_on_same_card": self.settings.stop_on_same_card, "max_seconds": self.settings.max_seconds,
-                             "moving_camera": self.settings.moving_camera},
+                             "moving_camera": self.settings.moving_camera,
+                             "live_analysis": self.settings.live_analysis,
+                             "live_mode": self.settings.live_mode,
+                             "auto_analyze": self.settings.auto_analyze},
+                "live_analysis": self.live_analyzer.status(),
+                "last_auto_job": self.last_auto_job,
                 "quality": self.quality_state, "reference_set": self.quality.reference is not None,
                 "unknown_animal": self.unknown_animal,
             }
@@ -439,10 +528,14 @@ class Recorder:
             frame = None if self.latest is None else self.latest.copy()
             rec = self.active is not None
             elapsed = self.active.rec.seconds if self.active else 0.0
+            live_on = self.settings.live_analysis
         if frame is None:
             return None
-        f = min(1.0, max_w / frame.shape[1])
+        oh, ow = frame.shape[:2]
+        f = min(1.0, max_w / ow)
         img = cv2.resize(frame, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else frame
+        if live_on:
+            self.live_analyzer.draw_overlay(img, ow, oh)
         if rec:
             cv2.circle(img, (22, 22), 9, (40, 40, 230), -1, cv2.LINE_AA)
             cv2.putText(img, f"REC {int(elapsed // 60):02d}:{int(elapsed % 60):02d}", (38, 29), cv2.FONT_HERSHEY_SIMPLEX, 0.7,

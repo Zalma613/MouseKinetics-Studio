@@ -12,6 +12,7 @@ const TEST_LABELS = { letra: "Létra", hotpad: "Hotpad" };
 const COL_PLACEHOLDERS = { Egyed_ID: "pl. A1", Csoport: "pl. Kontroll", Megjegyzes: "", Dozis: "pl. 0" };
 const state = {
   project: null, columns: [], rows: [], presets: {}, saving: false, mode: "create",
+  matrix: null, matrixTest: "",
   today: (() => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); })(),
 };
 
@@ -76,6 +77,7 @@ async function downloadPdf(path, body, statusId, fallbackName) {
 /* ---------------------------------------------------------------- step gates */
 // A step opens only when what it needs exists; otherwise it is greyed out with the reason.
 const STEP_INFO = {
+  home: { label: "Főmenü", ready: "Áttekintés" },
   projekt: { label: "Projekt" },
   elokeszites: { label: "Előkészítés", ready: "Kártyák, markerek" },
   felvetel: { label: "Felvétel", ready: "Kamera, QR-indítás" },
@@ -90,11 +92,11 @@ const STEP_INFO = {
 
 function lockReason(step) {
   const info = STEP_INFO[step];
-  if (step === "projekt") return null;
+  if (step === "home" || step === "projekt") return null;
   if (!state.project) return "Előbb nyiss meg vagy hozz létre egy projektet";
   const animals = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r)).length;
   if (!animals) return "Írj be legalább egy állatot az állattáblába";
-  if (info.planned) return "Tervezett, egy következő verzióban";
+  if (info && info.planned) return "Tervezett, egy következő verzióban";
   return null;
 }
 
@@ -105,7 +107,7 @@ function updateGates() {
     btn.disabled = Boolean(why);
     btn.title = why || "";
     const st = btn.querySelector(".step-state");
-    if (step === "projekt") continue;
+    if (step === "home" || step === "projekt") continue;
     if (STEP_INFO[step].planned) st.textContent = "Tervezett";
     else if (why) st.textContent = state.project ? "Állat kell hozzá" : "Projekt kell hozzá";
     else if (step === "felvetel" && rc.status && rc.status.state === "recording") st.textContent = "Felvétel folyamatban";
@@ -113,6 +115,11 @@ function updateGates() {
     else if (step === "felvetel" && rc.status && rc.status.state === "preview") st.textContent = "Előnézet";
     else if (step === "kalibracio" && cal.saved.length) st.textContent = `${cal.saved.length} mentett kalibráció`;
     else st.textContent = STEP_INFO[step].ready;
+  }
+  for (const card of document.querySelectorAll("#homeDashboard .home-card[data-goto]")) {
+    const why = lockReason(card.dataset.goto);
+    card.disabled = Boolean(why);
+    card.title = why || "";
   }
   for (const nav of document.querySelectorAll(".page-foot")) {
     const next = nav.querySelector(".btn-next");
@@ -169,6 +176,8 @@ function showPage(name) {
   }
   for (const page of document.querySelectorAll(".page")) page.classList.toggle("hidden", page.id !== `page-${name}`);
   window.scrollTo(0, 0);
+  if (name === "home") loadHomeSummary();
+  else if (state.project) loadHomeSummary();
   if (name === "elemzes") loadAnalysis();
   if (name === "atnezes" && state.project) loadReviewSubjects();
   if (name === "statisztika" && state.project) loadStats();
@@ -180,6 +189,195 @@ function showPage(name) {
     h.tabIndex = -1;
     h.focus({ preventScroll: true });
   }
+}
+
+function applyStepStates(steps = {}) {
+  for (const btn of document.querySelectorAll(".step[data-page]")) {
+    const val = steps[btn.dataset.page];
+    if (val) btn.dataset.state = val;
+    else delete btn.dataset.state;
+  }
+  for (const card of document.querySelectorAll("#homeDashboard .home-card[data-goto]")) {
+    const val = steps[card.dataset.goto];
+    if (val) card.dataset.state = val;
+    else delete card.dataset.state;
+  }
+}
+
+function renderSuggestedList(container, projects) {
+  container.innerHTML = "";
+  for (const proj of projects) {
+    const isCand = proj.kind === "candidate";
+    const card = el("div", { className: "suggested-card" });
+    card.dataset.kind = proj.kind;
+    const top = el("div", { className: "suggested-card-top" });
+    top.append(
+      el("strong", { textContent: isCand ? proj.name : `${proj.name} (${proj.code})` }),
+      el("span", { className: "suggested-badge", textContent: isCand ? "Felismert mappa" : (proj.source === "recent" ? "Legutóbbi" : "Projekt") }),
+    );
+    const metaParts = [];
+    if (proj.animals) metaParts.push(`${proj.animals} állat`);
+    if (proj.videos) metaParts.push(`${proj.videos} videó`);
+    if (isCand && proj.signals && proj.signals.length) metaParts.push(proj.signals.slice(0, 3).join(", "));
+    const btn = el("button", {
+      type: "button",
+      className: "btn btn-quiet",
+      textContent: isCand ? "Projektként megnyitás" : "Megnyitás",
+    });
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const endpoint = isCand ? "/api/project/adopt" : "/api/project/open";
+        const p = await (await api(endpoint, { method: "POST", body: JSON.stringify({ folder: proj.folder }) })).json();
+        applyProject(p);
+        setStatus("stOpen", "");
+      } catch (err) {
+        setStatus("stOpen", err.message, "error");
+        btn.disabled = false;
+      }
+    });
+    card.append(
+      top,
+      el("span", { className: "suggested-path", textContent: proj.folder }),
+      el("span", { className: "suggested-meta", textContent: metaParts.join(" · ") || "MouseKinetics mappa" }),
+      btn,
+    );
+    container.appendChild(card);
+  }
+}
+
+async function loadSuggestedProjects() {
+  if (state.project) return;
+  try {
+    const { projects } = await (await api("/api/projects/discover")).json();
+    const list = projects || [];
+    $("homeSuggested").classList.toggle("hidden", !list.length);
+    $("projSuggested").classList.toggle("hidden", !list.length);
+    renderSuggestedList($("homeSuggestedList"), list);
+    renderSuggestedList($("projSuggestedList"), list);
+  } catch (_) { /* ignore discovery failures */ }
+}
+
+const MATRIX_STATE_LABELS = {
+  reviewed: "Kész",
+  analyzed: "Elemezve",
+  recorded: "Felvéve",
+  missing: "–",
+  inactive: "N/A",
+};
+
+function renderHomeMatrix() {
+  const m = state.matrix;
+  if (!m) return;
+  const tests = m.tests || [];
+  if (!tests.includes(state.matrixTest)) state.matrixTest = tests[0] || "";
+  const test = state.matrixTest;
+
+  const tabs = $("homeMatrixTests");
+  tabs.innerHTML = "";
+  for (const t of tests) {
+    const b = el("button", { type: "button", className: "btn btn-quiet", textContent: TEST_LABELS[t] || t });
+    b.setAttribute("aria-pressed", String(t === test));
+    b.addEventListener("click", () => {
+      state.matrixTest = t;
+      renderHomeMatrix();
+    });
+    tabs.appendChild(b);
+  }
+
+  const tot = (m.totals && m.totals[test]) || { total: 0, recorded: 0, analyzed: 0, reviewed: 0 };
+  $("homeMatrixSummary").textContent = test
+    ? `${tot.recorded}/${tot.total} felvéve · ${tot.analyzed}/${tot.total} elemezve · ${tot.reviewed}/${tot.total} átnézve`
+    : "";
+
+  const empty = !(m.animals && m.animals.length && m.sessions && m.sessions.length && test);
+  $("homeMatrixEmpty").classList.toggle("hidden", !empty);
+  $("tblHomeMatrix").closest(".matrix-wrap").classList.toggle("hidden", empty);
+  if (empty) return;
+
+  const tbl = $("tblHomeMatrix");
+  tbl.innerHTML = "";
+  const thead = tbl.createTHead().insertRow();
+  thead.appendChild(el("th", { scope: "col", textContent: "Állat" }));
+  for (const s of m.sessions) {
+    thead.appendChild(el("th", { scope: "col", textContent: s.name, title: s.date || "" }));
+  }
+
+  const tbody = tbl.createTBody();
+  for (const a of m.animals) {
+    const tr = el("tr");
+    const label = a.group ? `${a.id} (${a.group})` : a.id;
+    tr.appendChild(el("th", { scope: "row", textContent: label }));
+    const tCells = (a.cells && a.cells[test]) || {};
+    for (const s of m.sessions) {
+      const td = el("td");
+      const info = tCells[s.key] || { state: "missing", folder: "" };
+      const btn = el("button", {
+        type: "button",
+        className: "matrix-cell-btn",
+        textContent: MATRIX_STATE_LABELS[info.state] || "–",
+      });
+      btn.dataset.state = info.state;
+      if (info.state === "inactive") {
+        btn.disabled = true;
+      } else {
+        btn.addEventListener("click", () => {
+          if ((info.state === "reviewed" || info.state === "analyzed") && info.folder) {
+            showPage("atnezes");
+            openReview(info.folder);
+          } else if (info.state === "recorded") {
+            showPage("elemzes");
+          } else {
+            showPage("felvetel");
+          }
+        });
+      }
+      td.appendChild(btn);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+}
+
+async function loadHomeMatrix() {
+  if (!state.project) return;
+  try {
+    state.matrix = await (await api("/api/home/matrix")).json();
+    renderHomeMatrix();
+  } catch (_) { /* ignore */ }
+}
+
+async function loadHomeSummary() {
+  const hasProj = Boolean(state.project);
+  $("homeNoProject").classList.toggle("hidden", hasProj);
+  $("homeDashboard").classList.toggle("hidden", !hasProj);
+  $("homeStats").classList.toggle("hidden", !hasProj);
+  $("homeProjBadge").classList.toggle("hidden", !hasProj);
+  $("btnHomeSwitch").classList.toggle("hidden", !hasProj);
+  $("homeSuggested").classList.toggle("hidden", hasProj);
+  $("projSuggested").classList.toggle("hidden", hasProj);
+  if (!hasProj) {
+    $("homeProjSub").textContent = "Nyiss meg egy meglévő projektet, vagy hozz létre újat a kezdéshez.";
+    applyStepStates({});
+    loadSuggestedProjects();
+    return;
+  }
+  $("homeProjBadge").textContent = `${state.project.name} (${state.project.code})`;
+  $("homeProjSub").textContent = state.project.folder;
+  try {
+    const s = await (await api("/api/home/summary")).json();
+    $("homeStatAnimals").textContent = String(s.animals || 0);
+    $("homeStatRecs").textContent = String(s.recordings || 0);
+    $("homeStatAnalyzed").textContent = String(s.analyzed || 0);
+    $("homeStatReviewed").textContent = String(s.reviewed || 0);
+    $("homeStatCalib").textContent = String(s.calibrations || 0);
+    $("homeBadgeProj").textContent = `${s.animals || 0} állat`;
+    $("homeBadgeCal").textContent = String(s.calibrations || 0);
+    $("homeBadgeRev").textContent = String(s.reviewed || 0);
+    $("homeBadgeAna").textContent = s.active_jobs ? `${s.active_jobs} aktív` : `${s.analyzed || 0}/${s.recordings || 0}`;
+    applyStepStates(s.steps || {});
+  } catch (_) { /* ignore */ }
+  loadHomeMatrix();
 }
 
 /* ---------------------------------------------------------------- project settings form */
@@ -259,14 +457,13 @@ function applyProject(p, keepTable = false) {
   $("footProject").textContent = `${p.name} (${p.code})`;
   $("footProject").title = p.folder;
   document.querySelector('[data-state-for="projekt"]').textContent = p.name;
-  document.querySelector('.step[data-page="projekt"]').dataset.state = "done";
   setMode("edit");
   if (!keepTable) fillSettings(p);
 
   const tests = p.tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }));
   const sessions = p.sessions.map((s) => ({ value: s.key, label: s.date ? `${s.name} (${s.date})` : s.name }));
-  for (const id of ["selCardTest", "selNameTest", "selRecTest"]) fillSelect($(id), tests);
-  for (const id of ["selCardSession", "selNameSession", "selRecSession"]) fillSelect($(id), sessions);
+  for (const id of ["selCardTest", "selNameTest", "selRecTest", "selImportTest"]) fillSelect($(id), tests);
+  for (const id of ["selCardSession", "selNameSession", "selRecSession", "selImportSession"]) fillSelect($(id), sessions);
   fillRecAnimals();
   updatePrepAvailability();
   updateCardPreview();
@@ -274,6 +471,7 @@ function applyProject(p, keepTable = false) {
   renderSummary();
   updateGates();
   if (!keepTable) loadCalib();
+  loadHomeSummary();
   loadBackup();
   clearTimeout(bkState.soon);
   bkState.soon = setTimeout(loadBackup, 6000); // the copy runs a few seconds after a change
@@ -874,6 +1072,7 @@ async function loadHealth() {
     $("footVersion").textContent = `v${h.version}`;
     $("footDevice").textContent = h.device.label;
     $("footDevice").title = h.device.label;
+    if ($("homeStatDevice")) $("homeStatDevice").textContent = h.device.label;
     fillSelect($("selArucoDict"), h.aruco_dictionaries.map((d) => ({ value: d, label: d })));
     fillSelect($("selCalDict"), h.aruco_dictionaries.map((d) => ({ value: d, label: d })));
     if (cal.setup) $("selCalDict").value = cal.setup.dictionary;
@@ -930,6 +1129,14 @@ function renderRec(st) {
   $("btnWatch").classList.toggle("btn-primary", !st.watching);
   $("btnRecStop").disabled = !recording;
   $("btnRecReference").classList.toggle("hidden", Boolean(st.settings && st.settings.moving_camera));
+  const s = st.settings || {};
+  $("chkRecLiveAi").checked = Boolean(s.live_analysis);
+  if (s.live_mode) $("selRecLiveMode").value = s.live_mode;
+  $("chkRecAutoAnalyze").checked = Boolean(s.auto_analyze);
+  $("rowRecLiveMode").classList.toggle("hidden", !$("chkRecLiveAi").checked);
+  if (on && st.width && st.fps) {
+    $("camFpsHint").textContent = `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps`;
+  }
   const ql = $("recQuality");
   ql.innerHTML = "";
   for (const c of (st.quality && st.quality.checks) || []) {
@@ -938,6 +1145,29 @@ function renderRec(st) {
     li.append(el("b", { textContent: `${c.label}:` }), document.createTextNode(` ${c.text}`));
     ql.appendChild(li);
   }
+  const liveBar = $("recLiveAiStatus");
+  const la = st.live_analysis || {};
+  liveBar.classList.toggle("hidden", !s.live_analysis);
+  liveBar.innerHTML = "";
+  if (s.live_analysis) {
+    const addPill = (text, stateVal) => {
+      const li = el("li", { textContent: text });
+      li.dataset.state = stateVal;
+      liveBar.appendChild(li);
+    };
+    if (la.error) {
+      addPill(`Élő AI: ${la.error}`, "bad");
+    } else {
+      addPill(la.ready ? "Élő AI: aktív" : "Élő AI: várakozás", la.ready ? "ok" : "warn");
+      addPill(la.mouse_detected ? "Egér: látható" : "Egér: keresés…", la.mouse_detected ? "active" : "warn");
+      if (la.spine_deg !== null && la.spine_deg !== undefined) addPill(`Gerinc: ${la.spine_deg}°`, "ok");
+      if (la.mode === "ladder") addPill(`Mélynyúlás (becsült): ${la.dips_est || 0}`, la.paw_dip ? "bad" : "ok");
+      if (la.ai_fps > 0) addPill(`Sebesség: ${la.ai_fps} fps`, "ok");
+    }
+  }
+  const autoMsg = $("recAutoJobMsg");
+  autoMsg.classList.toggle("hidden", !st.last_auto_job);
+  autoMsg.textContent = st.last_auto_job ? `Automatikus elemzés sorba állítva: ${st.last_auto_job}` : "";
   $("btnRecStop").classList.toggle("btn-primary", recording);
   const r = st.recording;
   $("recFacts").classList.toggle("hidden", !r);
@@ -973,6 +1203,9 @@ function recSettingsBody() {
     stop_on_same_card: $("chkRecSameStop").checked,
     moving_camera: $("chkRecMoving").checked,
     max_seconds: Math.max(1, Number($("inpRecMax").value) || 10) * 60,
+    live_analysis: $("chkRecLiveAi").checked,
+    live_mode: $("selRecLiveMode").value,
+    auto_analyze: $("chkRecAutoAnalyze").checked,
   };
 }
 
@@ -1003,7 +1236,7 @@ function renderCameras(cameras) {
     card.setAttribute("aria-checked", "false");
     const img = el("img", { src: c.thumb, alt: `${c.label} képe a kereséskor` });
     const label = el("span", { textContent: c.label });
-    const size = el("small", { textContent: `${c.width} × ${c.height}` });
+    const size = el("small", { textContent: `${c.width} × ${c.height}${c.max_fps >= 60 ? ` · max ${c.max_fps} fps` : ""}` });
     card.append(img, label, size);
     card.addEventListener("click", () => startPreview(c.index));
     grid.appendChild(card);
@@ -1026,11 +1259,22 @@ function bindRecording() {
       setStatus("stCamera", err.message, "error");
     }
   });
-  for (const id of ["selCamSize", "selCamFps"]) {
-    $(id).addEventListener("change", () => {
-      if (rc.status && rc.status.state !== "off" && rc.camIndex !== null) startPreview(rc.camIndex);
-    });
-  }
+  $("selCamFps").addEventListener("change", () => {
+    const fps = Number($("selCamFps").value);
+    if (fps >= 120) {
+      if ($("selCamSize").value === "1920x1080" || $("selCamSize").value === "3840x2160") $("selCamSize").value = "1280x720";
+      $("camFpsHint").textContent = "120 fps módban a 720p/480p felbontás ajánlott a stabil képsebességhez (ha a kamera támogatja).";
+    } else if (!rc.status || rc.status.state === "off") {
+      $("camFpsHint").textContent = "";
+    }
+    if (rc.status && rc.status.state !== "off" && rc.camIndex !== null) startPreview(rc.camIndex);
+  });
+  $("selCamSize").addEventListener("change", () => {
+    if (rc.status && rc.status.state !== "off" && rc.camIndex !== null) startPreview(rc.camIndex);
+  });
+  $("chkRecLiveAi").addEventListener("change", () => {
+    $("rowRecLiveMode").classList.toggle("hidden", !$("chkRecLiveAi").checked);
+  });
   $("btnCamStop").addEventListener("click", async () => {
     try {
       await api("/api/record/camera", { method: "DELETE" });
@@ -1039,7 +1283,7 @@ function bindRecording() {
     }
     pollRec();
   });
-  for (const id of ["chkRecSameStop", "inpRecMax", "chkRecMoving"]) {
+  for (const id of ["chkRecSameStop", "inpRecMax", "chkRecMoving", "chkRecLiveAi", "selRecLiveMode", "chkRecAutoAnalyze"]) {
     $(id).addEventListener("change", async () => {
       if (!rc.status || rc.status.state === "off") return;
       try {
@@ -1361,7 +1605,53 @@ function loadAnalysis() {
   pollJobs();
 }
 
+async function importVideoFiles(fileList) {
+  const files = [...(fileList || [])].filter((f) => f && f.name);
+  if (!files.length) return;
+  const defTest = $("selImportTest").value || "";
+  const defSess = $("selImportSession").value || "";
+  let matched = 0;
+  let lastErr = "";
+  for (let i = 0; i < files.length; i += 1) {
+    const f = files[i];
+    setStatus("stImport", `Importálás (${i + 1}/${files.length}): ${f.name}…`);
+    try {
+      const q = new URLSearchParams({ filename: f.name, test: defTest, session: defSess }).toString();
+      const res = await fetch(`/api/analysis/import-video?${q}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: f,
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.detail || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      if (data.matched_by && data.matched_by !== "ismeretlen") matched += 1;
+      renderVideos(data);
+    } catch (err) {
+      lastErr = `${f.name}: ${err.message}`;
+    }
+  }
+  loadHomeSummary();
+  if (lastErr) setStatus("stImport", lastErr, "error");
+  else setStatus("stImport", `${files.length} videó importálva (${matched} automatikusan párosítva).`, "ok");
+}
+
 function bindAnalysis() {
+  const dz = $("dropImport");
+  const inp = $("inpImportFiles");
+  dz.addEventListener("click", () => inp.click());
+  dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inp.click(); } });
+  inp.addEventListener("change", () => { importVideoFiles(inp.files); inp.value = ""; });
+  dz.addEventListener("dragenter", (e) => { e.preventDefault(); dz.classList.add("drag-over"); });
+  dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag-over"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("drag-over"));
+  dz.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dz.classList.remove("drag-over");
+    importVideoFiles(e.dataTransfer && e.dataTransfer.files);
+  });
   $("btnBrowseEngine").addEventListener("click", async () => {
     try {
       const p = await browse("folder", "Válaszd ki a MouseAnalyzer mappát");
@@ -1450,7 +1740,7 @@ function bindAnalysis() {
 }
 
 /* ---------------------------------------------------------------- review */
-const rv = { subjects: [], cur: null, decisions: {}, added: [], idx: -1, stopAt: null, duration: 0, src: "" };
+const rv = { subjects: [], cur: null, decisions: {}, added: [], idx: -1, suspectIdx: -1, stopAt: null, duration: 0, src: "" };
 
 const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
 
@@ -1507,6 +1797,9 @@ async function openReview(folder) {
     rv.decisions = { ...d.decisions };
     rv.added = d.added.map((a) => ({ ...a }));
     rv.idx = -1;
+    rv.suspectIdx = -1;
+    $("revSaveBadge").textContent = "";
+    delete $("revSaveBadge").dataset.state;
     $("secReview").classList.remove("hidden");
     $("hRevSubject").textContent = `${d.animal} · ${TEST_LABELS[d.test] || d.test} · ${sessionLabel(d.session)}`;
     setReviewVideo(d);
@@ -1709,6 +2002,9 @@ function decide(i, v) {
 
 const saveReview = debounce(async () => {
   if (!rv.cur) return;
+  const badge = $("revSaveBadge");
+  badge.textContent = "Mentés…";
+  delete badge.dataset.state;
   const reviewer = $("inpReviewer").value.trim();
   try { localStorage.setItem("mks-reviewer", reviewer); } catch (_) { /* storage unavailable */ }
   try {
@@ -1719,8 +2015,11 @@ const saveReview = debounce(async () => {
     const row = rv.subjects.find((x) => x.folder === d.folder);
     if (row) Object.assign(row, d.summary);
     renderReviewSubjects();
+    badge.textContent = "Mentve";
+    badge.dataset.state = "saved";
     setStatus("stReview", `Mentve ${new Date().toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`, "ok");
   } catch (err) {
+    badge.textContent = "Hiba";
     setStatus("stReview", err.message, "error");
   }
 }, 400);
@@ -1730,12 +2029,69 @@ function runAt(t) {
   return r ? r.run : 0;
 }
 
+function setReviewSpeed(speed) {
+  const v = $("vidReview");
+  for (const b of document.querySelectorAll(".speed button")) {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === speed));
+  }
+  v.playbackRate = speed;
+}
+
+function gotoNextUnreviewed() {
+  const evs = reviewEvents();
+  if (!evs.length) return;
+  const start = Math.max(0, rv.idx + 1);
+  for (let off = 0; off < evs.length; off += 1) {
+    const i = (start + off) % evs.length;
+    if (!rv.decisions[evs[i].id]) {
+      gotoEvent(i);
+      return;
+    }
+  }
+  setStatus("stReview", "Minden esemény ellenőrizve.", "ok");
+}
+
+function gotoSuspect(dir) {
+  const suspects = (ps.data && ps.data.analysis && ps.data.analysis.suspects) || [];
+  if (!suspects.length) return;
+  if (rv.suspectIdx < 0 || rv.suspectIdx >= suspects.length) {
+    rv.suspectIdx = dir >= 0 ? 0 : suspects.length - 1;
+  } else {
+    rv.suspectIdx = (rv.suspectIdx + dir + suspects.length) % suspects.length;
+  }
+  const s = suspects[rv.suspectIdx];
+  seekReview(s.t - 1.2, s.t + 1.2);
+  setStatus("stPose", `${rv.suspectIdx + 1}/${suspects.length}: ${s.label} (${fmtT(s.t)})`);
+}
+
+function gotoSubjectOffset(delta) {
+  const rows = visibleReviewSubjects();
+  if (!rows.length || !rv.cur) return;
+  const idx = rows.findIndex((x) => x.folder === rv.cur.folder);
+  const next = idx < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, idx + delta));
+  if (rows[next] && rows[next].folder !== rv.cur.folder) openReview(rows[next].folder);
+}
+
 function onReviewKey(e) {
-  if ($("page-atnezes").classList.contains("hidden") || !rv.cur) return;
+  if ($("page-atnezes").classList.contains("hidden")) return;
   if (e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "?") {
+    e.preventDefault();
+    const dlg = $("dlgRevKeys");
+    if (dlg.open) dlg.close();
+    else if (dlg.showModal) dlg.showModal();
+    return;
+  }
+  if (!rv.cur) return;
   const v = $("vidReview");
   const k = e.key.toLowerCase();
-  if (k === " ") {
+  if (e.shiftKey && e.key === "ArrowRight") {
+    e.preventDefault();
+    gotoSubjectOffset(1);
+  } else if (e.shiftKey && e.key === "ArrowLeft") {
+    e.preventDefault();
+    gotoSubjectOffset(-1);
+  } else if (k === " ") {
     e.preventDefault();
     rv.stopAt = null;
     if (v.paused) v.play().catch(() => {});
@@ -1746,6 +2102,20 @@ function onReviewKey(e) {
   } else if (k === "arrowleft") {
     e.preventDefault();
     gotoEvent(rv.idx - 1);
+  } else if (k === "u") {
+    e.preventDefault();
+    gotoNextUnreviewed();
+  } else if (e.key === "[" || e.key === "]") {
+    e.preventDefault();
+    gotoSuspect(e.key === "]" ? 1 : -1);
+  } else if ((e.key === "," || e.key === ".") && rv.src) {
+    e.preventDefault();
+    v.pause();
+    const fps = (ps.data && ps.data.pose && ps.data.pose.fps) || 60;
+    v.currentTime = Math.max(0, v.currentTime + (e.key === "." ? 1 : -1) / fps);
+  } else if (["1", "2", "3", "4"].includes(e.key)) {
+    e.preventDefault();
+    setReviewSpeed([0.25, 0.5, 1, 2][Number(e.key) - 1]);
   } else if ((k === "j" || k === "n") && rv.idx >= 0) {
     e.preventDefault();
     decide(rv.idx, k === "j" ? "ok" : "no");
@@ -2090,7 +2460,10 @@ function renderPoseSuspects() {
   const box = $("poseSuspects");
   const ana = ps.data && ps.data.analysis;
   const suspects = (ana && ana.suspects) || [];
-  if (!suspects.length || ps.data.mode === "hotpad") {
+  const hasSusp = suspects.length > 0 && !(ps.data && ps.data.mode === "hotpad");
+  $("btnPrevSuspect").classList.toggle("hidden", !hasSusp);
+  $("btnNextSuspect").classList.toggle("hidden", !hasSusp);
+  if (!hasSusp) {
     box.classList.add("hidden");
     box.innerHTML = "";
     return;
@@ -2397,15 +2770,6 @@ function bindPose() {
     const h = poseHit(e);
     if (h.best && posePoints(h.i)[h.best.k].c < 0) saveFix(h.i, h.best.k, null);
   });
-  // frame-by-frame stepping while correcting
-  document.addEventListener("keydown", (e) => {
-    if (!$("chkPoseEdit").checked || !ps.data || !ps.data.pose || ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
-    if (e.key === "," || e.key === ".") {
-      e.preventDefault();
-      v.pause();
-      v.currentTime = Math.max(0, v.currentTime + (e.key === "." ? 1 : -1) / ps.data.pose.fps);
-    }
-  });
   $("btnPoseRun").addEventListener("click", async () => {
     try {
       const runs_only = $("chkPoseRunsOnly").checked;
@@ -2551,11 +2915,13 @@ function bindReview() {
   });
   $("btnPrevEv").addEventListener("click", () => gotoEvent(rv.idx - 1));
   $("btnNextEv").addEventListener("click", () => gotoEvent(rv.idx + 1));
+  $("btnNextUnrev").addEventListener("click", gotoNextUnreviewed);
+  $("btnPrevSuspect").addEventListener("click", () => gotoSuspect(-1));
+  $("btnNextSuspect").addEventListener("click", () => gotoSuspect(1));
+  $("btnRevKeys").addEventListener("click", () => { if ($("dlgRevKeys").showModal) $("dlgRevKeys").showModal(); });
+  $("btnCloseRevKeys").addEventListener("click", () => $("dlgRevKeys").close());
   for (const b of document.querySelectorAll(".speed button")) {
-    b.addEventListener("click", () => {
-      for (const o of document.querySelectorAll(".speed button")) o.setAttribute("aria-pressed", String(o === b));
-      v.playbackRate = Number(b.dataset.speed);
-    });
+    b.addEventListener("click", () => setReviewSpeed(Number(b.dataset.speed)));
   }
   $("revTimeline").addEventListener("click", (e) => {
     const r = $("revTimeline").getBoundingClientRect();
@@ -3326,15 +3692,27 @@ function bind() {
     $("footProject").textContent = "–";
     $("footAnimals").textContent = "–";
     document.querySelector('[data-state-for="projekt"]').textContent = "Nincs megnyitva";
-    delete document.querySelector('.step[data-page="projekt"]').dataset.state;
+    applyStepStates({});
     updateGates();
     updatePrepAvailability();
     setMode("create");
     fillSettings(null);
     $("inpFolder").value = "";
     setStatus("stSettings", "");
+    loadHomeSummary();
     $("inpOpenFolder").focus();
   });
+
+  $("btnHomeOpen").addEventListener("click", () => {
+    showPage("projekt");
+    $("inpOpenFolder").focus();
+  });
+  $("btnHomeCreate").addEventListener("click", () => {
+    showPage("projekt");
+    $("inpFolder").focus();
+  });
+  $("btnHomeSwitch").addEventListener("click", () => $("btnSwitchProject").click());
+  $("btnDiscoverRefresh").addEventListener("click", loadSuggestedProjects);
 
   $("btnAddSession").addEventListener("click", () => {
     const tr = addSession({ name: "", date: "" });
@@ -3434,7 +3812,7 @@ document.addEventListener("DOMContentLoaded", () => {
   bindExport();
   setMode("create");
   fillSettings(null);
-  showPage("projekt");
+  showPage("home");
   updatePrepAvailability();
   updateGates();
   pollRec(); // a camera may still be running from before a page reload

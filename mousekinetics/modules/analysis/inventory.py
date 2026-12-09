@@ -103,7 +103,7 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str,
         item["how"] = "fájlnév"
     elif str(path) in state["identified"]:
         meta = state["identified"][str(path)]
-        item["how"] = "QR-kártya"
+        item["how"] = str(meta.get("how") or "QR-kártya")
     if meta is None:
         item["status"] = "ismeretlen"
         return item
@@ -144,10 +144,18 @@ def scan(p: Project) -> list[dict[str, Any]]:
     return items
 
 
-def remember_card(p: Project, path: str, card: dict[str, Any]) -> None:
+def remember_card(p: Project, path: str, card: dict[str, Any], how: str = "QR-kártya") -> None:
     data = load_state(p)
-    data["identified"][path] = {"animal": card.get("animal", ""), "test": card.get("test", ""),
-                                "session": card.get("time", ""), "trial": 1, "code": card.get("round", "")}
+    entry: dict[str, Any] = {
+        "animal": card.get("animal", ""),
+        "test": card.get("test", ""),
+        "session": card.get("time", ""),
+        "trial": 1,
+        "code": card.get("round", ""),
+    }
+    if how and how != "QR-kártya":
+        entry["how"] = how
+    data["identified"][path] = entry
     save_state(p, data)
 
 

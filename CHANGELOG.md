@@ -2,6 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.0
+- **Live AI preview overlay (`live_analyzer.py`)**: Real-time lightweight pose estimation, spine angle, and acute paw-dip counter during camera recording (preview only, raw video untouched), with 60 fps default recording and MJPG 120 fps support when supported by the camera
+- **Main Menu dashboard (`#page-home`) & Measurement Progress Matrix**: Overview hub with step completion rings and an interactive Animal × Session × Test checklist (jump straight to recording, analysis, or review)
+- **Automatic Project Discovery**: Suggests recent projects and recognizes existing or uninitialized MouseKinetics folders on the computer for one-click opening or adoption
+- **Drag & Drop Video Import**: Drop or select external video files directly on the Analysis page with automatic filename, QR ID card, and loose token animal/test/session matching
+- **Faster Review Navigation**: Jump to next unreviewed event (`U`), cycle pose suspect points (`[` / `]`), switch subjects (`Shift+←` / `Shift+→`), `2×` playback speed & `1–4` hotkeys, always-on `,`/`.` frame stepping, live save badge, and `?` shortcuts dialog
+- **Redesigned Desktop Launcher**: HiDPI scaling, cross-platform native typography, clickable status URL, live compute badge, and EN/HU interface toggle
+
 ## v1.7.1
 - Fix `pose_ai.sdk_installed()` raising `ModuleNotFoundError` when the optional `google-genai` package is not installed
 - Guard `log()` output in `run_export.py` and `run_stats.py` against `UnicodeEncodeError` on Windows `cp1252` consoles

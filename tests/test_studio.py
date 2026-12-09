@@ -331,6 +331,24 @@ class TestLauncher(unittest.TestCase):
             self.assertTrue(launcher.wait_for_server(busy, timeout_s=1.0))
             self.assertNotEqual(launcher.free_port(busy), busy)
 
+    def test_launcher_strings_and_font_picker(self) -> None:
+        from mousekinetics import launcher  # noqa: PLC0415
+
+        self.assertEqual(set(launcher._STRINGS["en"]), set(launcher._STRINGS["hu"]))
+        self.assertIn("browser", launcher._STRINGS["en"]["running"].lower())
+        self.assertEqual(
+            launcher._choose_font_family(["Arial", "Segoe UI", "Consolas"], launcher._SANS_CANDIDATES, "TkDefaultFont"),
+            "Segoe UI",
+        )
+        self.assertEqual(
+            launcher._choose_font_family([".AppleSystemUIFont", "Menlo"], launcher._MONO_CANDIDATES, "TkFixedFont"),
+            "Menlo",
+        )
+        self.assertEqual(
+            launcher._choose_font_family(["Unrelated"], launcher._SANS_CANDIDATES, "TkDefaultFont"),
+            "TkDefaultFont",
+        )
+
 
 class TestApi(unittest.TestCase):
     def setUp(self) -> None:
@@ -506,14 +524,21 @@ class TestRecording(unittest.TestCase):
 
         client = TestClient(app_mod.app)
         app_mod._STATE["project"] = None
+        self.assertFalse(client.get("/api/home/summary").json()["open"])
         self.assertEqual(client.post("/api/record/camera", json={}).status_code, 409)  # no project
+        self.assertEqual(app_mod.CameraReq().fps, 60.0)
         client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "P", "code": "EXP3",
                                                  "tests": ["letra"], "sessions": [{"name": "t0"}]})
+        hm0 = client.get("/api/home/summary").json()
+        self.assertTrue(hm0["open"])
+        self.assertEqual(hm0["steps"]["kalibracio"], "optional")
+        self.assertEqual(hm0["steps"]["felvetel"], "")
         self.assertEqual(client.get("/api/record/status").json()["state"], "off")
         self.assertEqual(client.post("/api/record/stop").status_code, 409)
         src = self.rec.SyntheticSource(rate=25.0)
-        with mock.patch.object(app_mod, "_make_source", return_value=src):
+        with mock.patch.object(app_mod, "_make_source", return_value=src) as mk_src:
             st = client.post("/api/record/camera", json={"index": 0}).json()
+            self.assertEqual(mk_src.call_args.args[3], 60.0)
         try:
             self.assertEqual(st["state"], "preview")
             deadline = time.monotonic() + 3
@@ -525,14 +550,136 @@ class TestRecording(unittest.TestCase):
             time.sleep(0.4)
             st = client.post("/api/record/stop").json()
             self.assertEqual(st["history"][0]["file"], str(Path("felvetelek/t0/EXP3_letra_t0_A1_p1.mp4")))
+            hm1 = client.get("/api/home/summary").json()
+            self.assertEqual((hm1["steps"]["felvetel"], hm1["steps"]["elokeszites"]), ("done", "done"))
             st = client.post("/api/record/watch", json={"on": True}).json()
             self.assertEqual((st["state"], st["watching"]), ("armed", True))
-            st = client.post("/api/record/settings", json={"stop_on_same_card": False, "max_seconds": 60}).json()
+            st = client.post("/api/record/settings", json={
+                "stop_on_same_card": False, "max_seconds": 60, "live_analysis": True, "live_mode": "hotpad", "auto_analyze": True,
+            }).json()
             self.assertFalse(st["settings"]["stop_on_same_card"])
+            self.assertTrue(st["settings"]["live_analysis"])
+            self.assertTrue(st["settings"]["auto_analyze"])
+            self.assertEqual(st["live_analysis"]["mode"], "hotpad")
         finally:
             self.assertEqual(client.delete("/api/record/camera").json()["state"], "off")
             app_mod._release_camera()
         self.assertTrue((self.tmp / "p" / "felvetelek.csv").exists())
+
+    def test_live_analyzer_and_auto_analysis(self) -> None:
+        from mousekinetics.modules.record import live_analyzer  # noqa: PLC0415
+
+        # Graceful missing-engine fallback
+        no_eng = live_analyzer.LiveAnalyzer(project_root=self.tmp, engine_folder=None, mode="ladder")
+        no_eng.process_frame(np.zeros((120, 160, 3), np.uint8), now=1.0)
+        st_no = no_eng.status()
+        self.assertFalse(st_no["ready"])
+        self.assertTrue(st_no["error"])
+
+        # Deterministic synthetic pose predictions: normal stance -> acute forepaw dip
+        step = {"dip": False}
+
+        def fake_pred(small: np.ndarray) -> tuple[tuple[float, float, float, float], np.ndarray]:
+            k = np.full((9, 3), np.nan, dtype=np.float64)
+            paw_y = 195.0 if step["dip"] else 125.0
+            k[0] = [260.0, 110.0, 0.9]   # orr
+            k[1] = [245.0, 102.0, 0.9]   # ful
+            k[2] = [230.0, 108.0, 0.9]   # vall
+            k[3] = [225.0, paw_y, 0.9]   # mellso_mancs
+            k[4] = [200.0, 100.0, 0.9]   # hat_kozep
+            k[5] = [170.0, 110.0, 0.9]   # csipo
+            k[6] = [165.0, 125.0, 0.9]   # hatso_mancs
+            k[7] = [150.0, 112.0, 0.9]   # farokto
+            k[8] = [120.0, 118.0, 0.85]  # farok_kozep
+            return (110.0, 90.0, 160.0, 60.0), k
+
+        la = live_analyzer.LiveAnalyzer(mode="ladder", _predict_override=fake_pred)
+        la.set_enabled(True)
+        img = np.full((360, 640, 3), 120, np.uint8)
+        for i in range(3):
+            la.process_frame(img, now=1.0 + i * 0.1)
+        step["dip"] = True
+        la.process_frame(img, now=1.5)
+        st_ok = la.status()
+        self.assertTrue((st_ok["ready"], st_ok["mouse_detected"]))
+        self.assertGreater(st_ok["spine_deg"], 100.0)
+        self.assertEqual(st_ok["dips_est"], 1)
+        self.assertGreater(st_ok["ai_fps"], 0.0)
+        preview = img.copy()
+        la.draw_overlay(preview, 640, 360)
+        self.assertFalse(np.array_equal(preview, img))
+
+        # Auto-analysis callback runs cleanly on recording stop
+        saved_calls: list[tuple[str, str]] = []
+        done_evt = np.zeros(1)
+
+        def on_saved(rec_obj, path):
+            saved_calls.append((rec_obj.animal, Path(path).name))
+            done_evt[0] = 1
+            return f"#1 {rec_obj.animal} (letra)"
+
+        src = self.rec.SyntheticSource(rate=60.0)
+        r = self.rec.Recorder(
+            self.rec.RecSettings("EXP3", self.tmp, live_analysis=True, auto_analyze=True, on_recording_saved=on_saved),
+            lambda s: self.tmp / "felvetelek" / s,
+        )
+        r.live_analyzer = la
+        r.start(src)
+        try:
+            deadline = time.monotonic() + 3
+            while r.preview_jpeg() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            r.manual_start("A1", "letra", "t0")
+            time.sleep(0.2)
+            r.stop_recording()
+            deadline = time.monotonic() + 3
+            while not done_evt[0] and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(saved_calls)
+            self.assertEqual(saved_calls[0][0], "A1")
+        finally:
+            r.stop_camera()
+
+    def test_live_analyzer_ensure_model_device_and_custom_weights(self) -> None:
+        import types  # noqa: PLC0415
+
+        from mousekinetics.modules.record import live_analyzer  # noqa: PLC0415
+        from mousekinetics.modules.review import pose as pose_mod  # noqa: PLC0415
+
+        eng = self.tmp / "fake_engine"
+        (eng / "assets").mkdir(parents=True)
+        default_w = eng / "assets" / "mouse_pose_ai.pt"
+        default_w.write_bytes(b"default")
+
+        proj = self.tmp / "proj_live"
+        proj.mkdir()
+        (proj / "mousekinetics_project.json").write_text("{}", encoding="utf-8")
+        custom_w = proj / "tanitas" / "ladder" / "best.pt"
+        custom_w.parent.mkdir(parents=True)
+        custom_w.write_bytes(b"custom")
+
+        loaded: list[Path] = []
+
+        class _FakeYOLO:
+            def __init__(self, path: str) -> None:
+                loaded.append(Path(path))
+
+        fake_ultra = types.ModuleType("ultralytics")
+        fake_ultra.YOLO = _FakeYOLO
+
+        with mock.patch.dict("sys.modules", {"ultralytics": fake_ultra}):
+            la_custom = live_analyzer.LiveAnalyzer(project_root=proj, engine_folder=eng, mode="ladder")
+            self.assertTrue(la_custom._ensure_model())
+            self.assertEqual(la_custom.status()["error"], "")
+            self.assertIn(la_custom._device, ("cpu", "cuda", "mps"))
+            self.assertEqual(loaded[-1], custom_w)
+
+            # Removing custom weights falls back to bundled engine weights
+            custom_w.unlink()
+            self.assertEqual(pose_mod.resolve_model(eng, "static", proj), (default_w, False))
+            la_def = live_analyzer.LiveAnalyzer(project_root=proj, engine_folder=eng, mode="ladder")
+            self.assertTrue(la_def._ensure_model())
+            self.assertEqual(loaded[-1], default_w)
 
 
 FAKE_BATCH = """import argparse, os, sys, time
@@ -1669,3 +1816,145 @@ class TestImageChecks(unittest.TestCase):
             self.assertTrue(row.endswith(";rendben"))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestDiscoveryMatrixImport(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.app_mod = app_mod
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_dmi_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
+        self.env.start()
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+
+    def tearDown(self) -> None:
+        self.app_mod._STATE["project"] = None
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_project_discovery_and_adopt(self) -> None:
+        from mousekinetics.core import project as proj_mod  # noqa: PLC0415
+
+        root = self.tmp / "scan_root"
+        ready = root / "ReadyExp"
+        ready.mkdir(parents=True)
+        proj_mod.create_project(ready, "Ready Exp", "RDY1", ["letra"], [{"name": "Day 1", "date": "2027-01-01"}])
+
+        cand = root / "OldLabData"
+        (cand / "felvetelek").mkdir(parents=True)
+        (cand / "allatok.csv").write_text("Egyed_ID;Csoport;Bevon\nM1;Ctrl;igen\n", encoding="utf-8")
+        (cand / "felvetelek" / "RDY_letra_Day-1_M1_p1.mp4").write_bytes(b"\x00\x00fake")
+
+        repo = root / "CodeRepo"
+        repo.mkdir(parents=True)
+        (repo / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+        (repo / "allatok.csv").write_text("Egyed_ID;Csoport;Bevon\nZ;Z;igen\n", encoding="utf-8")
+
+        found = proj_mod.discover_projects(roots=[root], max_depth=2, time_budget_s=2.0)
+        by_path = {f["folder"]: f for f in found}
+        self.assertIn(str(ready.resolve()), by_path)
+        self.assertEqual(by_path[str(ready.resolve())]["kind"], "project")
+        self.assertIn(str(cand.resolve()), by_path)
+        self.assertEqual(by_path[str(cand.resolve())]["kind"], "candidate")
+        self.assertNotIn(str(repo.resolve()), by_path)
+
+        r = self.client.post("/api/project/adopt", json={"folder": str(cand)})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["animals"][0]["Egyed_ID"], "M1")
+        self.assertTrue((cand / proj_mod.PROJECT_FILE).is_file())
+
+        # Adopted folder is now remembered in recent_projects
+        recent = proj_mod.discover_projects(roots=[])
+        self.assertEqual(recent[0]["folder"], str(cand.resolve()))
+        self.assertEqual(recent[0]["source"], "recent")
+        self.assertEqual(self.client.get("/api/projects/discover").status_code, 200)
+
+    def test_progress_matrix_and_video_import(self) -> None:
+        proj_dir = self.tmp / "mat_proj"
+        r = self.client.post("/api/project/create", json={
+            "folder": str(proj_dir),
+            "name": "Matrix Test",
+            "code": "MTX1",
+            "tests": ["letra", "hotpad"],
+            "sessions": [
+                {"name": "Kiindulas", "date": "2027-01-10"},
+                {"name": "Zaromeres", "date": "2027-02-10"},
+            ],
+        })
+        self.assertEqual(r.status_code, 200, r.text)
+        csv_text = (
+            "Egyed_ID;Csoport;Bevon;Allapot;Allapot_datum\n"
+            "B14;Ctrl;igen;elhullott;2027-02-01\n"
+            "A2;Treat;igen;;\n"
+        )
+        self.assertEqual(self.client.put("/api/project/animals", json={"csv_text": csv_text}).status_code, 200)
+
+        # Reject invalid extension & empty body
+        bad_ext = self.client.post("/api/analysis/import-video?filename=notes.txt", content=b"123")
+        self.assertEqual(bad_ext.status_code, 400)
+        empty_up = self.client.post("/api/analysis/import-video?filename=empty.mp4", content=b"")
+        self.assertEqual(empty_up.status_code, 400)
+
+        # Strict scheme match + non-overwriting deduplication
+        r1 = self.client.post(
+            "/api/analysis/import-video?filename=MTX1_letra_Kiindulas_B14_p1.mp4",
+            content=b"fake-mp4-data-1",
+        )
+        self.assertEqual(r1.status_code, 200, r1.text)
+        self.assertEqual(r1.json()["matched_by"], "fájlnév")
+        r1_dup = self.client.post(
+            "/api/analysis/import-video?filename=MTX1_letra_Kiindulas_B14_p1.mp4",
+            content=b"fake-mp4-data-2",
+        )
+        self.assertEqual(r1_dup.status_code, 200, r1_dup.text)
+        self.assertEqual(r1_dup.json()["file"], "MTX1_letra_Kiindulas_B14_p1_2.mp4")
+
+        # Loose filename matching with defaults
+        r2 = self.client.post(
+            "/api/analysis/import-video?filename=2027_clip_B14_hotpad.mp4&session=Kiindulas",
+            content=b"fake-mp4-data-3",
+        )
+        self.assertEqual(r2.status_code, 200, r2.text)
+        self.assertEqual(r2.json()["matched_by"], "fájlnév (felismerve)")
+        self.assertEqual(r2.json()["animal"], "B14")
+        self.assertEqual(r2.json()["test"], "hotpad")
+
+        # Matrix initial states: recorded / inactive / missing
+        m = self.client.get("/api/home/matrix").json()
+        by_id = {a["id"]: a for a in m["animals"]}
+        self.assertEqual(by_id["B14"]["cells"]["letra"]["Kiindulas"]["state"], "recorded")
+        self.assertEqual(by_id["B14"]["cells"]["letra"]["Zaromeres"]["state"], "inactive")
+        self.assertEqual(by_id["B14"]["cells"]["hotpad"]["Kiindulas"]["state"], "recorded")
+        self.assertEqual(by_id["A2"]["cells"]["letra"]["Kiindulas"]["state"], "missing")
+
+        # Analyzed then reviewed transitions
+        sub_dir = proj_dir / "eredmenyek" / "letra" / "Kiindulas" / "Egyed_B14_eredmenyek"
+        sub_dir.mkdir(parents=True)
+        (sub_dir / "egyed_B14_letra_hibak.csv").write_text(
+            "Futas;Video_Ido_mp;Esemeny;Tipus_Kod;Letrafok_ID\n"
+            "1;0.50;START;;\n"
+            "1;1.00;HIBA;PAW;3\n"
+            "1;2.00;CEL;;\n",
+            encoding="utf-8",
+        )
+        m2 = self.client.get("/api/home/matrix").json()
+        by_id2 = {a["id"]: a for a in m2["animals"]}
+        self.assertEqual(by_id2["B14"]["cells"]["letra"]["Kiindulas"]["state"], "analyzed")
+        self.assertEqual(by_id2["B14"]["cells"]["letra"]["Kiindulas"]["folder"], str(sub_dir.resolve()))
+
+        self.client.put("/api/review/subject", json={
+            "folder": str(sub_dir),
+            "decisions": {"1-1.00-PAW": "ok"},
+            "added": [],
+            "reviewer": "Tester",
+        })
+        m3 = self.client.get("/api/home/matrix").json()
+        self.assertEqual(
+            {a["id"]: a for a in m3["animals"]}["B14"]["cells"]["letra"]["Kiindulas"]["state"],
+            "reviewed",
+        )
+        self.assertEqual(self.client.get("/api/home/summary").json()["reviewed"], 1)

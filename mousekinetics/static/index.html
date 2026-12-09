@@ -22,9 +22,10 @@
 <body>
   <div class="shell">
     <aside class="rail" aria-label="Munkafolyamat">
-      <div class="wordmark"><img id="imgLogo" src="/brand/mousekinetics_logo_dark.svg" alt="MouseKinetics Studio" width="196" height="64"></div>
+      <button type="button" class="wordmark wordmark-btn" data-goto="home" title="Főmenü"><img id="imgLogo" src="/brand/mousekinetics_logo_dark.svg" alt="MouseKinetics Studio" width="196" height="64"></button>
 
       <nav aria-label="Lépések">
+        <button class="step step-home" type="button" data-page="home" aria-current="step"><span class="step-no step-icon" aria-hidden="true">H</span><span class="step-text"><span class="step-name">Főmenü</span><span class="step-state" data-state-for="home">Áttekintés</span></span></button>
         <ol class="steps">
           <li><button class="step" type="button" data-page="projekt"><span class="step-no">1</span><span class="step-text"><span class="step-name">Projekt</span><span class="step-state" data-state-for="projekt">Nincs megnyitva</span></span></button></li>
           <li><button class="step" type="button" data-page="elokeszites"><span class="step-no">2</span><span class="step-text"><span class="step-name">Előkészítés</span><span class="step-state" data-state-for="elokeszites">Kártyák, markerek</span></span></button></li>
@@ -64,14 +65,152 @@
     </aside>
 
     <main class="content">
+      <!-- 0 Főmenü -->
+      <section class="page" id="page-home" aria-labelledby="h-home">
+        <header class="page-head home-hero">
+          <div>
+            <h1 id="h-home">Főmenü</h1>
+            <p id="homeProjSub">Nyiss meg egy meglévő projektet, vagy hozz létre újat a kezdéshez.</p>
+          </div>
+          <div class="page-head-actions">
+            <span class="pill-badge hidden" id="homeProjBadge"></span>
+            <button class="btn btn-quiet hidden" type="button" id="btnHomeSwitch">Másik projekt</button>
+          </div>
+        </header>
+
+        <div class="home-stats hidden" id="homeStats" aria-label="Projekt állapota">
+          <div class="stat-pill"><span class="stat-val" id="homeStatAnimals">0</span><span class="stat-lbl">Állat</span></div>
+          <div class="stat-pill"><span class="stat-val" id="homeStatRecs">0</span><span class="stat-lbl">Felvétel</span></div>
+          <div class="stat-pill"><span class="stat-val" id="homeStatAnalyzed">0</span><span class="stat-lbl">Elemezve</span></div>
+          <div class="stat-pill"><span class="stat-val" id="homeStatReviewed">0</span><span class="stat-lbl">Átnézve</span></div>
+          <div class="stat-pill"><span class="stat-val" id="homeStatCalib">0</span><span class="stat-lbl">Kalibráció</span></div>
+          <div class="stat-pill"><span class="stat-val" id="homeStatDevice">…</span><span class="stat-lbl">Számítás</span></div>
+        </div>
+
+        <div class="home-welcome" id="homeNoProject">
+          <button class="home-card home-card-primary" type="button" id="btnHomeOpen">
+            <span class="home-card-kicker">Folytatás</span>
+            <strong>Meglévő projekt megnyitása</strong>
+            <span class="home-card-desc">Válassz ki egy korábbi kísérlet mappáját a gépeden.</span>
+          </button>
+          <button class="home-card" type="button" id="btnHomeCreate">
+            <span class="home-card-kicker">Új kísérlet</span>
+            <strong>Új projekt létrehozása</strong>
+            <span class="home-card-desc">Új mappa, mérési alkalmak és állattábla beállítása.</span>
+          </button>
+        </div>
+
+        <div class="home-suggested hidden" id="homeSuggested">
+          <div class="suggested-head">
+            <h2>Talált és legutóbbi projektek</h2>
+            <button class="btn btn-quiet" type="button" id="btnDiscoverRefresh">Frissítés</button>
+          </div>
+          <p class="hint-line">A gépen automatikusan megtalált projektek és program-mappák — 1 kattintással megnyithatók.</p>
+          <div class="suggested-list" id="homeSuggestedList"></div>
+        </div>
+
+        <div class="home-dashboard hidden" id="homeDashboard">
+          <details class="home-matrix-box" id="homeMatrixBox" open>
+            <summary>Mérés-mátrix (Állat × Alkalom)</summary>
+            <div class="matrix-bar">
+              <div class="matrix-tests" id="homeMatrixTests" role="group" aria-label="Teszt"></div>
+              <span class="summary-line" id="homeMatrixSummary"></span>
+              <div class="matrix-legend" aria-label="Jelmagyarázat">
+                <span class="m-dot m-reviewed">Átnézve</span>
+                <span class="m-dot m-analyzed">Elemezve</span>
+                <span class="m-dot m-recorded">Felvéve</span>
+                <span class="m-dot m-missing">Hiányzik</span>
+              </div>
+            </div>
+            <div class="table-wrap matrix-wrap">
+              <table class="grid-table matrix-table" id="tblHomeMatrix">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="empty hidden" id="homeMatrixEmpty">Adj hozzá állatokat és mérési alkalmakat a mátrixhoz.</p>
+          </details>
+          <div class="home-group">
+            <h2>1. Előkészítés és felvétel</h2>
+            <div class="home-grid">
+              <button class="home-card" type="button" data-goto="projekt">
+                <div class="home-card-top"><span class="home-card-num">1</span><span class="home-card-badge" id="homeBadgeProj">–</span></div>
+                <strong>Projekt és állatok</strong>
+                <span class="home-card-desc">Állattábla, mérési alkalmak és biztonsági mentés.</span>
+              </button>
+              <button class="home-card" type="button" data-goto="elokeszites">
+                <div class="home-card-top"><span class="home-card-num">2</span><span class="home-card-badge">PDF</span></div>
+                <strong>Kártyák és markerek</strong>
+                <span class="home-card-desc">QR-kódos ID-kártyák, ArUco-lap és fájlnév-minta.</span>
+              </button>
+              <button class="home-card" type="button" data-goto="felvetel">
+                <div class="home-card-top"><span class="home-card-num">3</span><span class="home-card-badge" id="homeBadgeRec">60 fps</span></div>
+                <strong>Felvétel és élő AI</strong>
+                <span class="home-card-desc">60 / 120 fps rögzítés, QR-indítás és élő póz-előnézet.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="home-group">
+            <h2>2. Elemzés és ellenőrzés</h2>
+            <div class="home-grid">
+              <button class="home-card" type="button" data-goto="kalibracio">
+                <div class="home-card-top"><span class="home-card-num">4</span><span class="home-card-badge" id="homeBadgeCal">0</span></div>
+                <strong>Kalibráció</strong>
+                <span class="home-card-desc">ArUco mm-lépték és létra-ellenőrzés.</span>
+              </button>
+              <button class="home-card" type="button" data-goto="elemzes">
+                <div class="home-card-top"><span class="home-card-num">5</span><span class="home-card-badge" id="homeBadgeAna">GPU</span></div>
+                <strong>Elemzés</strong>
+                <span class="home-card-desc">Kötegelt létra- és hotpad-feldolgozás.</span>
+              </button>
+              <button class="home-card" type="button" data-goto="atnezes">
+                <div class="home-card-top"><span class="home-card-num">6</span><span class="home-card-badge" id="homeBadgeRev">0</span></div>
+                <strong>Átnézés, póz és AI vision</strong>
+                <span class="home-card-desc">Események jóváhagyása, mancs-mélység és aktív tanítás.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="home-group">
+            <h2>3. Statisztika, export és nyilvántartás</h2>
+            <div class="home-grid">
+              <button class="home-card" type="button" data-goto="statisztika">
+                <div class="home-card-top"><span class="home-card-num">7</span><span class="home-card-badge">LMM / KM</span></div>
+                <strong>Statisztika</strong>
+                <span class="home-card-desc">Kevert modellek, Kaplan–Meier és PDF-jelentés.</span>
+              </button>
+              <button class="home-card" type="button" data-goto="export">
+                <div class="home-card-top"><span class="home-card-num">E</span><span class="home-card-badge">XLSX / SVG</span></div>
+                <strong>Export és ábrák</strong>
+                <span class="home-card-desc">Excel, OriginPro táblák és publikációs ábrák.</span>
+              </button>
+              <button class="home-card" type="button" data-goto="naplo">
+                <div class="home-card-top"><span class="home-card-num">N</span><span class="home-card-badge">CSV</span></div>
+                <strong>Napló</strong>
+                <span class="home-card-desc">Testsúly és idősoros kísérleti mérések.</span>
+              </button>
+              <button class="home-card" type="button" data-goto="jegyzokonyv">
+                <div class="home-card-top"><span class="home-card-num">J</span><span class="home-card-badge">Audit</span></div>
+                <strong>Jegyzőkönyv</strong>
+                <span class="home-card-desc">Verziók, videó-ujjlenyomatok és módszertani szöveg.</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- 1 Projekt -->
-      <section class="page" id="page-projekt" aria-labelledby="h-projekt">
+      <section class="page hidden" id="page-projekt" aria-labelledby="h-projekt">
         <header class="page-head">
           <div>
             <h1 id="h-projekt">Projekt</h1>
-            <p>Egy projekt egy kísérlet: egy mappa a gépeden, benne a beállítások és az állattábla. Minden további lépés ebből dolgozik.</p>
+            <p>Egy projekt egy kísérlet: egy mappa a gépeden, benne a beállításokkal és az állattáblával.</p>
           </div>
-          <button class="btn btn-quiet hidden" type="button" id="btnSwitchProject">Másik projekt</button>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
+            <button class="btn btn-quiet hidden" type="button" id="btnSwitchProject">Másik projekt</button>
+          </div>
         </header>
 
         <div id="noProject">
@@ -93,7 +232,10 @@
               </div>
               <p class="status" id="stOpen" role="status"></p>
             </div>
-            <div></div>
+            <div class="hidden" id="projSuggested">
+              <h3 class="side-h">Ajánlott projektek a gépen</h3>
+              <div class="suggested-list compact" id="projSuggestedList"></div>
+            </div>
           </div>
         </div>
 
@@ -223,7 +365,10 @@
         <header class="page-head">
           <div>
             <h1 id="h-elokeszites">Előkészítés</h1>
-            <p>Nyomtatható ID-kártyák és ArUco-markerek. Velük a program a felvételből magától felismeri az állatot, és bemérheti a létrát.</p>
+            <p>Nyomtatható ID-kártyák és ArUco-markerek a felvételek automatikus azonosításához és beméréséhez.</p>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
@@ -335,14 +480,17 @@
         <header class="page-head">
           <div>
             <h1 id="h-felvetel">Felvétel</h1>
-            <p>Felvétel a gépre kötött kamerával. Ha a kamera meglát egy ID-kártyát, a program elindítja a felvételt, és a kártyáról nevezi el a fájlt. A videók a projektmappa felvetelek mappájába kerülnek, mérési alkalmanként külön.</p>
+            <p>Nagy képsebességű rögzítés (alapértelmezetten 60 fps, választható 120 fps), QR-kártyás indítással és opcionális élő AI előnézettel.</p>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
         <div class="section">
           <div>
             <h2>Kamera</h2>
-            <p class="lead">Keresd meg a kamerákat, és kattints arra, amelyikkel felveszel: élőképben látod, mit lát. Ilyenkor a program még nem keres ID-kártyát. macOS-en az első kereséskor a rendszer engedélyt kér a kamerához.</p>
+            <p class="lead">Keresd meg a kamerákat, majd válaszd ki az eszközt. A 120 fps kisebb felbontáson (720p / 480p) kevesebb erőforrást igényel.</p>
             <div class="actions" style="margin-top: 0">
               <button class="btn" type="button" id="btnFindCameras">Kamerák keresése</button>
             </div>
@@ -352,37 +500,58 @@
                 <label for="selCamSize">Felbontás</label>
                 <select id="selCamSize">
                   <option value="1920x1080">1920 × 1080</option>
-                  <option value="1280x720">1280 × 720</option>
+                  <option value="1280x720">1280 × 720 (gyors)</option>
+                  <option value="640x480">640 × 480 (120 fps-hez)</option>
                   <option value="3840x2160">3840 × 2160</option>
                 </select>
               </div>
               <div class="field">
                 <label for="selCamFps">Képkocka/s</label>
-                <select id="selCamFps"><option value="30">30</option><option value="60">60</option><option value="25">25</option></select>
+                <select id="selCamFps">
+                  <option value="60" selected>60 (alapértelmezett)</option>
+                  <option value="120">120 (nagy sebesség · alacsonyabb felbontás)</option>
+                  <option value="30">30</option>
+                  <option value="25">25</option>
+                </select>
               </div>
             </div>
+            <span class="hint" id="camFpsHint"></span>
             <div class="actions">
               <button class="btn btn-quiet hidden" type="button" id="btnCamStop">Kamera kikapcsolása</button>
             </div>
             <p class="status" id="stCamera" role="status"></p>
           </div>
           <div>
-            <h2>Indítás és leállítás</h2>
+            <h2>Élő elemzés és felvétel</h2>
             <fieldset class="checks">
-              <legend>Leállítás</legend>
-              <label><input type="checkbox" id="chkRecSameStop" checked> Ha ugyanaz a kártya újra megjelenik</label>
+              <legend>Elemzés</legend>
+              <label><input type="checkbox" id="chkRecLiveAi"> Élő AI pózelemzés az előnézeten (kísérleti)</label>
+              <div class="live-mode-row" id="rowRecLiveMode">
+                <label for="selRecLiveMode">Élő modell</label>
+                <select id="selRecLiveMode">
+                  <option value="ladder">Létra (9 testpont)</option>
+                  <option value="hotpad">Hotpad (8 testpont)</option>
+                </select>
+              </div>
+              <label><input type="checkbox" id="chkRecAutoAnalyze"> Automatikus teljes elemzés közvetlenül a felvétel után</label>
             </fieldset>
-            <fieldset class="checks" style="margin-top: var(--s4)">
-              <legend>Képellenőrzés</legend>
+            <fieldset class="checks" style="margin-top: var(--s3)">
+              <legend>Kameramód</legend>
               <label><input type="checkbox" id="chkRecMoving"> Mozgó (követő) kamera: a kamera mozgása nem hiba</label>
             </fieldset>
-            <div class="fields" style="margin-top: var(--s4)">
-              <div class="field">
-                <label for="inpRecMax">Leghosszabb felvétel (perc)</label>
-                <input type="number" id="inpRecMax" min="1" max="120" step="1" value="10">
+            <details class="sub-fold">
+              <summary>További felvételi beállítások</summary>
+              <fieldset class="checks" style="margin-top: var(--s2)">
+                <legend>Leállítás</legend>
+                <label><input type="checkbox" id="chkRecSameStop" checked> Ha ugyanaz a kártya újra megjelenik</label>
+              </fieldset>
+              <div class="fields" style="margin-top: var(--s3)">
+                <div class="field">
+                  <label for="inpRecMax">Leghosszabb felvétel (perc)</label>
+                  <input type="number" id="inpRecMax" min="1" max="120" step="1" value="10">
+                </div>
               </div>
-            </div>
-            <p class="lead" style="margin-top: var(--s3)">A felvételt az ID-kártya indítja, miután elindítottad a kártyafigyelést. Másik állat kártyája lezárja a futó felvételt, és azonnal indítja a következőt.</p>
+            </details>
           </div>
         </div>
 
@@ -398,6 +567,8 @@
               <button type="button" class="btn" id="btnUnknownDismiss">Nem kell</button>
             </div>
             <ul class="quality" id="recQuality" aria-label="Képellenőrzés"></ul>
+            <ul class="quality live-ai-bar hidden" id="recLiveAiStatus" aria-label="Élő AI állapot"></ul>
+            <p class="hint-line hidden" id="recAutoJobMsg"></p>
             <figure class="frame-view live-view">
               <img id="imgLive" alt="A kamera élőképe">
             </figure>
@@ -459,8 +630,14 @@
         <header class="page-head">
           <div>
             <h1 id="h-kalibracio">Kalibráció</h1>
-            <p>A program a létrán lévő ArUco-markerekből kiszámolja, hol van a felvételen a létra milliméterre pontosan. Egy kalibráció egy kamerabeállításra érvényes.</p>
-            <p class="note">Nem kötelező. Ha a markerek be vannak mérve, az elemzés minden létra-videóban a saját markereiből számolja ki a start- és célvonalat és a léptéket, és minden hibát fokra és milliméterre ad meg. Ha egy videóban nem látszanak jól a markerek, az itt mentett kalibrációt használja (ugyanarról a mérési alkalomról, ha van). Marker nélkül a korábbi módon, becsült kapukkal megy.</p>
+            <p>ArUco-markerek alapján milliméteres létra-lépték és kameramozgás-ellenőrzés (opcionális).</p>
+            <details class="note-fold">
+              <summary>Részletes útmutató</summary>
+              <p class="note">Ha a markerek be vannak mérve, az elemzés minden létra-videóban a saját markereiből számolja ki a start- és célvonalat és a léptéket, és minden hibát fokra és milliméterre ad meg. Ha egy videóban nem látszanak jól a markerek, az itt mentett kalibrációt használja. Marker nélkül a fokokból és becsült kapukból dolgozik.</p>
+            </details>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
@@ -560,8 +737,14 @@
         <header class="page-head">
           <div>
             <h1 id="h-elemzes">Elemzés</h1>
-            <p>A felvételek kötegelt elemzése a gép GPU-ján, a beépített MouseAnalyzer-elemzőkkel. Hogy melyik videó melyik állaté, azt a program a fájlnévből vagy a felvétel elején mutatott ID-kártyából tudja.</p>
-            <p class="note">Álló kamerás létra-videóknál a Kalibráció lépés markereit használja: a kapuk és a lépték mérve vannak, a hibák fokra és milliméterre számolva. Marker nélküli felvételeken a létrát a fokokból és a piros kapukból ismeri fel, mint eddig.</p>
+            <p>A felvételek kötegelt feldolgozása a gép GPU-ján (állat-azonosítás fájlnévből vagy ID-kártyáról).</p>
+            <details class="note-fold">
+              <summary>Részletes útmutató</summary>
+              <p class="note">Álló kamerás létra-videóknál a Kalibráció lépés markereit használja: a kapuk és a lépték mérve vannak, a hibák fokra és milliméterre számolva. Marker nélküli felvételeken a létrát a fokokból és a piros kapukból ismeri fel.</p>
+            </details>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
@@ -603,7 +786,17 @@
         <div class="section wide">
           <div>
             <h2>Videók</h2>
-            <p class="lead">A Felvétel lépés videói maguktól megjelennek. Máshol tárolt videókhoz add hozzá a mappájukat.</p>
+            <p class="lead">A Felvétel lépés videói maguktól megjelennek. Behúzhatsz ide videókat, vagy hozzáadhatod a külső mappájukat.</p>
+            <div class="dropzone" id="dropImport" tabindex="0" role="button" aria-label="Videók behúzása vagy tallózása">
+              <strong>Húzd ide a videófájlokat (vagy kattints a tallózáshoz)</strong>
+              <span class="hint">A program a fájlnévből vagy a felvétel eleji ID-kártyából automatikusan párosítja az állatot és az alkalmat.</span>
+              <input type="file" id="inpImportFiles" accept=".mov,.mp4,.m4v,.avi,.mkv,.mts,.m2ts" multiple class="hidden">
+            </div>
+            <div class="import-defaults">
+              <label>Alapértelmezett teszt <select id="selImportTest"></select></label>
+              <label>Alapértelmezett alkalom <select id="selImportSession"></select></label>
+            </div>
+            <p class="status" id="stImport" role="status"></p>
             <ul class="source-list" id="lstSources"></ul>
             <div class="actions" style="margin-top: 0">
               <button class="btn" type="button" id="btnAddSource">Mappa hozzáadása</button>
@@ -711,7 +904,10 @@
         <header class="page-head">
           <div>
             <h1 id="h-atnezes">Átnézés</h1>
-            <p>Az elemzés által talált események ellenőrzése a videón: megerősítheted vagy elvetheted őket, és felveheted, amit a program nem vett észre. A döntések az eredmények mellé kerülnek, és a statisztika ezeket használja.</p>
+            <p>Események jóváhagyása videó alapján, mancs-mélység görbe, AI vision és saját modell tanítása.</p>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
@@ -773,12 +969,18 @@
                   <button class="btn" type="button" id="btnPlay">Lejátszás</button>
                   <button class="btn btn-quiet" type="button" id="btnPrevEv">Előző esemény</button>
                   <button class="btn btn-quiet" type="button" id="btnNextEv">Következő esemény</button>
+                  <button class="btn btn-quiet" type="button" id="btnNextUnrev" title="Következő ellenőrizetlen esemény (U)">Következő nyitott</button>
+                  <button class="btn btn-quiet hidden" type="button" id="btnPrevSuspect" title="Előző gyanús pont ([)">‹ Gyanús</button>
+                  <button class="btn btn-quiet hidden" type="button" id="btnNextSuspect" title="Következő gyanús pont (])">Gyanús ›</button>
                   <div class="speed" role="group" aria-label="Lejátszási sebesség">
                     <button type="button" data-speed="0.25">0,25×</button>
                     <button type="button" data-speed="0.5" aria-pressed="true">0,5×</button>
                     <button type="button" data-speed="1">1×</button>
+                    <button type="button" data-speed="2">2×</button>
                   </div>
                   <output id="outRevTime">0,00 s</output>
+                  <span class="save-pill" id="revSaveBadge" aria-live="polite"></span>
+                  <button class="btn btn-quiet" type="button" id="btnRevKeys" title="Billentyűparancsok (?)">?</button>
                 </div>
                 <div class="timeline" id="revTimeline" aria-label="Idővonal: futások és események"><div class="playhead" id="revPlayhead"></div></div>
                 <svg class="ladder-strip hidden" id="revLadder" role="img" aria-label="A létra a félrelépések helyével"></svg>
@@ -854,7 +1056,7 @@
                     </div>
                   </details>
                 </div>
-                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · Szóköz: lejátszás · S: kimaradt esemény az aktuális időpontnál</p>
+                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · [ ]: gyanús pont · , .: képkocka · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · ?: súgó</p>
               </div>
               <div class="review-side">
             <div class="table-wrap">
@@ -884,7 +1086,10 @@
         <header class="page-head">
           <div>
             <h1 id="h-statisztika">Statisztika</h1>
-            <p>A csoportok összehasonlítása a mérési alkalmak között, ábrákkal és PDF-jelentéssel. Létránál kevert modell (változott-e másképp a csoport az idő során), hotpadnál Kaplan–Meier és log-rank próba; minden p-érték együtt korrigálva (FDR).</p>
+            <p>Csoportok összehasonlítása (kevert modellek létrán, Kaplan–Meier hotpadon, FDR és PDF-jelentés).</p>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
@@ -976,7 +1181,10 @@
         <header class="page-head">
           <div>
             <h1 id="h-naplo">Napló</h1>
-            <p>Rendszeres mérések állatonként, például a heti testsúly. Egy mérési napot egy táblázatban lehet gyorsan beírni: Enterrel lefelé, nyilakkal bármerre. A program mutatja az előző értéket, és jelzi a nagy változást. A Statisztika egy mennyiséget kovariánsként is használhat.</p>
+            <p>Rendszeres mérések állatonként (pl. testsúly), grafikonnal és kovariánsként használva a statisztikában.</p>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
@@ -1050,7 +1258,10 @@
         <header class="page-head">
           <div>
             <h1 id="h-jegyzokonyv">Jegyzőkönyv</h1>
-            <p>Minden felvétel, kalibráció, elemzés, átnézés, statisztika és naplóbejegyzés bekerül ide: mikor, ki, melyik program- és motorverzióval, milyen beállításokkal. A videókat ujjlenyomat azonosítja, így később is ellenőrizhető, hogy pontosan melyik fájl került az elemzésbe.</p>
+            <p>Naplózott műveletek, verziók, videó-ujjlenyomatok és módszertani bekezdés exportja.</p>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
@@ -1119,7 +1330,10 @@
         <header class="page-head">
           <div>
             <h1 id="h-export">Export</h1>
-            <p>A projekt eredményei más programokhoz és cikkhez. Minden a projektmappa export mappájába kerül, és innen le is tölthető.</p>
+            <p>Excel-munkafüzet, OriginPro-táblák és publikációs ábrák letöltése a projektből.</p>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
@@ -1187,6 +1401,24 @@
       </section>
     </main>
   </div>
+  <dialog class="keys-dialog" id="dlgRevKeys" aria-labelledby="hRevKeysDlg">
+    <div class="keys-dlg-head">
+      <h2 id="hRevKeysDlg">Gyorsbillentyűk (Átnézés)</h2>
+      <button class="btn btn-quiet" type="button" id="btnCloseRevKeys">Bezárás</button>
+    </div>
+    <dl class="keys-dlg-grid">
+      <dt><kbd>Szóköz</kbd></dt><dd>Lejátszás / szünet</dd>
+      <dt><kbd>J</kbd> / <kbd>N</kbd></dt><dd>Esemény megerősítése / elvetése és ugrás</dd>
+      <dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>Előző / következő esemény</dd>
+      <dt><kbd>U</kbd></dt><dd>Ugrás a következő ellenőrizetlen eseményhez</dd>
+      <dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Előző / következő gyanús póz-pont</dd>
+      <dt><kbd>,</kbd> / <kbd>.</kbd></dt><dd>Léptetés egy képkockával vissza / előre</dd>
+      <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Sebesség: 0,25× / 0,5× / 1× / 2×</dd>
+      <dt><kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd></dt><dd>Előző / következő állat a listából</dd>
+      <dt><kbd>S</kbd></dt><dd>Kimaradt esemény felvétele az aktuális időnél</dd>
+      <dt><kbd>?</kbd></dt><dd>Gyorsbillentyű-súgó megnyitása / bezárása</dd>
+    </dl>
+  </dialog>
   <script src="/static/i18n_en.js"></script>
   <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
