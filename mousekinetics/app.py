@@ -1071,8 +1071,6 @@ def review_pose_run(req: PoseReq) -> dict[str, Any]:
     d = _review_detail(p, req.folder)
     if not d["video"]:
         raise HTTPException(status_code=404, detail="A videó nem található")
-    if d["test"] == "hotpad":
-        raise HTTPException(status_code=400, detail="A testhelyzet-követés a létra-videókhoz készült")
     engine = ana_engine.find_engine()
     if engine is None:
         raise HTTPException(status_code=409, detail="Nem található az elemző motor")

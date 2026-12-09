@@ -1904,6 +1904,7 @@ function drawReplay() {
   const t = $("vidReview").currentTime || 0;
   const cal = ps.data.calibration;
   ctx.font = "12px system-ui, sans-serif";
+  const isHotpad = ps.data.mode === "hotpad";
   if (F.mm) {
     // ladder: rung line, rungs, start and goal
     ctx.strokeStyle = ink;
@@ -1929,7 +1930,7 @@ function drawReplay() {
     ctx.fillText(T("cél"), mapMM(cal.end_gate_mm ?? 0, -88)[0] - 22, mapMM(0, -84)[1]);
   } else {
     ctx.fillStyle = ink;
-    ctx.fillText(T("Kalibráció nélkül: képpontban (a fokok helye nem ismert)"), 10, 16);
+    ctx.fillText(T(isHotpad ? "Felülnézeti rekonstrukció (képpontban)" : "Kalibráció nélkül: képpontban (a fokok helye nem ismert)"), 10, 16);
   }
   const run = currentRun(t);
   // faults of this run (their place on the ladder) once they happened
@@ -1962,6 +1963,7 @@ function drawReplay() {
     ctx.stroke();
     ctx.globalAlpha = 1;
   };
+  const traceIdx = isHotpad ? [0, 4, 7] : [3, 6, 0];
   if (ps.trace && run) {
     const a = Math.round(run.start * fps) - ps.data.pose.first_frame;
     const b = Math.round(run.end * fps) - ps.data.pose.first_frame;
@@ -1971,13 +1973,13 @@ function drawReplay() {
       drawSkeleton(ctx, posePoints(j), map, { r: 1.5, width: 1, bone: ink });
       ctx.globalAlpha = 1;
     }
-    pawTrack(3, a, b, POSE_COLORS[3], 0.9);
-    pawTrack(6, a, b, POSE_COLORS[6], 0.9);
-    pawTrack(0, a, b, POSE_COLORS[0], 0.6);
+    pawTrack(traceIdx[0], a, b, POSE_COLORS[traceIdx[0]], 0.9);
+    pawTrack(traceIdx[1], a, b, POSE_COLORS[traceIdx[1]], 0.9);
+    pawTrack(traceIdx[2], a, b, POSE_COLORS[traceIdx[2]], 0.6);
   } else if (i >= 0) {
     const back = Math.round(fps);
-    pawTrack(3, i - back, i, POSE_COLORS[3], 0.6);
-    pawTrack(6, i - back, i, POSE_COLORS[6], 0.6);
+    pawTrack(traceIdx[0], i - back, i, POSE_COLORS[traceIdx[0]], 0.6);
+    pawTrack(traceIdx[1], i - back, i, POSE_COLORS[traceIdx[1]], 0.6);
   }
   if (i >= 0) drawSkeleton(ctx, posePoints(i), map, { r: 4, width: 2.5 });
   ctx.fillStyle = ink;
@@ -1999,8 +2001,11 @@ function renderPoseState() {
   const d = ps.data;
   const has = Boolean(d && d.pose && d.pose.frames.length);
   const running = d && d.runner && d.runner.state === "fut";
-  const hotpad = rv.cur && rv.cur.test === "hotpad";
-  $("posePanel").classList.toggle("hidden", Boolean(hotpad));
+  const hotpad = (d && d.mode === "hotpad") || (rv.cur && rv.cur.test === "hotpad");
+  $("posePanel").classList.remove("hidden");
+  $("poseLead").textContent = hotpad
+    ? "A program a beépített hotpad testhelyzet-modellel képkockánként megkeresi az egér nyolc felülnézeti testpontját (orr, fülek, nyak, hát, csípő, faroktő), rárajzolja a videóra, és alatta visszajátssza a mozgást."
+    : "A program a beépített elemző motorral (YOLO + anatómiai illesztés, nagyított egér-kivágással) képkockánként megkeresi az egér kilenc testpontját, rárajzolja a videóra, és alatta a létrán is visszajátssza a mozgást.";
   $("btnPoseRun").textContent = has ? "Újraszámolás" : "Testhelyzet számítása";
   $("btnPoseRun").disabled = Boolean(running) || !(rv.cur && rv.cur.video);
   $("cnvReplay").classList.toggle("hidden", !has);
@@ -2012,13 +2017,22 @@ function renderPoseState() {
   else if (d && d.runner && d.runner.state === "hiba") { msg = d.runner.message; kind = "error"; }
   else if (has) {
     const n = d.pose.frames.length;
-    const found = d.pose.frames.filter((f) => f[1 + 3 * 4] !== null).length;
-    msg = `${n} képkocka, ${Math.round((found / n) * 100)}%-ban megtalálta az egeret${d.pose.fixed ? `; ${d.pose.fixed} képkockán kézzel javítva` : ""}.`
-      + (d.calibration ? " A létra milliméterben, a markerek alapján." : " A videó nincs kalibrálva: a rekonstrukció képpontban.");
+    const nPts = (d.points || []).length || 9;
+    const found = d.pose.frames.filter((f) => {
+      for (let k = 0; k < nPts; k++) if (f[1 + 3 * k] !== null) return true;
+      return false;
+    }).length;
+    const eng = d.pose.engine ? ` · Motor: ${d.pose.engine}` : "";
+    const spaceNote = hotpad ? "" : (d.calibration ? " A létra milliméterben, a markerek alapján." : " A videó nincs kalibrálva: a rekonstrukció képpontban.");
+    msg = `${n} képkocka, ${Math.round((found / n) * 100)}%-ban megtalálta az egeret${d.pose.fixed ? `; ${d.pose.fixed} képkockán kézzel javítva` : ""}.${eng}${spaceNote}`;
   } else if (rv.cur && !rv.cur.video) msg = "A videó nem található, így a testhelyzet nem számolható.";
   setStatus("stPose", msg, kind);
-  if (!$("selPosePoint").options.length && d) {
-    fillSelect($("selPosePoint"), [{ value: "", label: "–" }, ...d.points.map((p, k) => ({ value: String(k), label: d.labels[k] }))]);
+  if (d && d.points) {
+    const sig = d.points.join(",");
+    if ($("selPosePoint").dataset.sig !== sig) {
+      $("selPosePoint").dataset.sig = sig;
+      fillSelect($("selPosePoint"), [{ value: "", label: "–" }, ...d.points.map((p, k) => ({ value: String(k), label: d.labels[k] }))]);
+    }
   }
   drawPose();
 }

@@ -818,34 +818,60 @@ class TestReview(unittest.TestCase):
 
 
     def test_pose_overlay_and_fixes(self) -> None:
-        from mousekinetics.modules.review import pose  # noqa: PLC0415
+        from mousekinetics.modules.review import pose, pose_track  # noqa: PLC0415
 
         folder = self.tmp / "p" / "eredmenyek" / "letra" / "t0" / "Egyed_A2_eredmenyek"
+        a1 = self.tmp / "p" / "eredmenyek" / "letra" / "t0" / "Egyed_A1_eredmenyek"
+        hp = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0" / "Egyed_B1_hotpad"
         st = self.client.get("/api/review/pose", params={"folder": str(folder)}).json()
         self.assertIsNone(st["pose"])
+        self.assertEqual(st["mode"], "static")
         self.assertEqual(len(st["points"]), 9)
-        # the engine's region for this video is used to cut the frames
+        self.assertEqual(pose.detect_mode(a1), "moving")
+        self.assertEqual(pose.detect_mode(hp), "hotpad")
+
+        # the engine's region and thresholds for this video are read from _kalibracio/kalibracio.csv
         kal = folder.parent / "_kalibracio"
         kal.mkdir()
-        (kal / "kalibracio.csv").write_text("Video;ROI_x;ROI_y;ROI_w;ROI_h\nA2.avi;10;20;140;60\n", encoding="utf-8-sig")
+        (kal / "kalibracio.csv").write_text(
+            "Video;ROI_x;ROI_y;ROI_w;ROI_h;Fenyesseg;Diff;Letra;Hibavonal_pct\n"
+            "A2.avi;10;20;140;60;115;24;98;70\n",
+            encoding="utf-8-sig",
+        )
         self.assertEqual(pose.engine_roi(folder), "10,20,140,60")
+        self.assertEqual(pose.engine_calib(folder), {
+            "roi": "10,20,140,60", "dark_t": 115, "diff_t": 24, "ladder_t": 98, "fault_pct": 70,
+        })
         # a fake pose script stands in for the model
         fake = self.tmp / "fake_pose.py"
-        fake.write_text("""import argparse
+        fake.write_text("""import argparse, json
 ap = argparse.ArgumentParser()
-for a in ("--video", "--model", "--out", "--roi", "--start", "--end"): ap.add_argument(a)
+for a in ("--video", "--model", "--out", "--roi", "--start", "--end", "--engine", "--mode", "--calib-params"):
+    ap.add_argument(a, default="")
 a = ap.parse_args()
-assert a.roi == "10,20,140,60"
-pts = ";".join(f"{40 + k};{50 + k};0.9" for k in range(9))
-with open(a.out, "w", encoding="utf-8") as fh:
-    fh.write("Kepkocka;Ido_mp\\n#;fps=10.0000;meret=160x120;kivagas=0,0,160,120\\n")
-    for i in range(20):
-        fh.write(f"{i};{i / 10:.4f};{pts}\\n" if i != 5 else f"{i};0.5;" + ";" * 26 + "\\n")
+if a.mode == "hotpad":
+    pts_names = ["orr", "bal_ful", "jobb_ful", "nyak", "hat_kozep", "bal_csipo", "jobb_csipo", "farokto"]
+    pts = ";".join(f"{30 + k};{40 + k};0.9" for k in range(8))
+    hdr = "Kepkocka;Ido_mp;" + ";".join(f"{p}_{c}" for p in pts_names for c in ("x", "y", "c"))
+    with open(a.out, "w", encoding="utf-8") as fh:
+        fh.write(hdr + "\\n#;fps=10.0000;meret=160x120;kivagas=0,0,160,120;mod=hotpad;motor=Hotpad YOLO-Pose;pontok=" + ",".join(pts_names) + "\\n")
+        for i in range(10):
+            fh.write(f"{i};{i / 10:.4f};{pts}\\n")
+else:
+    assert a.roi == "10,20,140,60"
+    assert a.mode == "static"
+    assert json.loads(a.calib_params)["dark_t"] == 115
+    pts = ";".join(f"{40 + k};{50 + k};0.9" for k in range(9))
+    with open(a.out, "w", encoding="utf-8") as fh:
+        fh.write("Kepkocka;Ido_mp\\n#;fps=10.0000;meret=160x120;kivagas=0,0,160,120;mod=static;motor=MouseTracker + RoI Zoom\\n")
+        for i in range(20):
+            fh.write(f"{i};{i / 10:.4f};{pts}\\n" if i != 5 else f"{i};0.5;" + ";" * 26 + "\\n")
 print("progress 20/20", flush=True)
 """, encoding="utf-8")
         eng = self.tmp / "eng"
         (eng / "assets").mkdir(parents=True)
         (eng / "assets" / "mouse_pose_ai.pt").write_bytes(b"x")
+        (eng / "assets" / "hotpad_pose_ai.pt").write_bytes(b"x")
         fake_engine = mock.Mock(python=sys.executable, folder=eng)
         with mock.patch("mousekinetics.modules.analysis.engine.find_engine", return_value=fake_engine), \
                 mock.patch("mousekinetics.modules.review.pose.SCRIPT", fake):
@@ -858,7 +884,7 @@ print("progress 20/20", flush=True)
                 time.sleep(0.1)
         self.assertEqual(st["runner"]["state"], "kész", st["runner"])
         p = st["pose"]
-        self.assertEqual((p["fps"], p["width"], len(p["frames"])), (10.0, 160, 20))
+        self.assertEqual((p["fps"], p["width"], len(p["frames"]), p["engine"]), (10.0, 160, 20, "MouseTracker + RoI Zoom"))
         self.assertIsNone(p["frames"][5][1])  # mouse not found in that frame
         # a hand correction is kept apart from the model's output and applied on reading
         r = self.client.put("/api/review/pose/fix", json={"folder": str(folder), "frame": 3, "point": "orr", "x": 61.5, "y": 70})
@@ -869,8 +895,44 @@ print("progress 20/20", flush=True)
         self.assertEqual(self.client.put("/api/review/pose/fix", json={"folder": str(folder), "frame": 3, "point": "x"}).status_code, 400)
         self.client.put("/api/review/pose/fix", json={"folder": str(folder), "frame": 3, "point": "orr"})
         self.assertEqual(self.client.get("/api/review/pose", params={"folder": str(folder)}).json()["pose"]["fixed"], 0)
-        hp = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0" / "Egyed_B1_hotpad"
         self.assertEqual(self.client.post("/api/review/pose", json={"folder": str(hp)}).status_code, 404)  # no video for the hot plate subject
+
+        # hotpad 8-point pose when a video exists + mode-specific fix validation
+        (hp.parent / "_bemenet").mkdir(parents=True, exist_ok=True)
+        (hp.parent / "_bemenet" / "B1.mp4").write_bytes(b"0")
+        with mock.patch("mousekinetics.modules.analysis.engine.find_engine", return_value=fake_engine), \
+                mock.patch("mousekinetics.modules.review.pose.SCRIPT", fake):
+            self.client.post("/api/review/pose", json={"folder": str(hp)})
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                st_hp = self.client.get("/api/review/pose", params={"folder": str(hp)}).json()
+                if st_hp["runner"]["state"] != "fut":
+                    break
+                time.sleep(0.1)
+        self.assertEqual(st_hp["runner"]["state"], "kész", st_hp["runner"])
+        self.assertEqual((st_hp["mode"], len(st_hp["points"]), len(st_hp["pose"]["frames"])), ("hotpad", 8, 10))
+        self.assertEqual(self.client.put("/api/review/pose/fix", json={"folder": str(hp), "frame": 0, "point": "bal_ful", "x": 12, "y": 15}).json()["fixed"], 1)
+        self.assertEqual(self.client.put("/api/review/pose/fix", json={"folder": str(hp), "frame": 0, "point": "mellso_mancs", "x": 12, "y": 15}).status_code, 400)
+
+        # post-processing: isolated 1-frame spike & teleport removal, short-gap (<=5) interpolation, long gap preserved
+        arr = np.full((15, 9, 3), np.nan, dtype=np.float64)
+        for fi in (2, 3, 4, 8, 9, 10, 11, 12, 13):  # gap at 5..7 (3 frames) bridged; isolated frame 0 cleared
+            for k in range(9):
+                arr[fi, k] = [100.0 + fi * 4.0 + k * 8.0, 200.0, 0.9]
+        arr[0, 0] = [10.0, 10.0, 0.8]  # isolated single-frame detection
+        arr[10, :, 0] += 600.0  # single-frame teleport glitch -> removed & bridged as 1-frame gap
+        out = pose_track._postprocess_tracks(arr, smooth=True)
+        self.assertTrue(np.isnan(out[0, 0, 0]))  # isolated 1-frame hit removed
+        self.assertTrue(np.isfinite(out[6, 0, 0]))  # 3-frame gap bridged
+        self.assertAlmostEqual(float(out[6, 0, 2]), 0.24, places=2)  # interpolated confidence = 0.24
+        self.assertAlmostEqual(float(out[6, 0, 0]), 124.0, delta=1.5)  # linear trajectory preserved
+        self.assertAlmostEqual(float(out[10, 0, 0]), 140.0, delta=1.5)  # teleport rejected and interpolated
+        arr_long = np.full((14, 9, 3), np.nan, dtype=np.float64)
+        for fi in (0, 1, 2, 10, 11, 12):  # 7-frame gap (>5) must NOT be bridged
+            for k in range(9):
+                arr_long[fi, k] = [100.0 + fi * 4.0, 200.0, 0.9]
+        out_long = pose_track._postprocess_tracks(arr_long, smooth=False)
+        self.assertTrue(np.isnan(out_long[5, 0, 0]))
 
 class TestBundledEngine(unittest.TestCase):
     def setUp(self) -> None:

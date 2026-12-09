@@ -2,6 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.6.0
+- Deeper MouseAnalyzer engine integration for frame-by-frame body position (`pose_track.py`), keeping the bundled `mousekinetics/engine/` untouched:
+  - Fixed-camera ladder (`static`): uses `MouseTracker` adaptive calibration, elastic rung tracking, Kalman prediction, experimenter-occlusion filtering, biological skin chromaticity and anatomical silhouette fitting, combined with per-frame Stage-2 RoI Zoom (`imgsz=320`) and wide-ROI horizontal tiling
+  - Moving-camera ladder (`moving`): uses `moving_camera_engine` automatic deinterlacing, dynamic ladder line estimator, chromatic/glove rejection and anatomical fallback, refined with Stage-2 RoI Zoom
+  - Hot plate (`hotpad`): 8-keypoint top-view pose tracking via `hotpad_engine` and `hotpad_pose_ai.pt` with mouse-centered crops and full-plate fallback
+- Temporal post-processing across all modes: isolated single-frame spike/teleport rejection, short-gap (≤ 5 frames) linear bridging and gentle Savitzky–Golay smoothing
+- Átnézés: body position overlay, pixel-precise hand correction and 2D reconstruction enabled for hot plate recordings as well, with active pose engine shown in the status line and updated English translations
+
 ## v1.5.0
 - English interface: "Magyar / English" switch in the sidebar (remembered in the browser). Every page, message and server error is shown in English; the methods paragraph starts in the chosen language
 - The translations live in `mousekinetics/static/i18n_en.js` (Hungarian original → English); file names, folder names, column names of the result files and the PDF cards stay Hungarian, so projects stay compatible between the two
