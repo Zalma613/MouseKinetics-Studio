@@ -2,11 +2,12 @@ name: Release builds
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to build and attach (optional; defaults to pushed tag)"
+        description: "Release tag to build and attach (optional; defaults to v<__version__>)"
         required: false
         default: ""
         type: string
@@ -15,7 +16,61 @@ permissions:
   contents: write
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_release: ${{ steps.prep.outputs.should_release }}
+      tag: ${{ steps.prep.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Determine release tag and create release if needed
+        id: prep
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          VER=$(python -c 'import re; print(re.search(r"__version__\s*=\s*\"([^\"]+)\"", open("mousekinetics/__init__.py").read()).group(1))')
+          SHOULD="false"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG:-v${VER}}"
+            SHOULD="true"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+            SHOULD="true"
+          else
+            TAG="v${VER}"
+            if ! gh release view "${TAG}" >/dev/null 2>&1; then
+              SHOULD="true"
+            fi
+          fi
+
+          if [ "${SHOULD}" = "true" ] && ! gh release view "${TAG}" >/dev/null 2>&1; then
+            python - "${TAG}" <<'PY'
+          import pathlib, re, sys
+          tag = sys.argv[1]
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
+          pat = rf"(?ms)^##\s+{re.escape(tag)}\s*\n(.*?)(?=^##\s+|\Z)"
+          m = re.search(pat, text)
+          notes = m.group(1).strip() if m else ""
+          pathlib.Path("/tmp/release_notes.md").write_text(notes, encoding="utf-8")
+          PY
+            if [ -s /tmp/release_notes.md ]; then
+              gh release create "${TAG}" --target "${GITHUB_SHA}" --title "MouseKinetics Studio ${TAG}" --latest --notes-file /tmp/release_notes.md
+            else
+              gh release create "${TAG}" --target "${GITHUB_SHA}" --title "MouseKinetics Studio ${TAG}" --latest --generate-notes
+            fi
+          fi
+
+          echo "should_release=${SHOULD}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
   macos:
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -28,17 +83,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash packaging/macos/build_app.sh dist
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
-        run: gh release upload "${TARGET_TAG}" dist/*.dmg --clobber || (sleep 60 && gh release upload "${TARGET_TAG}" dist/*.dmg --clobber)
+          TARGET_TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release upload "${TARGET_TAG}" dist/*.dmg --clobber || (sleep 30 && gh release upload "${TARGET_TAG}" dist/*.dmg --clobber)
       - uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
           path: dist/*.dmg
 
   windows:
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -53,12 +109,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: powershell -File packaging\windows\build.ps1 dist
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
+          TARGET_TAG: ${{ needs.prepare.outputs.tag }}
         shell: bash
-        run: gh release upload "${TARGET_TAG}" dist/*.exe --clobber || (sleep 60 && gh release upload "${TARGET_TAG}" dist/*.exe --clobber)
+        run: gh release upload "${TARGET_TAG}" dist/*.exe --clobber || (sleep 30 && gh release upload "${TARGET_TAG}" dist/*.exe --clobber)
       - uses: actions/upload-artifact@v4
         with:
           name: windows-setup
