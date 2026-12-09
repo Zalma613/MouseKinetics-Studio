@@ -4,6 +4,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to build and attach (optional; defaults to pushed tag)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -14,18 +20,21 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Build app and dmg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: packaging/macos/build_app.sh dist
+        run: bash packaging/macos/build_app.sh dist
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${GITHUB_REF_NAME}" dist/*.dmg --clobber || (sleep 60 && gh release upload "${GITHUB_REF_NAME}" dist/*.dmg --clobber)
+          TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: gh release upload "${TARGET_TAG}" dist/*.dmg --clobber || (sleep 60 && gh release upload "${TARGET_TAG}" dist/*.dmg --clobber)
       - uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
@@ -36,6 +45,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
@@ -46,11 +57,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: powershell -File packaging\windows\build.ps1 dist
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ inputs.release_tag || github.ref_name }}
         shell: bash
-        run: gh release upload "${GITHUB_REF_NAME}" dist/*.exe --clobber || (sleep 60 && gh release upload "${GITHUB_REF_NAME}" dist/*.exe --clobber)
+        run: gh release upload "${TARGET_TAG}" dist/*.exe --clobber || (sleep 60 && gh release upload "${TARGET_TAG}" dist/*.exe --clobber)
       - uses: actions/upload-artifact@v4
         with:
           name: windows-setup
