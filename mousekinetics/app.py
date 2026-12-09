@@ -52,6 +52,7 @@ from .modules.journal import journal as jr
 from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
+from .modules.review import pose as pose_mod
 from .modules.review import review
 from .modules.stats import stats as st_mod
 
@@ -1046,6 +1047,62 @@ def review_video(folder: str, preview: bool = False) -> FileResponse:
 
 class FolderOnly(BaseModel):
     folder: str
+
+
+_POSE = pose_mod.PoseRunner()
+
+
+@app.get("/api/review/pose")
+def review_pose(folder: str) -> dict[str, Any]:
+    p = _project()
+    f = review.subject_folder(p, folder)
+    return {**pose_mod.state(f), "runner": _POSE.status(str(f))}
+
+
+class PoseReq(BaseModel):
+    folder: str
+    start: float = Field(default=0.0, ge=0)
+    end: float = Field(default=0.0, ge=0)
+
+
+@app.post("/api/review/pose")
+def review_pose_run(req: PoseReq) -> dict[str, Any]:
+    p = _project()
+    d = _review_detail(p, req.folder)
+    if not d["video"]:
+        raise HTTPException(status_code=404, detail="A videó nem található")
+    if d["test"] == "hotpad":
+        raise HTTPException(status_code=400, detail="A testhelyzet-követés a létra-videókhoz készült")
+    engine = ana_engine.find_engine()
+    if engine is None:
+        raise HTTPException(status_code=409, detail="Nem található az elemző motor")
+    f = Path(d["folder"])
+    try:
+        _POSE.start(engine.python, engine.folder, f, Path(d["video"]), req.start, req.end)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return {**pose_mod.state(f), "runner": _POSE.status(str(f))}
+
+
+class PoseFixReq(BaseModel):
+    folder: str
+    frame: int = Field(ge=0)
+    point: str
+    x: Optional[float] = None
+    y: Optional[float] = None
+    who: str = ""
+
+
+@app.put("/api/review/pose/fix")
+def review_pose_fix(req: PoseFixReq) -> dict[str, Any]:
+    p = _project()
+    f = review.subject_folder(p, req.folder)
+    xy = None if req.x is None or req.y is None else [req.x, req.y]
+    try:
+        fixes = pose_mod.save_fix(f, req.frame, req.point, xy, req.who)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return {"fixed": len(fixes)}
 
 
 @app.post("/api/review/preview")

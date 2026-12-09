@@ -1323,7 +1323,62 @@ h1[tabindex="-1"]:focus {
 }
 
 .video-view {
+  position: relative;
   aspect-ratio: 16 / 9;
+}
+
+.pose-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.pose-overlay.editing {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.loupe {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 168px;
+  height: 168px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.loupe.hidden {
+  display: none;
+}
+
+.pose-panel {
+  margin-top: var(--s5);
+}
+
+.pose-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.replay {
+  display: block;
+  width: 100%;
+  height: 240px;
+  margin-top: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.replay.hidden {
+  display: none;
 }
 
 .video-view video {

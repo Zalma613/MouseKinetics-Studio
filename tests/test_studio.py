@@ -817,6 +817,61 @@ class TestReview(unittest.TestCase):
         self.assertEqual(r.headers["content-type"], "video/mp4")
 
 
+    def test_pose_overlay_and_fixes(self) -> None:
+        from mousekinetics.modules.review import pose  # noqa: PLC0415
+
+        folder = self.tmp / "p" / "eredmenyek" / "letra" / "t0" / "Egyed_A2_eredmenyek"
+        st = self.client.get("/api/review/pose", params={"folder": str(folder)}).json()
+        self.assertIsNone(st["pose"])
+        self.assertEqual(len(st["points"]), 9)
+        # the engine's region for this video is used to cut the frames
+        kal = folder.parent / "_kalibracio"
+        kal.mkdir()
+        (kal / "kalibracio.csv").write_text("Video;ROI_x;ROI_y;ROI_w;ROI_h\nA2.avi;10;20;140;60\n", encoding="utf-8-sig")
+        self.assertEqual(pose.engine_roi(folder), "10,20,140,60")
+        # a fake pose script stands in for the model
+        fake = self.tmp / "fake_pose.py"
+        fake.write_text("""import argparse
+ap = argparse.ArgumentParser()
+for a in ("--video", "--model", "--out", "--roi", "--start", "--end"): ap.add_argument(a)
+a = ap.parse_args()
+assert a.roi == "10,20,140,60"
+pts = ";".join(f"{40 + k};{50 + k};0.9" for k in range(9))
+with open(a.out, "w", encoding="utf-8") as fh:
+    fh.write("Kepkocka;Ido_mp\\n#;fps=10.0000;meret=160x120;kivagas=0,0,160,120\\n")
+    for i in range(20):
+        fh.write(f"{i};{i / 10:.4f};{pts}\\n" if i != 5 else f"{i};0.5;" + ";" * 26 + "\\n")
+print("progress 20/20", flush=True)
+""", encoding="utf-8")
+        eng = self.tmp / "eng"
+        (eng / "assets").mkdir(parents=True)
+        (eng / "assets" / "mouse_pose_ai.pt").write_bytes(b"x")
+        fake_engine = mock.Mock(python=sys.executable, folder=eng)
+        with mock.patch("mousekinetics.modules.analysis.engine.find_engine", return_value=fake_engine), \
+                mock.patch("mousekinetics.modules.review.pose.SCRIPT", fake):
+            self.client.post("/api/review/pose", json={"folder": str(folder)})
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                st = self.client.get("/api/review/pose", params={"folder": str(folder)}).json()
+                if st["runner"]["state"] != "fut":
+                    break
+                time.sleep(0.1)
+        self.assertEqual(st["runner"]["state"], "kész", st["runner"])
+        p = st["pose"]
+        self.assertEqual((p["fps"], p["width"], len(p["frames"])), (10.0, 160, 20))
+        self.assertIsNone(p["frames"][5][1])  # mouse not found in that frame
+        # a hand correction is kept apart from the model's output and applied on reading
+        r = self.client.put("/api/review/pose/fix", json={"folder": str(folder), "frame": 3, "point": "orr", "x": 61.5, "y": 70})
+        self.assertEqual(r.json()["fixed"], 1)
+        f3 = self.client.get("/api/review/pose", params={"folder": str(folder)}).json()["pose"]["frames"][3]
+        self.assertEqual(f3[1:4], [61.5, 70.0, -1.0])
+        self.assertIn("3;0.3000;40;50;", (folder / pose.POSE_FILE).read_text(encoding="utf-8"))
+        self.assertEqual(self.client.put("/api/review/pose/fix", json={"folder": str(folder), "frame": 3, "point": "x"}).status_code, 400)
+        self.client.put("/api/review/pose/fix", json={"folder": str(folder), "frame": 3, "point": "orr"})
+        self.assertEqual(self.client.get("/api/review/pose", params={"folder": str(folder)}).json()["pose"]["fixed"], 0)
+        hp = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0" / "Egyed_B1_hotpad"
+        self.assertEqual(self.client.post("/api/review/pose", json={"folder": str(hp)}).status_code, 404)  # no video for the hot plate subject
+
 class TestBundledEngine(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_eng_"))

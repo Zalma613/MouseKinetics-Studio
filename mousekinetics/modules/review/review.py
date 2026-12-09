@@ -220,6 +220,15 @@ def subject_detail(p: Project, folder: str) -> dict[str, Any]:
                       "rungs": r.get("total_rungs")}
         except (OSError, ValueError):
             ladder = None
+    cal = _one(f, "_kalibracio.json")
+    if ladder is None and cal:  # fixed camera, calibrated by the markers
+        try:
+            c = json.loads(cal.read_text(encoding="utf-8"))
+            rungs = [float(r["x_mm"]) for r in c.get("rungs") or []]
+            ladder = {"length_mm": max(rungs + [float(c.get("end_gate_mm") or 0)]), "start_mm": c.get("start_gate_mm"),
+                      "end_mm": c.get("end_gate_mm"), "rungs": len(rungs), "rung_mm": rungs}
+        except (OSError, ValueError, KeyError, TypeError):
+            ladder = None
     return {"folder": str(f), "animal": subject_stem(f), "test": f.parent.parent.name, "session": f.parent.name, **ev,
             "decisions": dec["decisions"], "added": dec["added"], "reviewer": dec.get("reviewer", ""),
             "updated": dec.get("updated", ""), "summary": summarize(ev, dec),

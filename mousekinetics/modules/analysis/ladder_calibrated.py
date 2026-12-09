@@ -101,8 +101,7 @@ def write_positions(res: dict, cal: dict, rungs: list[dict], writer_fn) -> None:
             for (x, y, t), (xm, ym) in zip(tr, mm, strict=True):
                 w.writerow([r["run_num"], f"{float(t):.3f}", int(x), int(y), f"{xm:.1f}", f"{ym:.1f}"])
     with open(os.path.join(out, f"egyed_{sid}_kalibracio.json"), "w", encoding="utf-8") as fh:
-        json.dump({k: cal[k] for k in cal if k not in ("H_img_to_mm", "H_mm_to_img")} |
-                  {"H_img_to_mm": cal["H_img_to_mm"], "H_mm_to_img": cal["H_mm_to_img"]}, fh, ensure_ascii=False, indent=2)
+        json.dump({**cal, "rungs": rungs}, fh, ensure_ascii=False, indent=2)
 
 
 def main() -> None:

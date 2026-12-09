@@ -1508,6 +1508,7 @@ async function openReview(folder) {
     setReviewVideo(d);
     renderReview();
     renderReviewSubjects();
+    loadPose(d.folder);
     $("secReview").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {
     setStatus("stReview", err.message, "error");
@@ -1643,7 +1644,7 @@ function updatePlayhead() {
   $("outRevTime").textContent = fmtT(t);
 }
 
-// A simple 2D ladder: rungs along its length, slips pinned where the engine placed them (moving-camera output).
+// A simple 2D ladder: rungs along its length, slips pinned where the analysis placed them (moving camera or markers).
 function renderLadderStrip() {
   const svg = $("revLadder");
   const lad = rv.cur.ladder;
@@ -1657,8 +1658,9 @@ function renderLadderStrip() {
   const n = lad.rungs || 0;
   let out = `<line x1="${x(0)}" y1="26" x2="${x(L)}" y2="26" stroke="var(--line-strong)" stroke-width="2"/>`;
   out += `<line x1="${x(0)}" y1="46" x2="${x(L)}" y2="46" stroke="var(--line-strong)" stroke-width="2"/>`;
-  for (let i = 0; i < n; i++) {
-    const xx = x((L / Math.max(1, n - 1)) * i);
+  const rungMM = lad.rung_mm && lad.rung_mm.length ? lad.rung_mm : [...Array(n).keys()].map((i) => (L / Math.max(1, n - 1)) * i);
+  for (const mm of rungMM) {
+    const xx = x(mm);
     out += `<line x1="${xx}" y1="26" x2="${xx}" y2="46" stroke="var(--text-dim)" stroke-width="1"/>`;
   }
   for (const mm of [lad.start_mm, lad.end_mm]) if (mm !== null && mm !== undefined) out += `<line x1="${x(mm)}" y1="14" x2="${x(mm)}" y2="58" stroke="var(--accent)" stroke-width="2"/>`;
@@ -1754,7 +1756,428 @@ function onReviewKey(e) {
   }
 }
 
+/* ---------------------------------------------------------------- body position (pose) */
+const ps = { data: null, folder: "", drag: null, trace: false, poll: null, raf: 0 };
+const POSE_COLORS = ["#ff6b6b", "#ffa94d", "#ffd43b", "#69db7c", "#38d9a9", "#4dabf7", "#9775fa", "#f783ac", "#adb5bd"];
+
+function cssVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+function poseFrameIndex(t) {
+  const p = ps.data && ps.data.pose;
+  if (!p || !p.frames.length) return -1;
+  const i = Math.round(t * p.fps) - p.first_frame;
+  return i < 0 || i >= p.frames.length ? -1 : i;
+}
+
+function posePoints(i) {
+  // [{x, y, c}] in original video pixels (null when the point was not found)
+  const f = ps.data.pose.frames[i];
+  const out = [];
+  for (let k = 0; k < ps.data.points.length; k++) {
+    const x = f[1 + 3 * k];
+    out.push(x === null ? null : { x, y: f[2 + 3 * k], c: f[3 + 3 * k] });
+  }
+  return out;
+}
+
+function videoRect() {
+  // where the picture is inside the <video> box (letterboxed, object-fit: contain)
+  const v = $("vidReview");
+  const fig = v.parentElement;
+  const W = fig.clientWidth;
+  const H = fig.clientHeight;
+  const p = ps.data && ps.data.pose;
+  const vw = (p && p.width) || v.videoWidth || 16;
+  const vh = (p && p.height) || v.videoHeight || 9;
+  const s = Math.min(W / vw, H / vh);
+  return { x: (W - vw * s) / 2, y: (H - vh * s) / 2, s, W, H };
+}
+
+function drawSkeleton(ctx, pts, map, opts = {}) {
+  const bones = ps.data.bones;
+  ctx.lineCap = "round";
+  ctx.lineWidth = opts.width || 2.5;
+  for (const [a, b] of bones) {
+    if (!pts[a] || !pts[b]) continue;
+    const A = map(pts[a]);
+    const B = map(pts[b]);
+    ctx.strokeStyle = opts.bone || "rgba(255,255,255,0.85)";
+    ctx.beginPath();
+    ctx.moveTo(A[0], A[1]);
+    ctx.lineTo(B[0], B[1]);
+    ctx.stroke();
+  }
+  pts.forEach((pt, k) => {
+    if (!pt) return;
+    const [x, y] = map(pt);
+    const r = opts.r || 4;
+    ctx.globalAlpha = pt.c < 0 || pt.c >= 0.45 ? 1 : 0.55;
+    ctx.fillStyle = POSE_COLORS[k];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    if (pt.c < 0) { // corrected by hand
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.lineWidth = opts.width || 2.5;
+    }
+    ctx.globalAlpha = 1;
+  });
+}
+
+function drawPoseOverlay() {
+  const cv = $("cnvPose");
+  const ctx = cv.getContext("2d");
+  const r = videoRect();
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.W * dpr) || cv.height !== Math.round(r.H * dpr)) {
+    cv.width = Math.round(r.W * dpr);
+    cv.height = Math.round(r.H * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, r.W, r.H);
+  if (!ps.data || !ps.data.pose || !$("chkPoseShow").checked) return;
+  const i = poseFrameIndex($("vidReview").currentTime || 0);
+  if (i < 0) return;
+  const pts = posePoints(i);
+  if (ps.drag) pts[ps.drag.k] = { x: ps.drag.x, y: ps.drag.y, c: -1 };
+  drawSkeleton(ctx, pts, (p) => [r.x + p.x * r.s, r.y + p.y * r.s], { r: 4.5 });
+}
+
+/* --- plane (mm) or pixel coordinates for the replay */
+function homography(H, x, y) {
+  const w = H[2][0] * x + H[2][1] * y + H[2][2];
+  return [(H[0][0] * x + H[0][1] * y + H[0][2]) / w, (H[1][0] * x + H[1][1] * y + H[1][2]) / w];
+}
+
+function replayFrame() {
+  // the area drawn: ladder length (mm) when calibrated, else the region the body moved in (px)
+  const cal = ps.data.calibration;
+  if (cal && cal.H_img_to_mm) {
+    const rungs = (cal.rungs || []).map((r) => r.x_mm);
+    const x0 = Math.min(0, cal.start_gate_mm ?? 0, ...rungs) - 15;
+    const x1 = Math.max(cal.end_gate_mm ?? 0, ...rungs) + 15;
+    return { mm: true, x0, x1, y0: -95, y1: 35, toPlane: (p) => homography(cal.H_img_to_mm, p.x, p.y) };
+  }
+  let xs = [];
+  let ys = [];
+  for (const f of ps.data.pose.frames) {
+    for (let k = 0; k < ps.data.points.length; k++) {
+      if (f[1 + 3 * k] !== null) { xs.push(f[1 + 3 * k]); ys.push(f[2 + 3 * k]); }
+    }
+  }
+  if (!xs.length) { xs = [0, ps.data.pose.width || 1]; ys = [0, ps.data.pose.height || 1]; }
+  const pad = 20;
+  return { mm: false, x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad,
+    toPlane: (p) => [p.x, p.y] };
+}
+
+function currentRun(t) {
+  const runs = (rv.cur && rv.cur.runs) || [];
+  return runs.find((r) => t >= r.start - 0.5 && t <= r.end + 0.5) || null;
+}
+
+function drawReplay() {
+  const cv = $("cnvReplay");
+  if (!ps.data || !ps.data.pose || cv.classList.contains("hidden")) return;
+  const ctx = cv.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth;
+  const Hh = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const bg = cssVar("--surface-2", "#232327");
+  const ink = cssVar("--text-dim", "#9a9aa3");
+  const accent = cssVar("--accent", "#5bc0be");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, Hh);
+  const F = replayFrame();
+  const s = Math.min((W - 24) / (F.x1 - F.x0), (Hh - 24) / (F.y1 - F.y0));
+  const ox = (W - (F.x1 - F.x0) * s) / 2;
+  const oy = (Hh - (F.y1 - F.y0) * s) / 2;
+  const map = (q) => { const [a, b] = F.toPlane(q); return [ox + (a - F.x0) * s, oy + (b - F.y0) * s]; };
+  const mapMM = (a, b) => [ox + (a - F.x0) * s, oy + (b - F.y0) * s];
+  const t = $("vidReview").currentTime || 0;
+  const cal = ps.data.calibration;
+  ctx.font = "12px system-ui, sans-serif";
+  if (F.mm) {
+    // ladder: rung line, rungs, start and goal
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    let [a, b] = mapMM(F.x0 + 10, 0);
+    let [c] = mapMM(F.x1 - 10, 0);
+    ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, b); ctx.stroke();
+    ctx.lineWidth = 3;
+    for (const r of cal.rungs || []) {
+      [a, b] = mapMM(r.x_mm, -2);
+      ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(a, b + 6 * s); ctx.stroke();
+    }
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    for (const g of [cal.start_gate_mm, cal.end_gate_mm]) {
+      if (g === null || g === undefined) continue;
+      [a, b] = mapMM(g, -90);
+      const [, d] = mapMM(g, 30);
+      ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(a, d); ctx.stroke();
+    }
+    ctx.fillStyle = ink;
+    ctx.fillText("start", mapMM(cal.start_gate_mm ?? 0, -88)[0] + 4, mapMM(0, -84)[1]);
+    ctx.fillText("cél", mapMM(cal.end_gate_mm ?? 0, -88)[0] - 22, mapMM(0, -84)[1]);
+  } else {
+    ctx.fillStyle = ink;
+    ctx.fillText("Kalibráció nélkül: képpontban (a fokok helye nem ismert)", 10, 16);
+  }
+  const run = currentRun(t);
+  // faults of this run (their place on the ladder) once they happened
+  if (F.mm && run) {
+    for (const e of reviewEvents()) {
+      if (e.run !== run.run || e.pos_mm === null || e.pos_mm === undefined || e.t > t) continue;
+      const dec = rv.decisions[e.id];
+      ctx.fillStyle = dec === "no" ? ink : cssVar("--danger", "#e5484d");
+      const [x, y] = mapMM(e.pos_mm, 14);
+      ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x - 6, y + 4); ctx.lineTo(x + 6, y + 4); ctx.closePath(); ctx.fill();
+    }
+  }
+  const frames = ps.data.pose.frames;
+  const fps = ps.data.pose.fps;
+  const i = poseFrameIndex(t);
+  // the whole path of the run, or the last second of the paws
+  const pawTrack = (k, from, to, col, alpha) => {
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    let pen = false;
+    for (let j = Math.max(0, from); j <= Math.min(frames.length - 1, to); j++) {
+      const x = frames[j][1 + 3 * k];
+      if (x === null) { pen = false; continue; }
+      const [a, b] = map({ x, y: frames[j][2 + 3 * k] });
+      if (pen) ctx.lineTo(a, b); else ctx.moveTo(a, b);
+      pen = true;
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  };
+  if (ps.trace && run) {
+    const a = Math.round(run.start * fps) - ps.data.pose.first_frame;
+    const b = Math.round(run.end * fps) - ps.data.pose.first_frame;
+    const step = Math.max(1, Math.round(fps / 5));
+    for (let j = Math.max(0, a); j <= Math.min(frames.length - 1, b); j += step) {
+      ctx.globalAlpha = 0.18;
+      drawSkeleton(ctx, posePoints(j), map, { r: 1.5, width: 1, bone: ink });
+      ctx.globalAlpha = 1;
+    }
+    pawTrack(3, a, b, POSE_COLORS[3], 0.9);
+    pawTrack(6, a, b, POSE_COLORS[6], 0.9);
+    pawTrack(0, a, b, POSE_COLORS[0], 0.6);
+  } else if (i >= 0) {
+    const back = Math.round(fps);
+    pawTrack(3, i - back, i, POSE_COLORS[3], 0.6);
+    pawTrack(6, i - back, i, POSE_COLORS[6], 0.6);
+  }
+  if (i >= 0) drawSkeleton(ctx, posePoints(i), map, { r: 4, width: 2.5 });
+  ctx.fillStyle = ink;
+  const label = `${fmtT(t)}${run ? ` · ${run.label}` : ""}${F.mm ? ` · ${cal.source || "kalibrálva"}` : ""}`;
+  ctx.fillText(label, 10, Hh - 8);
+}
+
+function drawPose() {
+  drawPoseOverlay();
+  drawReplay();
+}
+
+function poseLoop() {
+  drawPose();
+  if (!$("vidReview").paused) ps.raf = requestAnimationFrame(poseLoop);
+}
+
+function renderPoseState() {
+  const d = ps.data;
+  const has = Boolean(d && d.pose && d.pose.frames.length);
+  const running = d && d.runner && d.runner.state === "fut";
+  const hotpad = rv.cur && rv.cur.test === "hotpad";
+  $("posePanel").classList.toggle("hidden", Boolean(hotpad));
+  $("btnPoseRun").textContent = has ? "Újraszámolás" : "Testhelyzet számítása";
+  $("btnPoseRun").disabled = Boolean(running) || !(rv.cur && rv.cur.video);
+  $("cnvReplay").classList.toggle("hidden", !has);
+  $("poseActions").classList.toggle("hidden", !has);
+  $("chkPoseEdit").disabled = !has;
+  let msg = "";
+  let kind;
+  if (running) msg = `Számolás: ${d.runner.message}`;
+  else if (d && d.runner && d.runner.state === "hiba") { msg = d.runner.message; kind = "error"; }
+  else if (has) {
+    const n = d.pose.frames.length;
+    const found = d.pose.frames.filter((f) => f[1 + 3 * 4] !== null).length;
+    msg = `${n} képkocka, ${Math.round((found / n) * 100)}%-ban megtalálta az egeret${d.pose.fixed ? `; ${d.pose.fixed} képkockán kézzel javítva` : ""}.`
+      + (d.calibration ? " A létra milliméterben, a markerek alapján." : " A videó nincs kalibrálva: a rekonstrukció képpontban.");
+  } else if (rv.cur && !rv.cur.video) msg = "A videó nem található, így a testhelyzet nem számolható.";
+  setStatus("stPose", msg, kind);
+  if (!$("selPosePoint").options.length && d) {
+    fillSelect($("selPosePoint"), [{ value: "", label: "–" }, ...d.points.map((p, k) => ({ value: String(k), label: d.labels[k] }))]);
+  }
+  drawPose();
+}
+
+async function loadPose(folder) {
+  ps.folder = folder;
+  ps.trace = false;
+  $("btnPoseTrace").setAttribute("aria-pressed", "false");
+  try {
+    ps.data = await (await api(`/api/review/pose?folder=${encodeURIComponent(folder)}`)).json();
+  } catch (err) {
+    ps.data = null;
+    setStatus("stPose", err.message, "error");
+    return;
+  }
+  renderPoseState();
+  clearTimeout(ps.poll);
+  if (ps.data.runner && ps.data.runner.state === "fut") ps.poll = setTimeout(() => { if (ps.folder === folder) loadPose(folder); }, 1500);
+}
+
+function poseHit(e) {
+  // nearest point under the pointer, in original video pixels
+  const r = videoRect();
+  const fig = $("cnvPose").getBoundingClientRect();
+  const x = (e.clientX - fig.left - r.x) / r.s;
+  const y = (e.clientY - fig.top - r.y) / r.s;
+  const i = poseFrameIndex($("vidReview").currentTime || 0);
+  let best = null;
+  if (i >= 0) {
+    posePoints(i).forEach((p, k) => {
+      if (!p) return;
+      const d = Math.hypot(p.x - x, p.y - y) * r.s;
+      if (d < 14 && (!best || d < best.d)) best = { k, d };
+    });
+  }
+  return { x, y, i, best };
+}
+
+function drawLoupe(x, y) {
+  const v = $("vidReview");
+  const L = $("cnvLoupe");
+  const ctx = L.getContext("2d");
+  const p = ps.data.pose;
+  const fx = (v.videoWidth || p.width) / (p.width || v.videoWidth); // a downscaled preview has fewer pixels
+  const half = 14;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, L.width, L.height);
+  try {
+    ctx.drawImage(v, (x - half) * fx, (y - half) * fx, 2 * half * fx, 2 * half * fx, 0, 0, L.width, L.height);
+  } catch (_) { /* frame not ready */ }
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(L.width / 2, 0); ctx.lineTo(L.width / 2, L.height);
+  ctx.moveTo(0, L.height / 2); ctx.lineTo(L.width, L.height / 2);
+  ctx.stroke();
+}
+
+async function saveFix(i, k, xy) {
+  const p = ps.data.pose;
+  const f = p.frames[i];
+  if (xy) f.splice(1 + 3 * k, 3, xy[0], xy[1], -1);
+  try {
+    await api("/api/review/pose/fix", { method: "PUT", body: JSON.stringify({ folder: ps.folder, frame: p.first_frame + i,
+      point: ps.data.points[k], x: xy ? xy[0] : null, y: xy ? xy[1] : null, who: $("inpReviewer").value.trim() }) });
+    if (!xy) await loadPose(ps.folder);
+    else drawPose();
+  } catch (err) {
+    setStatus("stPose", err.message, "error");
+  }
+}
+
+function bindPose() {
+  const cv = $("cnvPose");
+  const v = $("vidReview");
+  v.addEventListener("play", () => { cancelAnimationFrame(ps.raf); ps.raf = requestAnimationFrame(poseLoop); });
+  for (const ev of ["seeked", "timeupdate", "loadeddata"]) v.addEventListener(ev, () => { if (v.paused) drawPose(); });
+  window.addEventListener("resize", drawPose);
+  $("chkPoseShow").addEventListener("change", drawPose);
+  $("chkPoseEdit").addEventListener("change", () => {
+    const on = $("chkPoseEdit").checked;
+    cv.classList.toggle("editing", on);
+    $("poseEditHint").classList.toggle("hidden", !on);
+    $("lblPosePoint").classList.toggle("hidden", !on);
+    if (on) { v.pause(); $("chkPoseShow").checked = true; drawPose(); }
+  });
+  cv.addEventListener("pointerdown", (e) => {
+    if (!$("chkPoseEdit").checked || !ps.data || !ps.data.pose) return;
+    const h = poseHit(e);
+    if (h.i < 0) return;
+    const add = $("selPosePoint").value;
+    const k = h.best ? h.best.k : add !== "" ? Number(add) : null;
+    if (k === null) return;
+    v.pause();
+    ps.drag = { k, i: h.i, x: h.x, y: h.y };
+    cv.setPointerCapture(e.pointerId);
+    $("cnvLoupe").classList.remove("hidden");
+    drawLoupe(h.x, h.y);
+    drawPoseOverlay();
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!ps.drag) return;
+    const h = poseHit(e);
+    ps.drag.x = Math.round(h.x * 2) / 2; // half-pixel steps
+    ps.drag.y = Math.round(h.y * 2) / 2;
+    drawLoupe(ps.drag.x, ps.drag.y);
+    drawPoseOverlay();
+  });
+  const end = () => {
+    if (!ps.drag) return;
+    const { k, i, x, y } = ps.drag;
+    ps.drag = null;
+    $("cnvLoupe").classList.add("hidden");
+    $("selPosePoint").value = "";
+    saveFix(i, k, [x, y]);
+  };
+  cv.addEventListener("pointerup", end);
+  cv.addEventListener("pointercancel", end);
+  cv.addEventListener("dblclick", (e) => {
+    const h = poseHit(e);
+    if (h.best && posePoints(h.i)[h.best.k].c < 0) saveFix(h.i, h.best.k, null);
+  });
+  // frame-by-frame stepping while correcting
+  document.addEventListener("keydown", (e) => {
+    if (!$("chkPoseEdit").checked || !ps.data || !ps.data.pose || ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+    if (e.key === "," || e.key === ".") {
+      e.preventDefault();
+      v.pause();
+      v.currentTime = Math.max(0, v.currentTime + (e.key === "." ? 1 : -1) / ps.data.pose.fps);
+    }
+  });
+  $("btnPoseRun").addEventListener("click", async () => {
+    try {
+      ps.data = await (await api("/api/review/pose", { method: "POST", body: JSON.stringify({ folder: rv.cur.folder }) })).json();
+      renderPoseState();
+      ps.poll = setTimeout(() => loadPose(rv.cur.folder), 1500);
+    } catch (err) {
+      setStatus("stPose", err.message, "error");
+    }
+  });
+  $("btnPoseTrace").addEventListener("click", () => {
+    ps.trace = !ps.trace;
+    $("btnPoseTrace").setAttribute("aria-pressed", String(ps.trace));
+    drawReplay();
+  });
+  $("btnPoseSave").addEventListener("click", () => {
+    $("cnvReplay").toBlob((b) => {
+      if (!b) return;
+      const a = el("a", { href: URL.createObjectURL(b), download: `${rv.cur.animal}_${rv.cur.session}_rekonstrukcio.png` });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+  });
+}
+
 function bindReview() {
+  bindPose();
   for (const id of ["selRevTest", "selRevSession", "selRevState"]) $(id).addEventListener("change", renderReviewSubjects);
   try { $("inpReviewer").value = localStorage.getItem("mks-reviewer") || ""; } catch (_) { /* storage unavailable */ }
   $("inpReviewer").addEventListener("input", saveReview);

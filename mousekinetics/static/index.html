@@ -751,6 +751,8 @@
               <div class="review-player">
                 <figure class="frame-view video-view">
                   <video id="vidReview" preload="metadata" playsinline></video>
+                  <canvas class="pose-overlay" id="cnvPose" aria-hidden="true"></canvas>
+                  <canvas class="loupe hidden" id="cnvLoupe" width="168" height="168" aria-hidden="true"></canvas>
                 </figure>
                 <div class="notice hidden" id="revNoVideo">
                   <p id="revNoVideoText"></p>
@@ -769,6 +771,25 @@
                 </div>
                 <div class="timeline" id="revTimeline" aria-label="Idővonal: futások és események"><div class="playhead" id="revPlayhead"></div></div>
                 <svg class="ladder-strip hidden" id="revLadder" role="img" aria-label="A létra a félrelépések helyével"></svg>
+                <div class="pose-panel" id="posePanel">
+                  <div class="pose-head">
+                    <h3 class="side-h">Testhelyzet és rekonstrukció</h3>
+                    <p class="hint-line" id="poseLead">A program képkockánként megkeresi az egér kilenc testpontját (orr, fej, váll, mancsok, gerinc, csípő, farok), rárajzolja a videóra, és alatta a létrán is visszajátssza a mozgást.</p>
+                  </div>
+                  <div class="pose-bar">
+                    <button class="btn" type="button" id="btnPoseRun">Testhelyzet számítása</button>
+                    <label><input type="checkbox" id="chkPoseShow" checked> Rárajzolás a videóra</label>
+                    <label><input type="checkbox" id="chkPoseEdit"> Javítás egérrel</label>
+                    <label class="hidden" id="lblPosePoint">Hiányzó pont: <select id="selPosePoint"></select></label>
+                  </div>
+                  <p class="hint-line hidden" id="poseEditHint">Húzd a pontot a helyére (közben nagyító mutatja a képpontokat). Ha egy pont hiányzik, válaszd ki fent, és kattints oda. Dupla kattintás egy kézzel javított ponton: visszaáll a számított helyre.</p>
+                  <p class="status" id="stPose" role="status"></p>
+                  <canvas class="replay hidden" id="cnvReplay" aria-label="A mozgás a létrán, az aktuális időpontban"></canvas>
+                  <div class="actions hidden" id="poseActions">
+                    <button class="btn btn-quiet" type="button" id="btnPoseTrace" aria-pressed="false">A futás teljes útja</button>
+                    <button class="btn btn-quiet" type="button" id="btnPoseSave">Kép mentése (PNG)</button>
+                  </div>
+                </div>
                 <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · Szóköz: lejátszás · S: kimaradt esemény az aktuális időpontnál</p>
               </div>
               <div class="review-side">

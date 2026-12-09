@@ -2,6 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.4.0
+- Átnézés: body position of the mouse in every frame — nine points (nose, head, shoulder, fore paw, mid-back, hip, hind paw, tail base, tail tip) found by the bundled pose model, drawn on the video ("Testhelyzet számítása", runs in the background; the frame is cut to the engine's ladder region first)
+- Correction by hand, to the pixel: drag a point (a magnifier shows the pixels around it), place a missing point, step frame by frame with , and . ; corrections are stored apart from the model's output (`testhelyzet_javitas.json`) and can be undone
+- Reconstruction under the video: the mouse on the ladder at the current moment with the last second of its paws; in mm with the real rungs, start and goal when the video is calibrated, in pixels otherwise; faults appear at their rung as they happen. "A futás teljes útja" draws the whole run (paw tracks and body outlines); "Kép mentése" saves it as PNG
+- The ladder strip uses the real rung positions of calibrated videos
+
 ## v1.3.0
 - The analysis uses the marker calibration: for every fixed-camera ladder video the start and goal lines and the scale come from the video's own ArUco markers through the ladder model (previously guessed gates and an assumed 60 cm between them)
 - A video whose markers are not seen well uses a calibration saved on the Kalibráció page (same session first, same frame size, only if the camera did not move)
