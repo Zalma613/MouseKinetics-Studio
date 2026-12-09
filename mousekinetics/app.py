@@ -177,6 +177,38 @@ def update_install() -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.get("/api/network/info")
+def network_info(request: Request) -> dict[str, Any]:
+    from . import launcher  # noqa: PLC0415
+
+    lan_enabled = bool(ana_settings.load().get("lan_access", False))
+    ip = launcher.detect_lan_ip()
+    port = int(request.url.port or 8010)
+    return {
+        "lan_enabled": lan_enabled,
+        "lan_ip": ip,
+        "port": port,
+        "lan_url": f"http://{ip}:{port}/" if ip else "",
+        "local_url": f"http://127.0.0.1:{port}/",
+    }
+
+
+@app.get("/api/network/qr.svg")
+def network_qr(request: Request) -> Response:
+    info = network_info(request)
+    target = info["lan_url"] or info["local_url"]
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"></svg>'
+    try:
+        import segno  # noqa: PLC0415
+
+        buf = io.BytesIO()
+        segno.make(target, error="m", micro=False).svg(buf, scale=4, border=2, dark="#111111", light="#ffffff")
+        svg = buf.getvalue().decode("utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    return Response(content=svg, media_type="image/svg+xml")
+
+
 # ------------------------------------------------------------------------------------- project
 class SessionIn(BaseModel):
     name: str = ""

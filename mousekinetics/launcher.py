@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Iterable
 
 from . import __version__
+from .core import settings as user_settings
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 
@@ -71,6 +72,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "copied": "Copied",
         "open": "Open in Browser",
         "quit": "Stop & Quit",
+        "lan_lbl": "PHONE / WI-FI",
+        "lan_on": "ON",
+        "lan_off": "OFF",
+        "lan_switching": "Switching…",
+        "lan_hint": "Open this address or scan the QR code on a phone on the same Wi-Fi:",
+        "lan_none": "No local Wi-Fi IP detected",
     },
     "hu": {
         "starting": "Helyi szerver indítása…",
@@ -84,6 +91,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "copied": "Másolva",
         "open": "Megnyitás böngészőben",
         "quit": "Leállítás és kilépés",
+        "lan_lbl": "TELEFON / WI-FI",
+        "lan_on": "BE",
+        "lan_off": "KI",
+        "lan_switching": "Váltás…",
+        "lan_hint": "Nyisd meg ezt a címet vagy olvasd be a QR-kódot ugyanazon a Wi-Fi-n:",
+        "lan_none": "Nem található helyi Wi-Fi IP-cím",
     },
 }
 
@@ -148,7 +161,102 @@ def wait_for_server(port: int, timeout_s: float = 15.0) -> bool:
     return False
 
 
-def _control_window(url: str, server, ready: threading.Event, shutdown_event: threading.Event | None = None) -> bool:
+def detect_lan_ip() -> str:
+    """Return this computer's local Wi-Fi/LAN IPv4 address without sending network traffic."""
+    ip = ""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            ip = str(s.getsockname()[0] or "")
+    except OSError:
+        try:
+            ip = str(socket.gethostbyname(socket.gethostname()) or "")
+        except OSError:
+            ip = ""
+    if not ip or ip.startswith("127.") or ip == "0.0.0.0":
+        return ""
+    return ip
+
+
+def qr_matrix_for_url(url: str) -> list[list[bool]]:
+    """Build a square boolean QR matrix for ``url``, or ``[]`` if ``segno`` is unavailable."""
+    try:
+        import segno  # noqa: PLC0415
+
+        q = segno.make(url, error="m", micro=False)
+        return [[bool(v) for v in row] for row in q.matrix]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+class _ServerController:
+    """Own the local Uvicorn server and allow live switching between localhost and LAN."""
+
+    def __init__(self, port: int, lan: bool = False) -> None:
+        self.port = port
+        self.lan = bool(lan)
+        self._lock = threading.Lock()
+        self.server = None
+        self.thread: threading.Thread | None = None
+
+    @property
+    def host(self) -> str:
+        return "0.0.0.0" if self.lan else "127.0.0.1"
+
+    def start(self, lan: bool | None = None) -> None:
+        import uvicorn  # noqa: PLC0415
+
+        with self._lock:
+            if lan is not None:
+                self.lan = bool(lan)
+            srv = uvicorn.Server(uvicorn.Config("mousekinetics.app:app", host=self.host, port=self.port, log_level="warning"))
+            th = threading.Thread(target=srv.run, daemon=True)
+            self.server = srv
+            self.thread = th
+            th.start()
+
+    def stop_async(self) -> None:
+        with self._lock:
+            if self.server is not None:
+                self.server.should_exit = True
+
+    def stop(self) -> None:
+        with self._lock:
+            srv, th = self.server, self.thread
+        if srv is not None:
+            srv.should_exit = True
+        if th is not None:
+            th.join(timeout=5)
+
+    def is_alive(self) -> bool:
+        with self._lock:
+            return bool(self.thread is not None and self.thread.is_alive())
+
+    def set_lan(self, lan: bool) -> bool:
+        self.stop()
+        # Allow socket TIME_WAIT/release on fast toggle before rebinding
+        for _ in range(15):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                try:
+                    s.bind(("127.0.0.1", self.port))
+                    break
+                except OSError:
+                    time.sleep(0.1)
+        self.start(lan=lan)
+        ok = wait_for_server(self.port, timeout_s=8.0)
+        try:
+            user_settings.save({"lan_access": bool(lan)})
+        except OSError:
+            pass
+        return ok
+
+
+def _control_window(
+    url: str,
+    controller: _ServerController,
+    ready: threading.Event,
+    shutdown_event: threading.Event | None = None,
+) -> bool:
     """Clean native control window: status, browser link, compute device, open/stop."""
     _enable_hidpi()
     try:
@@ -279,6 +387,20 @@ def _control_window(url: str, server, ready: threading.Event, shutdown_event: th
     addr.pack(side="left", fill="x", expand=True)
     addr.bind("<Button-1>", lambda _e: webbrowser.open(url))
 
+    def _copy_text(value: str, btn_lbl: tk.Label, text_var: tk.StringVar, flag_key: str) -> None:
+        root.clipboard_clear()
+        root.clipboard_append(value)
+        lang_state[flag_key] = True
+        text_var.set(tr("copied"))
+        btn_lbl.configure(fg=OK)
+
+        def reset_copy() -> None:
+            lang_state[flag_key] = False
+            text_var.set(tr("copy"))
+            btn_lbl.configure(fg=TEXT)
+
+        root.after(1600, reset_copy)
+
     copy_var = tk.StringVar(value=tr("copy"))
     copy_btn = tk.Label(
         addr_row,
@@ -293,22 +415,7 @@ def _control_window(url: str, server, ready: threading.Event, shutdown_event: th
         highlightbackground=LINE_STRONG,
     )
     copy_btn.pack(side="left", padx=(8, 0))
-
-    def copy_url() -> None:
-        root.clipboard_clear()
-        root.clipboard_append(url)
-        lang_state["copied"] = True
-        copy_var.set(tr("copied"))
-        copy_btn.configure(fg=OK)
-
-        def reset_copy() -> None:
-            lang_state["copied"] = False
-            copy_var.set(tr("copy"))
-            copy_btn.configure(fg=TEXT)
-
-        root.after(1600, reset_copy)
-
-    copy_btn.bind("<Button-1>", lambda _e: copy_url())
+    copy_btn.bind("<Button-1>", lambda _e: _copy_text(url, copy_btn, copy_var, "copied"))
 
     tk.Frame(card, bg=LINE, height=1).pack(fill="x", pady=(0, 8))
     dev_row = tk.Frame(card, bg=SURFACE)
@@ -318,6 +425,139 @@ def _control_window(url: str, server, ready: threading.Event, shutdown_event: th
     device_var = tk.StringVar(value=tr("checking"))
     tk.Label(dev_row, textvariable=device_var, bg=SURFACE, fg=TEXT, font=(sans, 10)).pack(side="right")
 
+    tk.Frame(card, bg=LINE, height=1).pack(fill="x", pady=(8, 8))
+    lan_row = tk.Frame(card, bg=SURFACE)
+    lan_row.pack(fill="x")
+    lan_lbl_var = tk.StringVar(value=tr("lan_lbl"))
+    tk.Label(lan_row, textvariable=lan_lbl_var, bg=SURFACE, fg=DIM, font=(sans, 9, "bold")).pack(side="left")
+
+    lan_state = {"switching": False, "copied_lan": False, "ip": ""}
+    lang_state["copied_lan"] = False
+    lan_pill = tk.Label(
+        lan_row,
+        text="",
+        font=(sans, 9, "bold"),
+        padx=10,
+        pady=3,
+        cursor="hand2",
+        highlightthickness=1,
+    )
+    lan_pill.pack(side="right")
+
+    lan_panel = tk.Frame(card, bg=SURFACE)
+    lan_hint_var = tk.StringVar(value=tr("lan_hint"))
+    tk.Label(lan_panel, textvariable=lan_hint_var, bg=SURFACE, fg=DIM, font=(sans, 9), justify="left", wraplength=420).pack(anchor="w", pady=(8, 6))
+
+    lan_body = tk.Frame(lan_panel, bg=SURFACE)
+    lan_body.pack(fill="x")
+
+    lan_qr = tk.Canvas(lan_body, width=108, height=108, bg="#ffffff", highlightthickness=1, highlightbackground=LINE_STRONG)
+    lan_right = tk.Frame(lan_body, bg=SURFACE)
+    lan_right.pack(side="left", fill="both", expand=True)
+
+    lan_url_var = tk.StringVar(value="")
+    lan_url_lbl = tk.Label(
+        lan_right,
+        textvariable=lan_url_var,
+        bg=SURFACE_2,
+        fg=ACCENT,
+        font=(mono, 10, "bold"),
+        padx=8,
+        pady=6,
+        highlightthickness=1,
+        highlightbackground=LINE_STRONG,
+    )
+    lan_url_lbl.pack(fill="x", pady=(0, 6))
+    copy_lan_var = tk.StringVar(value=tr("copy"))
+    copy_lan_btn = tk.Label(
+        lan_right,
+        textvariable=copy_lan_var,
+        bg=SURFACE_2,
+        fg=TEXT,
+        font=(sans, 9),
+        padx=10,
+        pady=4,
+        cursor="hand2",
+        highlightthickness=1,
+        highlightbackground=LINE_STRONG,
+    )
+    copy_lan_btn.pack(anchor="w")
+    copy_lan_btn.bind("<Button-1>", lambda _e: _copy_text(lan_url_var.get(), copy_lan_btn, copy_lan_var, "copied_lan"))
+
+    def _resize_to_fit() -> None:
+        root.update_idletasks()
+        w = max(510, root.winfo_reqwidth())
+        h = root.winfo_reqheight() + 4
+        root.geometry(f"{w}x{h}")
+
+    def _draw_lan_qr(lan_url: str) -> None:
+        lan_qr.delete("all")
+        mat = qr_matrix_for_url(lan_url)
+        if not mat:
+            return
+        n = len(mat)
+        quiet = 2
+        size = 108
+        cell = size / (n + 2 * quiet)
+        for r, row in enumerate(mat):
+            for c, dark in enumerate(row):
+                if dark:
+                    x0 = (c + quiet) * cell
+                    y0 = (r + quiet) * cell
+                    lan_qr.create_rectangle(x0, y0, x0 + cell, y0 + cell, fill="#111111", outline="")
+
+    def refresh_lan_ui(resize: bool = False) -> None:
+        if lan_state["switching"]:
+            lan_pill.configure(text=tr("lan_switching"), bg=SURFACE_2, fg=WARN, highlightbackground=WARN)
+            return
+        on = controller.lan
+        lan_pill.configure(
+            text=tr("lan_on" if on else "lan_off"),
+            bg=ACCENT if on else SURFACE_2,
+            fg=ACCENT_INK if on else DIM,
+            highlightbackground=ACCENT if on else LINE_STRONG,
+        )
+        if on:
+            ip = detect_lan_ip()
+            lan_state["ip"] = ip
+            if ip:
+                lan_url = f"http://{ip}:{controller.port}/"
+                lan_hint_var.set(tr("lan_hint"))
+                lan_url_var.set(lan_url)
+                lan_qr.pack(side="left", padx=(0, 10))
+                copy_lan_btn.pack(anchor="w")
+                _draw_lan_qr(lan_url)
+            else:
+                lan_hint_var.set(tr("lan_none"))
+                lan_url_var.set("")
+                lan_qr.pack_forget()
+                copy_lan_btn.pack_forget()
+            lan_panel.pack(fill="x")
+        else:
+            lan_panel.pack_forget()
+        if resize:
+            _resize_to_fit()
+
+    def toggle_lan() -> None:
+        if lan_state["switching"] or lang_state["phase"] == "stopping":
+            return
+        target = not controller.lan
+        lan_state["switching"] = True
+        refresh_lan_ui()
+
+        def worker() -> None:
+            controller.set_lan(target)
+
+            def done() -> None:
+                lan_state["switching"] = False
+                refresh_lan_ui(resize=True)
+
+            root.after(0, done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    lan_pill.bind("<Button-1>", lambda _e: toggle_lan())
+
     # Action bar
     buttons = tk.Frame(body, bg=BG)
     buttons.pack(fill="x")
@@ -326,7 +566,7 @@ def _control_window(url: str, server, ready: threading.Event, shutdown_event: th
         lang_state["phase"] = "stopping"
         dot_canvas.itemconfig(dot_id, fill=DIM)
         status_var.set(tr("stopping"))
-        server.should_exit = True
+        controller.stop_async()
         root.after(280, root.destroy)
 
     def make_button(parent, text_var, command, primary: bool):
@@ -364,8 +604,11 @@ def _control_window(url: str, server, ready: threading.Event, shutdown_event: th
         if device_var.get() in (_STRINGS["en"]["checking"], _STRINGS["hu"]["checking"]):
             device_var.set(tr("checking"))
         copy_var.set(tr("copied" if lang_state["copied"] else "copy"))
+        copy_lan_var.set(tr("copied" if lang_state["copied_lan"] else "copy"))
+        lan_lbl_var.set(tr("lan_lbl"))
         open_var.set(tr("open"))
         quit_var.set(tr("quit"))
+        refresh_lan_ui()
         for code, lbl in lang_btns.items():
             active = code == lang_state["cur"]
             lbl.configure(
@@ -420,6 +663,7 @@ def _control_window(url: str, server, ready: threading.Event, shutdown_event: th
             root.after(220, poll)
 
     root.protocol("WM_DELETE_WINDOW", stop)
+    refresh_lan_ui()
     root.after(200, poll)
     root.update_idletasks()
     w = max(510, root.winfo_reqwidth())
@@ -430,13 +674,13 @@ def _control_window(url: str, server, ready: threading.Event, shutdown_event: th
 
 
 def main(argv: list[str] | None = None) -> int:
-    import uvicorn  # noqa: PLC0415
-
     _setup_windowed_stdio()
     ap = argparse.ArgumentParser(description="MouseKinetics Studio")
     ap.add_argument("--port", type=int, default=8010)
     ap.add_argument("--no-browser", action="store_true", help="do not open browser automatically")
     ap.add_argument("--no-gui", action="store_true", help="console only, no desktop window")
+    ap.add_argument("--lan", action="store_true", help="allow access from phones/devices on local Wi-Fi")
+    ap.add_argument("--no-lan", action="store_true", help="restrict server to localhost (127.0.0.1)")
     args = ap.parse_args(argv)
 
     if _already_running(args.port):  # a second double-click opens the running studio instead of a second one
@@ -444,20 +688,21 @@ def main(argv: list[str] | None = None) -> int:
             webbrowser.open(f"http://127.0.0.1:{args.port}/")
         print(f"MouseKinetics Studio already running: http://127.0.0.1:{args.port}/")
         return 0
+    saved_lan = bool(user_settings.load().get("lan_access", False))
+    lan = False if args.no_lan else (True if args.lan else saved_lan)
     port = free_port(args.port)
     url = f"http://127.0.0.1:{port}/"
     from . import app as app_mod  # noqa: PLC0415
 
     shutdown_event = threading.Event()
+    controller = _ServerController(port=port, lan=lan)
 
     def request_shutdown() -> None:
         shutdown_event.set()
-        server.should_exit = True
+        controller.stop_async()
 
-    server = uvicorn.Server(uvicorn.Config("mousekinetics.app:app", host="127.0.0.1", port=port, log_level="warning"))
     app_mod.set_shutdown_callback(request_shutdown)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+    controller.start()
     ready = threading.Event()
 
     def open_when_ready() -> None:
@@ -468,16 +713,17 @@ def main(argv: list[str] | None = None) -> int:
 
     threading.Thread(target=open_when_ready, daemon=True).start()
 
-    if args.no_gui or not _control_window(url, server, ready, shutdown_event):
-        print(f"MouseKinetics Studio v{__version__}: {url}  (Ctrl+C to stop)")
+    if args.no_gui or not _control_window(url, controller, ready, shutdown_event):
+        lan_ip = detect_lan_ip() if lan else ""
+        lan_info = f" | Wi-Fi: http://{lan_ip}:{port}/" if lan_ip else ""
+        print(f"MouseKinetics Studio v{__version__}: {url}{lan_info}  (Ctrl+C to stop)")
         try:
-            while thread.is_alive() and not shutdown_event.is_set():
-                thread.join(0.5)
+            while controller.is_alive() and not shutdown_event.is_set():
+                time.sleep(0.5)
         except KeyboardInterrupt:
-            server.should_exit = True
+            controller.stop_async()
     app_mod.set_shutdown_callback(None)
-    server.should_exit = True
-    thread.join(timeout=5)
+    controller.stop()
     return 0
 
 

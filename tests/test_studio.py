@@ -349,6 +349,18 @@ class TestLauncher(unittest.TestCase):
             "TkDefaultFont",
         )
 
+    def test_lan_helpers_and_qr(self) -> None:
+        from mousekinetics import launcher  # noqa: PLC0415
+
+        self.assertEqual(launcher._ServerController(8010, lan=False).host, "127.0.0.1")
+        self.assertEqual(launcher._ServerController(8010, lan=True).host, "0.0.0.0")
+        mat = launcher.qr_matrix_for_url("http://192.168.1.5:8010/")
+        self.assertGreater(len(mat), 15)
+        self.assertEqual(len(mat), len(mat[0]))
+        ip = launcher.detect_lan_ip()
+        self.assertIsInstance(ip, str)
+        self.assertFalse(ip.startswith("127."))
+
 
 class TestApi(unittest.TestCase):
     def setUp(self) -> None:
@@ -409,6 +421,12 @@ class TestApi(unittest.TestCase):
         self.assertEqual(self.client.get("/static/fonts/fonts.css").status_code, 200)
         self.assertEqual(self.client.get("/brand/mousekinetics_logo_dark.svg").status_code, 200)
         self.assertEqual(self.client.get("/favicon.ico").status_code, 200)
+        net = self.client.get("/api/network/info")
+        self.assertEqual(net.status_code, 200)
+        self.assertIn("local_url", net.json())
+        qr = self.client.get("/api/network/qr.svg")
+        self.assertEqual(qr.status_code, 200)
+        self.assertIn("<svg", qr.text)
 
 
 if __name__ == "__main__":

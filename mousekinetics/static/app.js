@@ -88,11 +88,12 @@ const STEP_INFO = {
   naplo: { label: "Napló", ready: "Testsúly és más mérések" },
   jegyzokonyv: { label: "Jegyzőkönyv", ready: "Mit, ki, mivel" },
   export: { label: "Export", ready: "Excel, OriginPro, ábrák" },
+  beallitasok: { label: "Beállítások", ready: "AI vision, téma, frissítés" },
 };
 
 function lockReason(step) {
   const info = STEP_INFO[step];
-  if (step === "home" || step === "projekt") return null;
+  if (step === "home" || step === "projekt" || step === "beallitasok") return null;
   if (!state.project) return "Előbb nyiss meg vagy hozz létre egy projektet";
   const animals = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r)).length;
   if (!animals) return "Írj be legalább egy állatot az állattáblába";
@@ -107,7 +108,7 @@ function updateGates() {
     btn.disabled = Boolean(why);
     btn.title = why || "";
     const st = btn.querySelector(".step-state");
-    if (!st || step === "home" || step === "projekt") continue;
+    if (!st || step === "home" || step === "projekt" || step === "beallitasok") continue;
     if (STEP_INFO[step].planned) st.textContent = "Tervezett";
     else if (why) st.textContent = state.project ? "Állat kell hozzá" : "Projekt kell hozzá";
     else if (step === "felvetel" && rc.status && rc.status.state === "recording") st.textContent = "Felvétel folyamatban";
@@ -146,6 +147,7 @@ function applyTheme(choice) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themeChoice = choice;
   $("imgLogo").src = `/brand/mousekinetics_logo_${theme === "light" ? "light" : "dark"}.svg`;
+  if ($("imgMobileLogo")) $("imgMobileLogo").src = `/brand/mousekinetics_logo_${theme === "light" ? "light" : "dark"}.svg`;
   const meta = $("metaThemeColor");
   if (meta) meta.setAttribute("content", theme === "light" ? "#f4f4f5" : "#121214");
   for (const b of document.querySelectorAll("[data-theme-choice]")) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
@@ -200,6 +202,10 @@ function showPage(name) {
   if (name === "naplo" && state.project) loadJournal();
   if (name === "jegyzokonyv" && state.project) loadAudit();
   if (name === "export" && state.project) loadExport();
+  if (name === "beallitasok") {
+    loadPoseAISettings();
+    loadNetworkInfo();
+  }
   const h = document.querySelector(`#page-${name} h1`);
   if (h) {
     h.tabIndex = -1;
@@ -2617,6 +2623,10 @@ function renderAiProviderFields(pid) {
   if (meta.source === "local") txt = "Helyi szerver (kulcs nem szükséges)";
   else if (meta.configured) txt = `Kulcs beállítva (${meta.key_hint || meta.source})`;
   setStatus("stAiConfig", txt);
+  if ($("revAiSummary")) {
+    const modelTxt = meta.model || meta.default_model || "";
+    $("revAiSummary").textContent = `${meta.label}${modelTxt ? ` (${modelTxt})` : ""} — ${txt}`;
+  }
 }
 
 async function loadPoseAISettings() {
@@ -3742,6 +3752,20 @@ function bind() {
   $("btnCheckUpdate").addEventListener("click", () => checkForUpdate(true));
   $("footUpdatePill").addEventListener("click", () => showPage("home"));
   $("btnInstallUpdate").addEventListener("click", startUpdateInstall);
+  if ($("btnSettingsCheckUpd")) $("btnSettingsCheckUpd").addEventListener("click", () => checkForUpdate(true));
+  if ($("btnSettingsInstallUpd")) $("btnSettingsInstallUpd").addEventListener("click", startUpdateInstall);
+  if ($("btnCopyNetUrl")) {
+    $("btnCopyNetUrl").addEventListener("click", async () => {
+      const val = $("inpNetUrl").value;
+      if (!val) return;
+      try {
+        await navigator.clipboard.writeText(val);
+        setStatus("stNetInfo", `Másolva: ${val}`, "ok");
+      } catch (_) {
+        $("inpNetUrl").select();
+      }
+    });
+  }
 
   $("btnAddSession").addEventListener("click", () => {
     const tr = addSession({ name: "", date: "" });
@@ -3915,6 +3939,34 @@ function renderUpdate(u) {
   if (["checking", "downloading", "installing"].includes(st)) {
     upd.poll = setTimeout(pollUpdateStatus, 500);
   }
+  if ($("stSettingsUpd")) {
+    const baseMsg = msg || `v${u.current_version || ""}`;
+    setStatus("stSettingsUpd", baseMsg, st === "error" ? "error" : (u.available ? "" : "ok"));
+  }
+  if ($("btnSettingsInstallUpd")) {
+    $("btnSettingsInstallUpd").classList.toggle("hidden", !u.available || (!u.can_auto_install && !busy));
+    $("btnSettingsInstallUpd").disabled = busy || st === "opened";
+  }
+  if ($("btnSettingsCheckUpd")) $("btnSettingsCheckUpd").disabled = st === "checking" || busy;
+}
+
+async function loadNetworkInfo() {
+  try {
+    const d = await (await api("/api/network/info")).json();
+    const card = $("netCard");
+    if (d.lan_enabled && d.lan_url) {
+      setStatus("stNetInfo", `Telefon / Wi-Fi elérés bekapcsolva: ${d.lan_url}`, "ok");
+      $("inpNetUrl").value = d.lan_url;
+      $("imgNetQr").src = `/api/network/qr.svg?t=${Date.now()}`;
+      card.classList.remove("hidden");
+    } else if (d.lan_enabled) {
+      setStatus("stNetInfo", "Telefon / Wi-Fi elérés bekapcsolva, de nem található helyi Wi-Fi IP-cím.");
+      card.classList.add("hidden");
+    } else {
+      setStatus("stNetInfo", `Csak helyi gépről elérhető (${d.local_url}). Kapcsold be az asztali ablakban: TELEFON / WI-FI → BE.`);
+      card.classList.add("hidden");
+    }
+  } catch (_) { /* ignore */ }
 }
 
 async function pollUpdateStatus() {

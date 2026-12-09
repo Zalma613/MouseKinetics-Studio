@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.2
+- **Phone / Wi-Fi (LAN) access toggle (`launcher.py`)**: One-click switch in the desktop window (remembered across restarts) to expose the web UI on the local network (`0.0.0.0`), complete with copyable Wi-Fi URL and scannable QR code
+- **Dedicated Settings page (`#page-beallitasok`)**: Centralized page in the sidebar & Main Menu for AI Vision providers/API keys, Appearance & Language, Phone/Wi-Fi QR & URL, and Updates
+- **Desktop & mobile polish**: Fixed the mobile drawer `×` close button accidentally showing next to the sidebar logo on desktop viewports, and added the wide MouseKinetics logo to the sticky mobile header bar
+
 ## v1.8.1
 - **Built-in in-app updater (`updater.py`)**: Background & manual check for newer GitHub releases right from the sidebar and Main Menu (`Check for updates`), streaming download with live progress bar, and one-click install + relaunch (`MouseKinetics Studio.app` / `.dmg` on macOS and silent Inno Setup `.exe` upgrade on Windows)
 - **Responsive mobile app UI & sidebar scroll**: Sticky mobile header bar, slide-over navigation drawer + bottom quick-tab bar for phones (`≤ 860px`), fixed sidebar footer with independently scrollable navigation menu above it, and custom-styled scrollbars across dark and light themes

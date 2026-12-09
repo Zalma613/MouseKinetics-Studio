@@ -29,7 +29,8 @@
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
       <div class="mobile-bar-center">
-        <span class="mobile-bar-title" id="mobilePageTitle">Főmenü</span>
+        <img id="imgMobileLogo" class="mobile-bar-logo" src="/brand/mousekinetics_logo_dark.svg" alt="MouseKinetics Studio">
+        <span class="hidden" id="mobilePageTitle">Főmenü</span>
         <span class="mobile-bar-proj hidden" id="mobileProjPill"></span>
       </div>
       <button type="button" class="mobile-icon-btn" data-goto="home" aria-label="Főmenü">
@@ -63,6 +64,7 @@
           <button class="step" type="button" data-page="naplo"><span class="step-no step-icon" aria-hidden="true">N</span><span class="step-text"><span class="step-name">Napló</span><span class="step-state">Testsúly és más mérések</span></span></button>
           <button class="step" type="button" data-page="export"><span class="step-no step-icon" aria-hidden="true">E</span><span class="step-text"><span class="step-name">Export</span><span class="step-state">Excel, OriginPro, ábrák</span></span></button>
           <button class="step" type="button" data-page="jegyzokonyv"><span class="step-no step-icon" aria-hidden="true">J</span><span class="step-text"><span class="step-name">Jegyzőkönyv</span><span class="step-state">Mit, ki, mivel</span></span></button>
+          <button class="step" type="button" data-page="beallitasok"><span class="step-no step-icon" aria-hidden="true">B</span><span class="step-text"><span class="step-name">Beállítások</span><span class="step-state">AI vision, téma, frissítés</span></span></button>
         </nav>
       </div>
 
@@ -101,6 +103,7 @@
           <div class="page-head-actions">
             <span class="pill-badge hidden" id="homeProjBadge"></span>
             <button class="btn btn-quiet hidden" type="button" id="btnHomeSwitch">Másik projekt</button>
+            <button class="btn btn-quiet" type="button" data-goto="beallitasok">Beállítások</button>
           </div>
         </header>
 
@@ -238,6 +241,11 @@
                 <div class="home-card-top"><span class="home-card-num">J</span><span class="home-card-badge">Audit</span></div>
                 <strong>Jegyzőkönyv</strong>
                 <span class="home-card-desc">Verziók, videó-ujjlenyomatok és módszertani szöveg.</span>
+              </button>
+              <button class="home-card" type="button" data-goto="beallitasok">
+                <div class="home-card-top"><span class="home-card-num">B</span><span class="home-card-badge">AI vision</span></div>
+                <strong>Beállítások</strong>
+                <span class="home-card-desc">AI vision szolgáltatók, téma, Wi-Fi elérés és frissítések.</span>
               </button>
             </div>
           </div>
@@ -1055,35 +1063,11 @@
                     <div class="pose-ai-inner">
                       <div class="pose-ai-col">
                         <h4>AI vision pózellenőrzés</h4>
-                        <div class="fields">
-                          <div class="field">
-                            <label for="selAiProvider">Szolgáltató</label>
-                            <select id="selAiProvider"></select>
-                          </div>
-                          <div class="field">
-                            <label for="inpAiModel">Modell</label>
-                            <input type="text" id="inpAiModel" list="dlAiModels" autocomplete="off">
-                            <datalist id="dlAiModels"></datalist>
-                          </div>
-                        </div>
-                        <div class="fields">
-                          <div class="field hidden" id="fldAiBaseUrl">
-                            <label for="inpAiBaseUrl">API alapcím (URL)</label>
-                            <input type="url" id="inpAiBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off">
-                          </div>
-                          <div class="field">
-                            <label for="inpAiKey">API-kulcs</label>
-                            <input type="password" id="inpAiKey" placeholder="sk-..." autocomplete="off">
-                          </div>
-                        </div>
-                        <div class="actions">
-                          <button class="btn btn-quiet" type="button" id="btnAiSave">Beállítások mentése</button>
-                          <button class="btn btn-quiet hidden" type="button" id="btnAiClear">Kulcs törlése</button>
-                          <span class="status" id="stAiConfig" role="status"></span>
-                        </div>
+                        <p class="hint-line" id="revAiSummary">AI vision nincs beállítva.</p>
                         <div class="actions" style="margin-top: var(--s2)">
                           <button class="btn" type="button" id="btnPoseAICur">Aktuális képkocka ellenőrzése (AI vision)</button>
                           <button class="btn btn-quiet" type="button" id="btnPoseAISuspect">Gyanús képkockák ellenőrzése (AI vision, max. 8)</button>
+                          <button class="btn btn-quiet" type="button" data-goto="beallitasok">AI vision beállítások →</button>
                         </div>
                         <p class="status" id="stPoseAI" role="status"></p>
                       </div>
@@ -1441,6 +1425,107 @@
               </table>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- Beállítások -->
+      <section class="page hidden" id="page-beallitasok" aria-labelledby="h-beallitasok">
+        <header class="page-head">
+          <div>
+            <h1 id="h-beallitasok">Beállítások</h1>
+            <p>AI vision szolgáltatók, megjelenés, telefonos Wi-Fi elérés és frissítések.</p>
+          </div>
+          <div class="page-head-actions">
+            <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
+          </div>
+        </header>
+
+        <div class="section">
+          <div>
+            <h2>AI vision (külső modell pózellenőrzéshez)</h2>
+            <p class="lead">Ha megadsz egy külső AI-szolgáltatót (OpenAI, Anthropic Claude, Google Gemini vagy helyi Ollama / OpenAI-kompatibilis szerver), az Átnézés lépésben ránéz a képkockákra és pontosítja a testpontokat.</p>
+            <div class="fields">
+              <div class="field">
+                <label for="selAiProvider">Szolgáltató</label>
+                <select id="selAiProvider"></select>
+              </div>
+              <div class="field">
+                <label for="inpAiModel">Modell</label>
+                <input type="text" id="inpAiModel" list="dlAiModels" autocomplete="off">
+                <datalist id="dlAiModels"></datalist>
+              </div>
+              <div class="field hidden" id="fldAiBaseUrl">
+                <label for="inpAiBaseUrl">API alapcím (URL)</label>
+                <input type="url" id="inpAiBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="inpAiKey">API-kulcs</label>
+                <input type="password" id="inpAiKey" placeholder="sk-..." autocomplete="off">
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnAiSave">Beállítások mentése</button>
+              <button class="btn btn-quiet hidden" type="button" id="btnAiClear">Kulcs törlése</button>
+              <span class="status" id="stAiConfig" role="status"></span>
+            </div>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section">
+          <div>
+            <h2>Megjelenés és nyelv</h2>
+            <p class="lead">A felület témája és nyelve azonnal átkapcsolható.</p>
+            <div class="settings-switch-row">
+              <div>
+                <p class="field-lbl">Téma</p>
+                <div class="theme-switch" role="group" aria-label="Megjelenés">
+                  <button type="button" data-theme-choice="light" aria-pressed="false">Világos</button>
+                  <button type="button" data-theme-choice="dark" aria-pressed="false">Sötét</button>
+                  <button type="button" data-theme-choice="system" aria-pressed="false">Rendszer</button>
+                </div>
+              </div>
+              <div>
+                <p class="field-lbl">Nyelv</p>
+                <div class="theme-switch" role="group" aria-label="Felület nyelve">
+                  <button type="button" data-ui-lang="en" aria-pressed="true" data-no-i18n>English</button>
+                  <button type="button" data-ui-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section">
+          <div>
+            <h2>Telefon / Wi-Fi elérés</h2>
+            <p class="lead">A telefonos elérés kapcsolóját a gép asztali indítóablakában tudod bekapcsolni (TELEFON / WI-FI → BE). Bekapcsolt állapotban ugyanezen a Wi-Fi hálózaton az alábbi címmel érhető el a felület.</p>
+            <p class="status" id="stNetInfo" role="status"></p>
+            <div class="net-card hidden" id="netCard">
+              <img id="imgNetQr" class="net-qr" src="/api/network/qr.svg" alt="Wi-Fi QR-kód">
+              <div class="net-card-body">
+                <div class="path-row">
+                  <input type="text" id="inpNetUrl" readonly aria-label="Wi-Fi cím">
+                  <button class="btn" type="button" id="btnCopyNetUrl">Másolás</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div></div>
+        </div>
+
+        <div class="section">
+          <div>
+            <h2>Frissítések</h2>
+            <p class="lead">Új kiadás keresése a GitHubon, majd letöltés és telepítés egy kattintással.</p>
+            <p class="status" id="stSettingsUpd" role="status"></p>
+            <div class="actions">
+              <button class="btn" type="button" id="btnSettingsCheckUpd">Frissítés keresése</button>
+              <button class="btn btn-primary hidden" type="button" id="btnSettingsInstallUpd">Letöltés és telepítés</button>
+            </div>
+          </div>
+          <div></div>
         </div>
       </section>
     </main>
