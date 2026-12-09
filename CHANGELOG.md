@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.5.0
+- English interface: "Magyar / English" switch in the sidebar (remembered in the browser). Every page, message and server error is shown in English; the methods paragraph starts in the chosen language
+- The translations live in `mousekinetics/static/i18n_en.js` (Hungarian original → English); file names, folder names, column names of the result files and the PDF cards stay Hungarian, so projects stay compatible between the two
+
 ## v1.4.0
 - Átnézés: body position of the mouse in every frame — nine points (nose, head, shoulder, fore paw, mid-back, hip, hind paw, tail base, tail tip) found by the bundled pose model, drawn on the video ("Testhelyzet számítása", runs in the background; the frame is cut to the engine's ladder region first)
 - Correction by hand, to the pixel: drag a point (a magnifier shows the pixels around it), place a missing point, step frame by frame with , and . ; corrections are stored apart from the model's output (`testhelyzet_javitas.json`) and can be undone

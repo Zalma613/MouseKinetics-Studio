@@ -56,6 +56,10 @@
           <button type="button" data-theme-choice="dark" aria-pressed="false">Sötét</button>
           <button type="button" data-theme-choice="system" aria-pressed="false">Rendszer</button>
         </div>
+        <div class="theme-switch" role="group" aria-label="Felület nyelve">
+          <button type="button" data-ui-lang="hu" aria-pressed="true" data-no-i18n>Magyar</button>
+          <button type="button" data-ui-lang="en" aria-pressed="false" data-no-i18n>English</button>
+        </div>
       </div>
     </aside>
 
@@ -1040,8 +1044,8 @@
             <h2>Módszertani bekezdés</h2>
             <p class="lead">A jegyzőkönyvből összeállított szöveg a cikk vagy a szakdolgozat módszertan-fejezetéhez. Csak azt írja le, ami ténylegesen megtörtént; átírható.</p>
             <div class="speed" role="group" aria-label="Nyelv">
-              <button type="button" data-lang="hu" aria-pressed="true">Magyar</button>
-              <button type="button" data-lang="en" aria-pressed="false">English</button>
+              <button type="button" data-lang="hu" aria-pressed="true" data-no-i18n>Magyar</button>
+              <button type="button" data-lang="en" aria-pressed="false" data-no-i18n>English</button>
             </div>
             <textarea id="txtMethods" rows="7" class="methods"></textarea>
             <div class="actions">
@@ -1123,6 +1127,8 @@
       </section>
     </main>
   </div>
+  <script src="/static/i18n_en.js"></script>
+  <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

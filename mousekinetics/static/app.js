@@ -1925,11 +1925,11 @@ function drawReplay() {
       ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(a, d); ctx.stroke();
     }
     ctx.fillStyle = ink;
-    ctx.fillText("start", mapMM(cal.start_gate_mm ?? 0, -88)[0] + 4, mapMM(0, -84)[1]);
-    ctx.fillText("cél", mapMM(cal.end_gate_mm ?? 0, -88)[0] - 22, mapMM(0, -84)[1]);
+    ctx.fillText(T("start"), mapMM(cal.start_gate_mm ?? 0, -88)[0] + 4, mapMM(0, -84)[1]);
+    ctx.fillText(T("cél"), mapMM(cal.end_gate_mm ?? 0, -88)[0] - 22, mapMM(0, -84)[1]);
   } else {
     ctx.fillStyle = ink;
-    ctx.fillText("Kalibráció nélkül: képpontban (a fokok helye nem ismert)", 10, 16);
+    ctx.fillText(T("Kalibráció nélkül: képpontban (a fokok helye nem ismert)"), 10, 16);
   }
   const run = currentRun(t);
   // faults of this run (their place on the ladder) once they happened
@@ -1982,7 +1982,7 @@ function drawReplay() {
   if (i >= 0) drawSkeleton(ctx, posePoints(i), map, { r: 4, width: 2.5 });
   ctx.fillStyle = ink;
   const label = `${fmtT(t)}${run ? ` · ${run.label}` : ""}${F.mm ? ` · ${cal.source || "kalibrálva"}` : ""}`;
-  ctx.fillText(label, 10, Hh - 8);
+  ctx.fillText(T(label), 10, Hh - 8);
 }
 
 function drawPose() {
@@ -2695,7 +2695,7 @@ function bindJournal() {
 }
 
 /* ---------------------------------------------------------------- audit log */
-const au = { events: [], lang: "hu" };
+const au = { events: [], lang: window.MKS_LANG === "en" ? "en" : "hu" }; // methods text follows the interface language at first
 
 async function loadAudit() {
   try {
@@ -2755,6 +2755,7 @@ function bindAudit() {
     }
   });
   for (const b of document.querySelectorAll("[data-lang]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.lang === au.lang));
     b.addEventListener("click", () => {
       au.lang = b.dataset.lang;
       for (const o of document.querySelectorAll("[data-lang]")) o.setAttribute("aria-pressed", String(o === b));
