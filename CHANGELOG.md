@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.7.1
+- Fix `pose_ai.sdk_installed()` raising `ModuleNotFoundError` when the optional `google-genai` package is not installed
+- Guard `log()` output in `run_export.py` and `run_stats.py` against `UnicodeEncodeError` on Windows `cp1252` consoles
+
 ## v1.7.0
 - Paw-depth curve (`cnvDepth`) and clickable suspect foot-fault chips in Átnézés / Review with one-click jump and event creation
 - Moving-camera 2D mm pose reconstruction (`testhelyzet_mm.json`) aligned per segment to `*_ladder_registration.json` and `START`/`CEL`/`HIBA` anchors
