@@ -46,7 +46,11 @@ HOTPAD_MEASURE = ("Allat_Ideje_mp", "Hot plate: latency", "s")
 
 
 def log(msg: str) -> None:
-    print(msg, flush=True)
+    try:
+        print(msg, flush=True)
+    except UnicodeEncodeError:
+        enc = sys.stdout.encoding or "utf-8"
+        print(msg.encode(enc, errors="replace").decode(enc), flush=True)
 
 
 def num(v: Any) -> Any:
