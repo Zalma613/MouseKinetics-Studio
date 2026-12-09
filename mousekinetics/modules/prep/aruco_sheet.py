@@ -7,6 +7,7 @@ printed at 100 % (actual size). A 50 mm scale bar on the sheet checks the print.
 from __future__ import annotations
 
 import io
+import math
 
 import cv2
 import numpy as np
@@ -14,7 +15,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
-from .pdfkit import BOLD, REG, register_fonts
+from .pdfkit import BOLD, REG, fit_font_size, register_fonts
 
 DICTIONARIES = {
     "DICT_4X4_50": cv2.aruco.DICT_4X4_50,
@@ -26,12 +27,12 @@ DICTIONARIES = {
 PRESETS = {
     "letra": {
         "label": "Létra: 6 marker (start, közép, cél – felül és alul)",
-        "pdf_label": "Ladder: 6 markers (start, middle, goal – top and bottom)",
+        "pdf_label": "Ladder (6 markers)",
         "ids": [0, 1, 2, 3, 4, 5],
     },
     "hotpad": {
         "label": "Hotpad: 4 marker a lap sarkaihoz",
-        "pdf_label": "Hot plate: 4 corner markers",
+        "pdf_label": "Hot plate (4 markers)",
         "ids": [10, 11, 12, 13],
     },
 }
@@ -71,30 +72,38 @@ def aruco_sheet_pdf(ids: list[int], dictionary: str = "DICT_4X4_50", size_mm: fl
     cv.setTitle(title)
     pw, ph = A4
     margin = 15 * mm
+    max_w = pw - 2 * margin
     cell_w = (size_mm + 2 * quiet_mm) * mm
     cell_h = cell_w + 9 * mm
-    cols = max(1, int((pw - 2 * margin) // (cell_w + 4 * mm)))
-    gap = ((pw - 2 * margin) - cols * cell_w) / max(1, cols - 1) if cols > 1 else 0
+    cols = max(1, int(max_w // (cell_w + 4 * mm)))
+    gap = (max_w - cols * cell_w) / max(1, cols - 1) if cols > 1 else 0
+
+    tcols = 3 if len(ids) in (5, 6) else max(1, min(4, len(ids)))
+    trows = math.ceil(len(ids) / tcols) if with_position_table else 0
+    table_h = (12 + trows * 7.5) * mm if with_position_table else 0
 
     def header() -> float:
-        cv.setFont(BOLD, 14)
+        t_fs = fit_font_size(title, BOLD, max_w, 13.0)
+        cv.setFont(BOLD, t_fs)
+        cv.setFillColorRGB(0, 0, 0)
         cv.drawString(margin, ph - margin - 4 * mm, title)
-        cv.setFont(REG, 9)
-        cv.drawString(margin, ph - margin - 10 * mm,
-                      f"{dictionary} · {size_mm:g} mm marker + {quiet_mm:g} mm white quiet zone · print at 100% / actual size, matte paper")
-        y = ph - margin - 17 * mm
+        sub = f"{dictionary} · {size_mm:g} mm (+{quiet_mm:g} mm border) · Print 100%, matte paper"
+        s_fs = fit_font_size(sub, REG, max_w, 8.8)
+        cv.setFont(REG, s_fs)
+        cv.drawString(margin, ph - margin - 10 * mm, sub)
+        y = ph - margin - 16.5 * mm
         cv.setLineWidth(0.8)
         cv.line(margin, y, margin + 50 * mm, y)
         for t in range(0, 51, 10):
             cv.line(margin + t * mm, y - 1.5 * mm, margin + t * mm, y + 1.5 * mm)
-        cv.drawString(margin + 53 * mm, y - 1.2 * mm, "← must measure exactly 50 mm after printing")
+        cv.drawString(margin + 53 * mm, y - 1.2 * mm, "← 50 mm check")
         return y - 8 * mm
 
     top = header()
     x_i = 0
     y = top - cell_h
     for marker_id, b in zip(ids, bits, strict=True):
-        if y < margin + (32 * mm if with_position_table else 0):
+        if y < margin + table_h:
             cv.showPage()
             top = header()
             y = top - cell_h
@@ -113,26 +122,33 @@ def aruco_sheet_pdf(ids: list[int], dictionary: str = "DICT_4X4_50", size_mm: fl
             for c in range(n):
                 if b[r, c]:
                     cv.rect(ox + c * cs, oy + (n - 1 - r) * cs, cs, cs, stroke=0, fill=1)
-        cv.setFont(BOLD, 10)
-        cv.drawString(x, y + 4 * mm, f"ID {marker_id}")
-        cv.setFont(REG, 7.5)
-        cv.drawString(x + 14 * mm, y + 4 * mm, f"{size_mm:g} mm")
+        lbl = f"ID {marker_id} · {size_mm:g} mm"
+        cv.setFont(BOLD, fit_font_size(lbl, BOLD, cell_w, 9.0))
+        cv.drawString(x, y + 4 * mm, lbl)
         x_i += 1
         if x_i >= cols:
             x_i = 0
             y -= cell_h + 3 * mm
 
     if with_position_table:
-        cv.setFont(BOLD, 10)
-        ty = margin + 24 * mm
-        cv.drawString(margin, ty, "Calibration: marker center from ladder 0 point (mm) – measure once")
-        cv.setFont(REG, 9)
-        row_y = ty - 7 * mm
-        cw = (pw - 2 * margin) / max(1, len(ids))
+        heading = "Marker centers (mm):"
+        cv.setFillColorRGB(0, 0, 0)
+        cv.setFont(BOLD, fit_font_size(heading, BOLD, max_w, 9.5))
+        ty = margin + trows * 7.5 * mm + 3 * mm
+        cv.drawString(margin, ty, heading)
+        cv.setFont(REG, 8.5)
+        cw = max_w / tcols
         for k, marker_id in enumerate(ids):
-            cx = margin + k * cw
-            cv.drawString(cx + 2, row_y, f"ID {marker_id}:")
-            cv.line(cx + 15 * mm, row_y - 1, cx + cw - 4 * mm, row_y - 1)
+            r_idx, c_idx = divmod(k, tcols)
+            cx = margin + c_idx * cw
+            row_y = ty - (r_idx + 1) * 7.0 * mm
+            id_txt = f"ID {marker_id}:"
+            cv.drawString(cx + 2, row_y, id_txt)
+            line_x0 = cx + 2 + cv.stringWidth(id_txt, REG, 8.5) + 4
+            line_x1 = cx + cw - 4 * mm
+            if line_x1 - line_x0 > 6:
+                cv.setStrokeColorRGB(0.4, 0.4, 0.4)
+                cv.line(line_x0, row_y - 1, line_x1, row_y - 1)
     cv.showPage()
     cv.save()
     return buf.getvalue()

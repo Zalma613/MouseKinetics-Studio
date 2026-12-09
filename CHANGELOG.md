@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.3
+- **ArUco marker PDF layout & copy (`aruco_sheet.py`)**: Prevented text overflow on small markers and calibration rows using fitted font sizes, multi-row bottom grid, and shorter, clearer instructions
+- **Smaller default ID QR cards (`qr_cards.py`)**: New default compact size (`60×42 mm`, 18 cards per A4 sheet) with an optional large (`92×62 mm`, 8 per sheet) size selector on the Preparation page
+
 ## v1.8.2
 - **Phone / Wi-Fi (LAN) access toggle (`launcher.py`)**: One-click switch in the desktop window (remembered across restarts) to expose the web UI on the local network (`0.0.0.0`), complete with copyable Wi-Fi URL and scannable QR code
 - **Dedicated Settings page (`#page-beallitasok`)**: Centralized page in the sidebar & Main Menu for AI Vision providers/API keys, Appearance & Language, Phone/Wi-Fi QR & URL, and Updates

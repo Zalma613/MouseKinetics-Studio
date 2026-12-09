@@ -3838,8 +3838,17 @@ function bind() {
     const only = splitList($("inpCardAnimals").value);
     downloadPdf("/api/prep/idcards.pdf", {
       test: $("selCardTest").value, session: $("selCardSession").value, animals: only.length ? only : null,
+      size: $("selCardSize") ? $("selCardSize").value : "compact",
     }, "stCards", "id_kartyak.pdf");
   });
+  if ($("selCardSize")) {
+    $("selCardSize").addEventListener("change", () => {
+      const lg = $("selCardSize").value === "large";
+      $("cardCaption").textContent = lg
+        ? "Így néz ki egy kártya. Egy A4-es lapra 8 fér (92×62 mm)."
+        : "Így néz ki egy kártya. Egy A4-es lapra 18 fér (60×42 mm).";
+    });
+  }
   for (const id of ["selCardTest", "selCardSession", "inpCardAnimals"]) $(id).addEventListener("input", updateCardPreview);
 
   $("btnAruco").addEventListener("click", () => {

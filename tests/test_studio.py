@@ -129,9 +129,11 @@ class TestPrep(unittest.TestCase):
         if page is None:
             self.skipTest("nincs PDF-renderelő (pdftoppm / PyMuPDF)")
         h, w = page.shape
-        crop = page[: int(h * 88 / 297), : w // 2]  # first card: 24.5-86.5 mm from the top
+        crop = page[: int(h * 72 / 297), : w // 3]  # first compact card: top-left 60x42 mm slot
         text, _, _ = cv2.QRCodeDetector().detectAndDecode(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR))
         self.assertEqual(qr_cards.parse_card_payload(text), cards[0])
+        pdf_large = qr_cards.id_cards_pdf(cards, size="large")
+        self.assertTrue(pdf_large.startswith(b"%PDF"))
 
     def test_card_preview_qr_matches_payload(self) -> None:
         c = qr_cards.Card("B7", "Csop-B", "hotpad", "t1", "K2", "2027-02-01")
@@ -165,6 +167,12 @@ class TestPrep(unittest.TestCase):
         self.assertAlmostEqual(side_px / 10.0, 30.0, delta=0.6)
 
     def test_aruco_bad_input(self) -> None:
+        pdf_small = aruco_sheet.aruco_sheet_pdf(
+            [0, 1, 2, 3, 4, 5],
+            size_mm=10.0,
+            title="Very long custom ArUco calibration sheet title that must fit cleanly inside A4 width",
+        )
+        self.assertTrue(pdf_small.startswith(b"%PDF"))
         with self.assertRaises(ValueError):
             aruco_sheet.aruco_sheet_pdf([60], "DICT_4X4_50")
         with self.assertRaises(ValueError):

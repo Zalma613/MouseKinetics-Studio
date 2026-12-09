@@ -447,6 +447,13 @@
                 <input type="text" id="inpCardAnimals" placeholder="pl. A1, A2">
                 <span class="hint">Üresen minden bevont állat.</span>
               </div>
+              <div class="field">
+                <label for="selCardSize">Kártya mérete</label>
+                <select id="selCardSize">
+                  <option value="compact" selected>Kicsi · 60×42 mm (18 / lap)</option>
+                  <option value="large">Nagy · 92×62 mm (8 / lap)</option>
+                </select>
+              </div>
             </div>
             <div class="actions">
               <button class="btn btn-primary" type="button" id="btnCards">ID-kártyák letöltése (PDF)</button>
@@ -455,14 +462,14 @@
           </div>
           <figure class="preview">
             <img id="imgCard" alt="Egy ID-kártya előnézete" src="/api/prep/card-preview.svg">
-            <figcaption>Így néz ki egy kártya. Egy A4-es lapra 8 fér.</figcaption>
+            <figcaption id="cardCaption">Így néz ki egy kártya. Egy A4-es lapra 18 fér (60×42 mm).</figcaption>
           </figure>
         </div>
 
         <div class="section">
           <div>
             <h2>ArUco markerlap</h2>
-            <p class="lead">Nyomtasd tényleges (100 %-os) méretben, matt papírra, és mérd le a lapon lévő 50 mm-es skálát.</p>
+            <p class="lead">Nyomtasd 100%-os méretben, matt papírra, és ellenőrizd az 50 mm-es skálát.</p>
             <div class="fields">
               <div class="field">
                 <label for="selArucoPreset">Készlet</label>

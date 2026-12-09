@@ -511,6 +511,7 @@ class CardsReq(BaseModel):
     session: str
     animals: Optional[list[str]] = None  # None = every included animal
     copies: int = Field(default=1, ge=1, le=5)
+    size: str = "compact"
 
 
 @app.post("/api/prep/idcards.pdf")
@@ -528,7 +529,7 @@ def prep_idcards(req: CardsReq) -> Response:
     cards = [Card(animal=r["Egyed_ID"], group=r.get("Csoport", ""), test=clean_part(req.test), time=s.key,
                   round=p.code, date=date, time_label=s.name) for r in rows for _ in range(req.copies)]
     try:
-        pdf = id_cards_pdf(cards, title=f"ID-kártyák · {p.name}")
+        pdf = id_cards_pdf(cards, title=f"ID-kártyák · {p.name}", size=req.size)
     except ValueError as exc:
         raise _bad(exc) from exc
     fname = f"id_kartyak_{p.code}_{clean_part(req.test)}_{s.key}.pdf"
