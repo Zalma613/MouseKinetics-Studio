@@ -435,6 +435,12 @@ class TestApi(unittest.TestCase):
         qr = self.client.get("/api/network/qr.svg")
         self.assertEqual(qr.status_code, 200)
         self.assertIn("<svg", qr.text)
+        mf = self.client.get("/manifest.webmanifest")
+        self.assertEqual(mf.status_code, 200)
+        self.assertEqual(mf.json()["display"], "standalone")
+        sw = self.client.get("/sw.js")
+        self.assertEqual(sw.status_code, 200)
+        self.assertIn("fetch", sw.text)
 
 
 if __name__ == "__main__":
@@ -560,6 +566,10 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(hm0["steps"]["kalibracio"], "optional")
         self.assertEqual(hm0["steps"]["felvetel"], "")
         self.assertEqual(client.get("/api/record/status").json()["state"], "off")
+        sel_r = client.put("/api/record/selection", json={"animal": "B7", "test": "letra", "session": "t0"})
+        self.assertEqual(sel_r.status_code, 200)
+        self.assertEqual(sel_r.json()["selection"], {"animal": "B7", "test": "letra", "session": "t0"})
+        self.assertEqual(client.get("/api/record/status").json()["selection"]["animal"], "B7")
         self.assertEqual(client.post("/api/record/stop").status_code, 409)
         src = self.rec.SyntheticSource(rate=25.0)
         with mock.patch.object(app_mod, "_make_source", return_value=src) as mk_src:
@@ -2111,3 +2121,104 @@ class TestUpdater(unittest.TestCase):
             self.assertEqual(self.client.post("/api/update/check?force=true").json()["latest_version"], "v2.0.0")
             with mock.patch.object(self.app_mod._JOBS, "busy", return_value=True):
                 self.assertEqual(self.client.post("/api/update/install").status_code, 409)
+
+
+class TestQualityCheck(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_qc_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
+        self.env.start()
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+        self.client.post(
+            "/api/project/create",
+            json={
+                "folder": str(self.tmp / "p"),
+                "name": "QC Demo",
+                "code": "QC1",
+                "tests": ["letra"],
+                "sessions": [{"name": "Kiindulas", "date": "2027-02-01"}],
+            },
+        )
+        self.client.put(
+            "/api/project/animals",
+            json={
+                "csv_text": (
+                    "Egyed_ID;Csoport\n"
+                    "A1;Ctrl\n"
+                    "A2;Ctrl\n"
+                    "A3;Treat\n"
+                    "A4;Treat\n"
+                    "A5;\n"
+                )
+            },
+        )
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_quality_check_flags_and_improves(self) -> None:
+        proj = self.tmp / "p"
+        skey = "Kiindulas"
+        # Create 5 analyzed subjects in the same session, with A4 being a sharp fault-count outlier
+        # and A1 having an open event.
+        for idx, (aid, faults) in enumerate([("A1", 1), ("A2", 1), ("A3", 2), ("A4", 18), ("A5", 1)]):
+            d = proj / "eredmenyek" / "letra" / skey / f"Egyed_{aid}_eredmenyek"
+            d.mkdir(parents=True)
+            rows = ["Futas;Video_Ido_mp;Esemeny;Tipus_Kod;Letrafok_ID;Pozicio_mm;Video_Fajl", f"1;1.00;START;;;;{aid}.mp4"]
+            for k in range(faults):
+                rows.append(f"1;{2.0 + k * 0.2:.2f};HIBA;PAW;{k + 1};100;{aid}.mp4")
+            rows.append(f"1;6.00;CEL;;;;{aid}.mp4")
+            (d / f"{aid}_letra_hibak.csv").write_text("\n".join(rows), encoding="utf-8")
+            if aid != "A1":
+                dec = {f"1-{2.0 + k * 0.2:.2f}-PAW": "ok" for k in range(faults)}
+                (d / "atnezes.json").write_text(json.dumps({"decisions": dec, "added": []}), encoding="utf-8")
+            if idx == 0:
+                (proj / "kalibracio").mkdir(exist_ok=True)
+                (proj / "kalibracio" / "cam1.json").write_text(
+                    json.dumps({"drift": {"moved": True, "max_shift_mm": 4.2}, "fit": {"ok": True, "rms_mm": 0.9}}),
+                    encoding="utf-8",
+                )
+
+        # Journal jump (+40% when threshold is 15%)
+        self.client.put("/api/journal/day", json={"date": "2027-01-25", "values": {"A1": {"testsuly": "20"}}})
+        self.client.put("/api/journal/day", json={"date": "2027-02-01", "values": {"A1": {"testsuly": "30"}}})
+
+        r = self.client.get("/api/stats/quality-check")
+        self.assertEqual(r.status_code, 200)
+        qc = r.json()
+        self.assertFalse(qc["ok"])
+        self.assertTrue(qc["ready"])
+        by_id = {c["id"]: c for c in qc["checks"]}
+        self.assertEqual(by_id["groups"]["severity"], "warn")
+        self.assertIn("A5", by_id["groups"]["items"])
+        self.assertEqual(by_id["completeness"]["severity"], "ok")
+        self.assertEqual(by_id["review"]["severity"], "warn")
+        self.assertEqual(by_id["calibration"]["severity"], "warn")
+        self.assertEqual(by_id["outliers"]["severity"], "warn")
+        self.assertTrue(any("A4" in it for it in by_id["outliers"]["items"]))
+        self.assertEqual(by_id["journal"]["severity"], "warn")
+
+        # Fix group, review A1, and clear moved calibration
+        self.client.put(
+            "/api/project/animals",
+            json={"csv_text": "Egyed_ID;Csoport\nA1;Ctrl\nA2;Ctrl\nA3;Treat\nA4;Treat\nA5;Treat\n"},
+        )
+        self.client.put(
+            "/api/review/subject",
+            json={"folder": str(proj / "eredmenyek" / "letra" / skey / "Egyed_A1_eredmenyek"), "decisions": {"1-2.00-PAW": "ok"}, "added": []},
+        )
+        (proj / "kalibracio" / "cam1.json").write_text(
+            json.dumps({"drift": {"moved": False, "max_shift_mm": 0.4}, "fit": {"ok": True, "rms_mm": 0.6}}),
+            encoding="utf-8",
+        )
+        qc2 = self.client.get("/api/stats/quality-check").json()
+        by_id2 = {c["id"]: c for c in qc2["checks"]}
+        self.assertEqual(by_id2["groups"]["severity"], "ok")
+        self.assertEqual(by_id2["review"]["severity"], "ok")
+        self.assertEqual(by_id2["calibration"]["severity"], "ok")

@@ -190,12 +190,19 @@ function showPage(name) {
     if (btn.dataset.page === name) btn.setAttribute("aria-current", "step");
     else btn.removeAttribute("aria-current");
   }
+  if ($("btnRailSettings")) {
+    if (name === "beallitasok") $("btnRailSettings").setAttribute("aria-current", "step");
+    else $("btnRailSettings").removeAttribute("aria-current");
+  }
   const titleEl = $("mobilePageTitle");
   if (titleEl) titleEl.textContent = (STEP_INFO[name] && STEP_INFO[name].label) || "Főmenü";
   for (const page of document.querySelectorAll(".page")) page.classList.toggle("hidden", page.id !== `page-${name}`);
   window.scrollTo(0, 0);
   if (name === "home") loadHomeSummary();
   else if (state.project) loadHomeSummary();
+  if (name === "felvetel") pollRec();
+  else releaseWakeLock();
+  if (name !== "atnezes") pauseCompare();
   if (name === "elemzes") loadAnalysis();
   if (name === "atnezes" && state.project) loadReviewSubjects();
   if (name === "statisztika" && state.project) loadStats();
@@ -489,8 +496,8 @@ function applyProject(p, keepTable = false) {
 
   const tests = p.tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }));
   const sessions = p.sessions.map((s) => ({ value: s.key, label: s.date ? `${s.name} (${s.date})` : s.name }));
-  for (const id of ["selCardTest", "selNameTest", "selRecTest", "selImportTest"]) fillSelect($(id), tests);
-  for (const id of ["selCardSession", "selNameSession", "selRecSession", "selImportSession"]) fillSelect($(id), sessions);
+  for (const id of ["selCardTest", "selNameTest", "selRecTest", "selRemTest", "selImportTest"]) fillSelect($(id), tests);
+  for (const id of ["selCardSession", "selNameSession", "selRecSession", "selRemSession", "selImportSession"]) fillSelect($(id), sessions);
   fillRecAnimals();
   updatePrepAvailability();
   updateCardPreview();
@@ -1113,11 +1120,13 @@ async function loadHealth() {
 
 
 /* ---------------------------------------------------------------- recording */
-const rc = { status: null, timer: null, liveOn: false, camIndex: null };
+const rc = { status: null, timer: null, liveOn: false, camIndex: null, remote: false, remoteLiveOn: false, wakeLock: null, lastSelKey: "" };
 
 function fillRecAnimals() {
   const ids = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r) && animalStatus(r) === "el").map((r) => r.Egyed_ID.trim());
-  fillSelect($("selRecAnimal"), ids.map((a) => ({ value: a, label: a })));
+  const items = ids.map((a) => ({ value: a, label: a }));
+  fillSelect($("selRecAnimal"), items);
+  if ($("selRemAnimal")) fillSelect($("selRemAnimal"), items);
 }
 
 function fmtDuration(s) {
@@ -1125,10 +1134,94 @@ function fmtDuration(s) {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }
 
+function syncSelectVal(id, val) {
+  const sel = $(id);
+  if (!sel || !val || document.activeElement === sel) return;
+  if ([...sel.options].some((o) => o.value === val)) sel.value = val;
+}
+
+async function requestWakeLock() {
+  if (!rc.remote || rc.wakeLock || !navigator.wakeLock) return;
+  try { rc.wakeLock = await navigator.wakeLock.request("screen"); } catch (_) { /* optional */ }
+}
+
+function releaseWakeLock() {
+  if (!rc.wakeLock) return;
+  try { rc.wakeLock.release(); } catch (_) { /* ignore */ }
+  rc.wakeLock = null;
+}
+
+function setRemoteMode(on) {
+  rc.remote = Boolean(on);
+  const page = $("page-felvetel");
+  if (page) page.classList.toggle("remote-mode", rc.remote);
+  if ($("recRemoteDeck")) $("recRemoteDeck").classList.toggle("hidden", !rc.remote);
+  if ($("btnRecRemote")) $("btnRecRemote").setAttribute("aria-pressed", String(rc.remote));
+  if (rc.remote) {
+    requestWakeLock();
+    pollRec();
+  } else {
+    releaseWakeLock();
+  }
+  if (rc.status) renderRec(rc.status);
+}
+
+async function pushRecSelection(fromRemote = false) {
+  if (!state.project) return;
+  const animal = $(fromRemote ? "selRemAnimal" : "selRecAnimal").value;
+  const test = $(fromRemote ? "selRemTest" : "selRecTest").value;
+  const session = $(fromRemote ? "selRemSession" : "selRecSession").value;
+  syncSelectVal(fromRemote ? "selRecAnimal" : "selRemAnimal", animal);
+  syncSelectVal(fromRemote ? "selRecTest" : "selRemTest", test);
+  syncSelectVal(fromRemote ? "selRecSession" : "selRemSession", session);
+  rc.lastSelKey = `${animal}|${test}|${session}`;
+  try {
+    renderRec(await (await api("/api/record/selection", { method: "PUT", body: JSON.stringify({ animal, test, session }) })).json());
+  } catch (_) { /* ignore */ }
+}
+
+function renderQualityList(ql, st) {
+  ql.innerHTML = "";
+  for (const c of (st.quality && st.quality.checks) || []) {
+    const li = el("li");
+    li.dataset.state = c.state;
+    li.append(el("b", { textContent: `${c.label}:` }), document.createTextNode(` ${c.text}`));
+    ql.appendChild(li);
+  }
+}
+
+function renderLiveAiList(bar, s, la) {
+  bar.classList.toggle("hidden", !s.live_analysis);
+  bar.innerHTML = "";
+  if (!s.live_analysis) return;
+  const addPill = (text, stateVal) => {
+    const li = el("li", { textContent: text });
+    li.dataset.state = stateVal;
+    bar.appendChild(li);
+  };
+  if (la.error) {
+    addPill(`Élő AI: ${la.error}`, "bad");
+  } else {
+    addPill(la.ready ? "Élő AI: aktív" : "Élő AI: várakozás", la.ready ? "ok" : "warn");
+    addPill(la.mouse_detected ? "Egér: látható" : "Egér: keresés…", la.mouse_detected ? "active" : "warn");
+    if (la.spine_deg !== null && la.spine_deg !== undefined) addPill(`Gerinc: ${la.spine_deg}°`, "ok");
+    if (la.mode === "ladder") addPill(`Mélynyúlás (becsült): ${la.dips_est || 0}`, la.paw_dip ? "bad" : "ok");
+    if (la.ai_fps > 0) addPill(`Sebesség: ${la.ai_fps} fps`, "ok");
+  }
+}
+
 function renderRec(st) {
   rc.status = st;
   const on = st.state !== "off";
   const recording = st.state === "recording";
+  const sel = st.selection || {};
+  const selKey = `${sel.animal || ""}|${sel.test || ""}|${sel.session || ""}`;
+  if (selKey !== "||" && selKey !== rc.lastSelKey) {
+    rc.lastSelKey = selKey;
+    for (const id of ["selRecAnimal", "selRemAnimal"]) syncSelectVal(id, sel.animal);
+    for (const id of ["selRecTest", "selRemTest"]) syncSelectVal(id, sel.test);
+    for (const id of ["selRecSession", "selRemSession"]) syncSelectVal(id, sel.session);
+  }
   $("btnCamStop").classList.toggle("hidden", !on);
   for (const id of ["btnFindCameras", "selCamSize", "selCamFps"]) $(id).disabled = recording;
   for (const c of document.querySelectorAll(".cam-card")) {
@@ -1136,12 +1229,23 @@ function renderRec(st) {
     c.setAttribute("aria-checked", String(on && Number(c.dataset.index) === rc.camIndex));
   }
   for (const id of ["secLive", "secManual"]) $(id).classList.toggle("hidden", !on);
-  if (on && !rc.liveOn) {
+  const wantDesktopLive = on && !rc.remote;
+  const wantRemoteLive = on && rc.remote;
+  if (wantDesktopLive && !rc.liveOn) {
     $("imgLive").src = `/api/record/stream.mjpg?t=${Date.now()}`;
     rc.liveOn = true;
-  } else if (!on && rc.liveOn) {
+  } else if (!wantDesktopLive && rc.liveOn) {
     $("imgLive").removeAttribute("src");
     rc.liveOn = false;
+  }
+  if ($("imgRemoteLive")) {
+    if (wantRemoteLive && !rc.remoteLiveOn) {
+      $("imgRemoteLive").src = `/api/record/stream.mjpg?t=${Date.now()}`;
+      rc.remoteLiveOn = true;
+    } else if (!wantRemoteLive && rc.remoteLiveOn) {
+      $("imgRemoteLive").removeAttribute("src");
+      rc.remoteLiveOn = false;
+    }
   }
   $("recState").dataset.state = st.state;
   $("recMessage").textContent = st.message || "";
@@ -1164,34 +1268,11 @@ function renderRec(st) {
   if (on && st.width && st.fps) {
     $("camFpsHint").textContent = `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps`;
   }
-  const ql = $("recQuality");
-  ql.innerHTML = "";
-  for (const c of (st.quality && st.quality.checks) || []) {
-    const li = el("li");
-    li.dataset.state = c.state;
-    li.append(el("b", { textContent: `${c.label}:` }), document.createTextNode(` ${c.text}`));
-    ql.appendChild(li);
-  }
-  const liveBar = $("recLiveAiStatus");
+  renderQualityList($("recQuality"), st);
   const la = st.live_analysis || {};
-  liveBar.classList.toggle("hidden", !s.live_analysis);
-  liveBar.innerHTML = "";
-  if (s.live_analysis) {
-    const addPill = (text, stateVal) => {
-      const li = el("li", { textContent: text });
-      li.dataset.state = stateVal;
-      liveBar.appendChild(li);
-    };
-    if (la.error) {
-      addPill(`Élő AI: ${la.error}`, "bad");
-    } else {
-      addPill(la.ready ? "Élő AI: aktív" : "Élő AI: várakozás", la.ready ? "ok" : "warn");
-      addPill(la.mouse_detected ? "Egér: látható" : "Egér: keresés…", la.mouse_detected ? "active" : "warn");
-      if (la.spine_deg !== null && la.spine_deg !== undefined) addPill(`Gerinc: ${la.spine_deg}°`, "ok");
-      if (la.mode === "ladder") addPill(`Mélynyúlás (becsült): ${la.dips_est || 0}`, la.paw_dip ? "bad" : "ok");
-      if (la.ai_fps > 0) addPill(`Sebesség: ${la.ai_fps} fps`, "ok");
-    }
-  }
+  renderLiveAiList($("recLiveAiStatus"), s, la);
+  if ($("remQuality")) renderQualityList($("remQuality"), st);
+  if ($("remLiveAi")) renderLiveAiList($("remLiveAi"), s, la);
   const autoMsg = $("recAutoJobMsg");
   autoMsg.classList.toggle("hidden", !st.last_auto_job);
   autoMsg.textContent = st.last_auto_job ? `Automatikus elemzés sorba állítva: ${st.last_auto_job}` : "";
@@ -1203,6 +1284,23 @@ function renderRec(st) {
       ["Fájl", r.file.split(/[\\/]/).pop()], ["Állat", r.animal], ["Teszt", TEST_LABELS[r.test] || r.test],
       ["Hossz", fmtDuration(r.seconds)], ["Indító", r.trigger],
     ]);
+  }
+  if ($("recRemoteDeck")) {
+    $("remCamOff").classList.toggle("hidden", on);
+    $("remStateText").textContent = st.message || "";
+    $("remDot").style.background = recording ? "var(--danger)" : (on ? "var(--accent)" : "var(--text-dim)");
+    $("remTimer").textContent = r ? fmtDuration(r.seconds) : "0:00";
+    $("remTimer").dataset.recording = String(recording);
+    const btnRec = $("btnRemRecord");
+    btnRec.disabled = !on;
+    btnRec.dataset.recording = String(recording);
+    btnRec.textContent = recording ? "■ Felvétel leállítása" : "● Felvétel indítása";
+    $("btnRemWatch").setAttribute("aria-pressed", String(Boolean(st.watching)));
+    $("btnRemWatch").disabled = !on;
+    $("btnRemLiveAi").setAttribute("aria-pressed", String(Boolean(s.live_analysis)));
+    $("btnRemLiveAi").disabled = !on;
+    $("btnRemAutoAna").setAttribute("aria-pressed", String(Boolean(s.auto_analyze)));
+    $("btnRemAutoAna").disabled = !on;
   }
   const hist = st.history || [];
   $("secRecHistory").classList.toggle("hidden", !hist.length);
@@ -1222,7 +1320,10 @@ async function pollRec() {
   try {
     renderRec(await (await api("/api/record/status")).json());
   } catch (_) { /* server busy: try again */ }
-  if (rc.status && rc.status.state !== "off") rc.timer = setTimeout(pollRec, 500);
+  const onPage = $("page-felvetel") && !$("page-felvetel").classList.contains("hidden");
+  if ((rc.status && rc.status.state !== "off") || onPage) {
+    rc.timer = setTimeout(pollRec, rc.status && rc.status.state !== "off" ? 500 : 1500);
+  }
 }
 
 function recSettingsBody() {
@@ -1351,6 +1452,49 @@ function bindRecording() {
       setStatus("stRecManual", err.message, "error");
     }
   });
+  for (const id of ["selRecAnimal", "selRecTest", "selRecSession"]) {
+    $(id).addEventListener("change", () => pushRecSelection(false));
+  }
+  if ($("btnRecRemote")) {
+    $("btnRecRemote").addEventListener("click", () => setRemoteMode(!rc.remote));
+    $("btnRemExit").addEventListener("click", () => setRemoteMode(false));
+    $("btnRemStartCam").addEventListener("click", () => startPreview(rc.camIndex !== null ? rc.camIndex : 0));
+    for (const id of ["selRemAnimal", "selRemTest", "selRemSession"]) {
+      $(id).addEventListener("change", () => pushRecSelection(true));
+    }
+    const stepAnimal = (delta) => {
+      const sel = $("selRemAnimal");
+      if (!sel || !sel.options.length) return;
+      const cur = sel.selectedIndex < 0 ? 0 : sel.selectedIndex;
+      sel.selectedIndex = (cur + delta + sel.options.length) % sel.options.length;
+      pushRecSelection(true);
+    };
+    $("btnRemPrevAnimal").addEventListener("click", () => stepAnimal(-1));
+    $("btnRemNextAnimal").addEventListener("click", () => stepAnimal(1));
+    $("btnRemRecord").addEventListener("click", async () => {
+      const recording = rc.status && rc.status.state === "recording";
+      setStatus("stRem", "");
+      try {
+        if (recording) {
+          renderRec(await (await api("/api/record/stop", { method: "POST" })).json());
+        } else {
+          const body = { animal: $("selRemAnimal").value, test: $("selRemTest").value, session: $("selRemSession").value };
+          renderRec(await (await api("/api/record/start", { method: "POST", body: JSON.stringify(body) })).json());
+        }
+      } catch (err) {
+        setStatus("stRem", err.message, "error");
+      }
+    });
+    $("btnRemWatch").addEventListener("click", () => $("btnWatch").click());
+    $("btnRemLiveAi").addEventListener("click", () => {
+      $("chkRecLiveAi").checked = !$("chkRecLiveAi").checked;
+      $("chkRecLiveAi").dispatchEvent(new Event("change"));
+    });
+    $("btnRemAutoAna").addEventListener("click", () => {
+      $("chkRecAutoAnalyze").checked = !$("chkRecAutoAnalyze").checked;
+      $("chkRecAutoAnalyze").dispatchEvent(new Event("change"));
+    });
+  }
 }
 
 /* ---------------------------------------------------------------- analysis */
@@ -1784,6 +1928,7 @@ async function loadReviewSubjects() {
     fillSelect($("selRevTest"), [{ value: "", label: "Mind" }, ...tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }))]);
     fillSelect($("selRevSession"), [{ value: "", label: "Mind" }, ...sessions.map((k) => ({ value: k, label: sessionLabel(k) }))]);
     renderReviewSubjects();
+    refreshCompareOptions();
   } catch (err) {
     setStatus("stReview", err.message, "error");
   }
@@ -2173,32 +2318,44 @@ function poseFrameIndex(t) {
   return i < 0 || i >= p.frames.length ? -1 : i;
 }
 
-function posePoints(i) {
+function posePointsFor(poseData, i) {
   // [{x, y, c}] in original video pixels (null when the point was not found)
-  const f = ps.data.pose.frames[i];
+  const f = poseData.pose.frames[i];
   const out = [];
-  for (let k = 0; k < ps.data.points.length; k++) {
+  for (let k = 0; k < poseData.points.length; k++) {
     const x = f[1 + 3 * k];
     out.push(x === null ? null : { x, y: f[2 + 3 * k], c: f[3 + 3 * k] });
   }
   return out;
 }
 
-function videoRect() {
-  // where the picture is inside the <video> box (letterboxed, object-fit: contain)
-  const v = $("vidReview");
+function posePoints(i) {
+  return posePointsFor(ps.data, i);
+}
+
+function poseFrameIndexFor(poseData, t) {
+  const p = poseData && poseData.pose;
+  if (!p || !p.frames.length) return -1;
+  const i = Math.round(t * p.fps) - p.first_frame;
+  return i < 0 || i >= p.frames.length ? -1 : i;
+}
+
+function videoRectFor(v, poseData) {
   const fig = v.parentElement;
   const W = fig.clientWidth;
   const H = fig.clientHeight;
-  const p = ps.data && ps.data.pose;
+  const p = poseData && poseData.pose;
   const vw = (p && p.width) || v.videoWidth || 16;
   const vh = (p && p.height) || v.videoHeight || 9;
   const s = Math.min(W / vw, H / vh);
   return { x: (W - vw * s) / 2, y: (H - vh * s) / 2, s, W, H };
 }
 
-function drawSkeleton(ctx, pts, map, opts = {}) {
-  const bones = ps.data.bones;
+function videoRect() {
+  return videoRectFor($("vidReview"), ps.data);
+}
+
+function drawSkeletonFor(ctx, pts, bones, map, opts = {}) {
   ctx.lineCap = "round";
   ctx.lineWidth = opts.width || 2.5;
   for (const [a, b] of bones) {
@@ -2231,6 +2388,10 @@ function drawSkeleton(ctx, pts, map, opts = {}) {
     }
     ctx.globalAlpha = 1;
   });
+}
+
+function drawSkeleton(ctx, pts, map, opts = {}) {
+  drawSkeletonFor(ctx, pts, ps.data.bones, map, opts);
 }
 
 function drawPoseOverlay() {
@@ -2404,11 +2565,10 @@ function drawReplay() {
   ctx.fillText(`${fmtT(t)}${runEn}${srcEn}`, 10, Hh - 8);
 }
 
-function drawDepthChart() {
-  const cv = $("cnvDepth");
-  const ana = ps.data && ps.data.analysis;
+function drawDepthChartFor(cv, poseData, curT, span) {
+  const ana = poseData && poseData.analysis;
   const series = (ana && ana.series) || [];
-  if (!series.length || ps.data.mode === "hotpad") {
+  if (!series.length || poseData.mode === "hotpad") {
     cv.classList.add("hidden");
     return;
   }
@@ -2426,7 +2586,6 @@ function drawDepthChart() {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, Hh);
 
-  const span = reviewSpan();
   const thresh = ana.threshold || 5;
   let yMin = -12;
   let yMax = Math.max(thresh * 2.2, 18);
@@ -2435,7 +2594,8 @@ function drawDepthChart() {
     if (h !== null) { yMin = Math.min(yMin, h); yMax = Math.max(yMax, h); }
   }
   const padL = 34; const padR = 10; const padT = 10; const padB = 16;
-  const xOf = (t) => padL + (Math.max(0, Math.min(span, t)) / span) * (W - padL - padR);
+  const safeSpan = Math.max(span || 1, 1);
+  const xOf = (t) => padL + (Math.max(0, Math.min(safeSpan, t)) / safeSpan) * (W - padL - padR);
   const yOf = (v) => padT + ((yMax - v) / Math.max(1e-3, yMax - yMin)) * (Hh - padT - padB);
 
   // Zero (rung) line & threshold line
@@ -2472,7 +2632,6 @@ function drawDepthChart() {
     ctx.beginPath(); ctx.arc(x, y, s.matched ? 3 : 4.2, 0, Math.PI * 2); ctx.fill();
   }
 
-  const curT = $("vidReview").currentTime || 0;
   ctx.strokeStyle = "#fff";
   ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(xOf(curT), padT); ctx.lineTo(xOf(curT), Hh - padB); ctx.stroke();
@@ -2481,6 +2640,10 @@ function drawDepthChart() {
   ctx.font = "11px system-ui, sans-serif";
   ctx.fillText(`0 ${ana.unit}`, 4, yOf(0) + 3);
   ctx.fillText("Paw depth (green: forepaw, purple: hindpaw)", padL + 4, 12);
+}
+
+function drawDepthChart() {
+  drawDepthChartFor($("cnvDepth"), ps.data, $("vidReview").currentTime || 0, reviewSpan());
 }
 
 function renderPoseSuspects() {
@@ -2970,6 +3133,337 @@ function bindReview() {
     }
   });
   document.addEventListener("keydown", onReviewKey);
+  bindCompare();
+}
+
+/* ---------------------------------------------------------------- split-screen compare */
+const cmp = { open: false, left: null, right: null, poseL: null, poseR: null, srcL: "", srcR: "", speed: 0.5, raf: 0, groups: {} };
+
+function sessionOrderIdx(key) {
+  const sessions = (state.project && state.project.sessions) || [];
+  const i = sessions.findIndex((s) => s.key === key);
+  return i < 0 ? 999 : i;
+}
+
+function effectiveFaultsCount(sub) {
+  if (!sub) return 0;
+  const dec = sub.decisions || {};
+  const evs = sub.events || [];
+  const ok = evs.filter((e) => dec[e.id] === "ok").length;
+  const no = evs.filter((e) => dec[e.id] === "no").length;
+  const added = (sub.added || []).length;
+  return (ok || no || added) ? (ok + added) : evs.length;
+}
+
+function videoSrcForSubject(d) {
+  if (!d || !d.video) return { src: "", note: "A videó nem található." };
+  if (d.preview_ready) return { src: `/api/review/video?folder=${encodeURIComponent(d.folder)}&preview=1`, note: "" };
+  if (d.video_playable) return { src: `/api/review/video?folder=${encodeURIComponent(d.folder)}`, note: "" };
+  return { src: "", note: d.preview_state === "fut" ? "Az előnézet készül…" : "Ehhez a videóhoz még nincs böngészős előnézet (nyisd meg lent az Ellenőrzésben)." };
+}
+
+function cmpSubjectSpan(sub) {
+  if (!sub) return 60;
+  const ts = [...(sub.events || []).map((e) => e.t), ...(sub.runs || []).flatMap((r) => [r.start, r.end]), ...(sub.added || []).map((a) => a.t)];
+  const dur = ts.length ? Math.max(...ts) + 5 : 60;
+  return Math.max(dur, 1);
+}
+
+function cmpOffset(side) {
+  const sub = side === "L" ? cmp.left : cmp.right;
+  if ($("chkCmpAlignRun").checked && sub && sub.runs && sub.runs.length) {
+    return Math.max(0, sub.runs[0].start - 0.5);
+  }
+  return 0;
+}
+
+function cmpSpan() {
+  const vL = $("vidCmpL");
+  const vR = $("vidCmpR");
+  const dL = (Number.isFinite(vL.duration) && vL.duration > 0) ? vL.duration : cmpSubjectSpan(cmp.left);
+  const dR = (Number.isFinite(vR.duration) && vR.duration > 0) ? vR.duration : cmpSubjectSpan(cmp.right);
+  return Math.max(1, dL - cmpOffset("L"), dR - cmpOffset("R"));
+}
+
+function drawPoseOverlayFor(v, cv, poseData, showPose) {
+  const ctx = cv.getContext("2d");
+  const r = videoRectFor(v, poseData);
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.W * dpr) || cv.height !== Math.round(r.H * dpr)) {
+    cv.width = Math.round(r.W * dpr);
+    cv.height = Math.round(r.H * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, r.W, r.H);
+  if (!showPose || !poseData || !poseData.pose) return;
+  const i = poseFrameIndexFor(poseData, v.currentTime || 0);
+  if (i < 0) return;
+  drawSkeletonFor(ctx, posePointsFor(poseData, i), poseData.bones, (p) => [r.x + p.x * r.s, r.y + p.y * r.s], { r: 4 });
+}
+
+function drawCompare() {
+  const showPose = $("chkCmpPose").checked;
+  const vL = $("vidCmpL");
+  const vR = $("vidCmpR");
+  drawPoseOverlayFor(vL, $("cnvCmpL"), cmp.poseL, showPose);
+  drawPoseOverlayFor(vR, $("cnvCmpR"), cmp.poseR, showPose);
+  drawDepthChartFor($("cnvCmpDepthL"), cmp.poseL, vL.currentTime || 0, cmpSubjectSpan(cmp.left));
+  drawDepthChartFor($("cnvCmpDepthR"), cmp.poseR, vR.currentTime || 0, cmpSubjectSpan(cmp.right));
+}
+
+function updateCompareUI() {
+  const vL = $("vidCmpL");
+  const vR = $("vidCmpR");
+  const relL = Math.max(0, (vL.currentTime || 0) - cmpOffset("L"));
+  const relR = Math.max(0, (vR.currentTime || 0) - cmpOffset("R"));
+  const rel = cmp.srcL ? relL : relR;
+  const span = cmpSpan();
+  $("rngCmpSync").value = String(Math.round(Math.max(0, Math.min(1, rel / span)) * 1000));
+  $("outCmpTime").textContent = fmtT(rel);
+  drawCompare();
+}
+
+function cmpLoop() {
+  updateCompareUI();
+  if (!$("vidCmpL").paused || !$("vidCmpR").paused) {
+    cmp.raf = requestAnimationFrame(cmpLoop);
+  }
+}
+
+function pauseCompare() {
+  $("vidCmpL").pause();
+  $("vidCmpR").pause();
+  cancelAnimationFrame(cmp.raf);
+  $("btnCmpPlay").textContent = "Lejátszás";
+}
+
+function seekCompare(relT) {
+  const tRel = Math.max(0, Math.min(cmpSpan(), relT));
+  if (cmp.srcL) $("vidCmpL").currentTime = cmpOffset("L") + tRel;
+  if (cmp.srcR) $("vidCmpR").currentTime = cmpOffset("R") + tRel;
+  updateCompareUI();
+}
+
+function renderCompareDelta() {
+  const box = $("cmpDelta");
+  if (!cmp.left || !cmp.right) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  const fL = effectiveFaultsCount(cmp.left);
+  const fR = effectiveFaultsCount(cmp.right);
+  const cards = [
+    { label: "Lábhibák (érvényes)", a: fL, b: fR, unit: "db", lowerBetter: true },
+    { label: "Futások", a: cmp.left.runs.length, b: cmp.right.runs.length, unit: "db", neutral: true },
+  ];
+  const ovL = cmp.poseL && cmp.poseL.analysis && cmp.poseL.analysis.overall;
+  const ovR = cmp.poseR && cmp.poseR.analysis && cmp.poseR.analysis.overall;
+  if (ovL && ovR) {
+    for (const [key, label, unit, lowerBetter] of [
+      ["Max_Mancs_Melyseg_mm", "Max. mancs-mélység", "mm", true],
+      ["Gerinc_Szog_fok", "Gerincszög", "°", false],
+      ["Lepeshossz_mm", "Lépéshossz", "mm", false],
+      ["Poz_Sebesseg_cm_mp", "Póz-sebesség", "cm/s", false],
+    ]) {
+      if (ovL[key] !== null && ovL[key] !== undefined && ovR[key] !== null && ovR[key] !== undefined) {
+        cards.push({ label, a: Number(ovL[key]), b: Number(ovR[key]), unit, lowerBetter });
+      }
+    }
+  }
+  box.innerHTML = "";
+  for (const c of cards) {
+    const card = el("div", { className: "compare-delta-card" });
+    card.appendChild(el("span", { className: "compare-delta-label", textContent: c.label }));
+    const row = el("div", { className: "compare-delta-vals" });
+    const diff = Math.round((c.b - c.a) * 100) / 100;
+    const sign = diff > 0 ? "+" : "";
+    let cls = "delta-neutral";
+    if (!c.neutral && diff !== 0) {
+      const improved = c.lowerBetter ? diff < 0 : diff > 0;
+      cls = improved ? "delta-better" : "delta-worse";
+    }
+    const fmtV = (v) => String(v).replace(".", ",");
+    row.append(
+      el("span", { textContent: `${fmtV(c.a)} → ${fmtV(c.b)} ${c.unit}` }),
+      el("span", { className: `compare-delta-pill ${cls}`, textContent: `${sign}${fmtV(diff)} ${c.unit}` }),
+    );
+    card.appendChild(row);
+    box.appendChild(card);
+  }
+  box.classList.remove("hidden");
+}
+
+async function loadCompareSide(side, folder) {
+  if (!folder) return;
+  const isL = side === "L";
+  const v = $(isL ? "vidCmpL" : "vidCmpR");
+  const noVid = $(isL ? "noVidCmpL" : "noVidCmpR");
+  try {
+    const [d, p] = await Promise.all([
+      api(`/api/review/subject?folder=${encodeURIComponent(folder)}`).then((r) => r.json()),
+      api(`/api/review/pose?folder=${encodeURIComponent(folder)}`).then((r) => r.json()).catch(() => null),
+    ]);
+    if (isL) { cmp.left = d; cmp.poseL = p; }
+    else { cmp.right = d; cmp.poseR = p; }
+    $(isL ? "hCmpLeft" : "hCmpRight").textContent = `${d.animal} · ${TEST_LABELS[d.test] || d.test} · ${sessionLabel(d.session)}`;
+    $(isL ? "metaCmpLeft" : "metaCmpRight").textContent = `${d.runs.length} futás · ${effectiveFaultsCount(d)} hiba`;
+    const { src, note } = videoSrcForSubject(d);
+    const curSrc = isL ? cmp.srcL : cmp.srcR;
+    if (src !== curSrc) {
+      if (isL) cmp.srcL = src; else cmp.srcR = src;
+      if (src) v.src = src;
+      else v.removeAttribute("src");
+      v.load();
+    }
+    noVid.textContent = note;
+    noVid.classList.toggle("hidden", !note);
+    renderCompareDelta();
+    seekCompare(0);
+  } catch (err) {
+    setStatus("stCompare", err.message, "error");
+  }
+}
+
+function syncCompareSideSelects() {
+  const pairKey = $("selCmpPair").value;
+  const items = pairKey === "__free__" ? rv.subjects : (cmp.groups[pairKey] || rv.subjects);
+  const opts = items.map((x) => ({
+    value: x.folder,
+    label: pairKey === "__free__"
+      ? `${x.animal} · ${TEST_LABELS[x.test] || x.test} · ${sessionLabel(x.session)}`
+      : `${sessionLabel(x.session)} (${x.runs} futás, ${x.confirmed + x.added || x.found} hiba)`,
+  }));
+  fillSelect($("selCmpLeft"), opts);
+  fillSelect($("selCmpRight"), opts);
+  if (opts.length >= 2) {
+    $("selCmpLeft").value = opts[0].value;
+    $("selCmpRight").value = opts[pairKey === "__free__" ? 1 : opts.length - 1].value;
+  }
+}
+
+function refreshCompareOptions() {
+  const btn = $("btnRevCompare");
+  if (!btn) return;
+  const groups = {};
+  for (const s of rv.subjects) {
+    const key = `${s.animal}:::${s.test}`;
+    groups[key] = groups[key] || [];
+    groups[key].push(s);
+  }
+  for (const arr of Object.values(groups)) {
+    arr.sort((a, b) => sessionOrderIdx(a.session) - sessionOrderIdx(b.session));
+  }
+  cmp.groups = groups;
+  const multi = Object.entries(groups).filter(([, arr]) => arr.length >= 2);
+  btn.disabled = rv.subjects.length < 2;
+  if (rv.subjects.length < 2 && cmp.open) {
+    cmp.open = false;
+    $("secCompare").classList.add("hidden");
+    btn.setAttribute("aria-pressed", "false");
+    pauseCompare();
+    return;
+  }
+  const pairOpts = multi.map(([k, arr]) => ({
+    value: k,
+    label: `${arr[0].animal} · ${TEST_LABELS[arr[0].test] || arr[0].test} (${arr.length} alkalom)`,
+  }));
+  pairOpts.push({ value: "__free__", label: "Szabad választás (bármely két mérés)" });
+  const prevPair = $("selCmpPair").value;
+  fillSelect($("selCmpPair"), pairOpts);
+  if (pairOpts.some((o) => o.value === prevPair)) $("selCmpPair").value = prevPair;
+  syncCompareSideSelects();
+  if (cmp.open) {
+    loadCompareSide("L", $("selCmpLeft").value);
+    loadCompareSide("R", $("selCmpRight").value);
+  }
+}
+
+function bindCompare() {
+  const btn = $("btnRevCompare");
+  if (!btn) return;
+  const toggleOpen = (open) => {
+    cmp.open = open;
+    $("secCompare").classList.toggle("hidden", !open);
+    btn.setAttribute("aria-pressed", String(open));
+    if (open) {
+      loadCompareSide("L", $("selCmpLeft").value);
+      loadCompareSide("R", $("selCmpRight").value);
+      $("secCompare").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      pauseCompare();
+    }
+  };
+  btn.addEventListener("click", () => toggleOpen(!cmp.open));
+  $("btnCmpClose").addEventListener("click", () => toggleOpen(false));
+  $("selCmpPair").addEventListener("change", () => {
+    pauseCompare();
+    syncCompareSideSelects();
+    loadCompareSide("L", $("selCmpLeft").value);
+    loadCompareSide("R", $("selCmpRight").value);
+  });
+  $("selCmpLeft").addEventListener("change", () => {
+    pauseCompare();
+    loadCompareSide("L", $("selCmpLeft").value);
+  });
+  $("selCmpRight").addEventListener("change", () => {
+    pauseCompare();
+    loadCompareSide("R", $("selCmpRight").value);
+  });
+  $("btnCmpPlay").addEventListener("click", () => {
+    const vL = $("vidCmpL");
+    const vR = $("vidCmpR");
+    if (!vL.paused || !vR.paused) {
+      pauseCompare();
+      return;
+    }
+    vL.playbackRate = cmp.speed;
+    vR.playbackRate = cmp.speed;
+    if (cmp.srcL) vL.play().catch(() => {});
+    if (cmp.srcR) vR.play().catch(() => {});
+    $("btnCmpPlay").textContent = "Szünet";
+    cmpLoop();
+  });
+  $("btnCmpRestart").addEventListener("click", () => {
+    pauseCompare();
+    seekCompare(0);
+  });
+  for (const b of document.querySelectorAll(".cmp-speed button")) {
+    b.addEventListener("click", () => {
+      cmp.speed = Number(b.dataset.speed);
+      for (const x of document.querySelectorAll(".cmp-speed button")) {
+        x.setAttribute("aria-pressed", String(Number(x.dataset.speed) === cmp.speed));
+      }
+      $("vidCmpL").playbackRate = cmp.speed;
+      $("vidCmpR").playbackRate = cmp.speed;
+    });
+  }
+  $("rngCmpSync").addEventListener("input", () => {
+    const frac = Number($("rngCmpSync").value) / 1000;
+    seekCompare(frac * cmpSpan());
+  });
+  $("chkCmpPose").addEventListener("change", drawCompare);
+  $("chkCmpAlignRun").addEventListener("change", () => {
+    pauseCompare();
+    seekCompare(0);
+  });
+  for (const [cvId, side] of [["cnvCmpDepthL", "L"], ["cnvCmpDepthR", "R"]]) {
+    $(cvId).addEventListener("click", (e) => {
+      const cv = $(cvId);
+      const sub = side === "L" ? cmp.left : cmp.right;
+      const rect = cv.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - 34) / Math.max(1, rect.width - 44)));
+      const absT = frac * cmpSubjectSpan(sub);
+      seekCompare(Math.max(0, absT - cmpOffset(side)));
+    });
+  }
+  for (const vId of ["vidCmpL", "vidCmpR"]) {
+    const v = $(vId);
+    v.addEventListener("loadedmetadata", () => seekCompare(0));
+    v.addEventListener("pause", () => {
+      if ($("vidCmpL").paused && $("vidCmpR").paused) $("btnCmpPlay").textContent = "Lejátszás";
+    });
+  }
 }
 
 /* ---------------------------------------------------------------- statistics */
@@ -2988,9 +3482,82 @@ async function loadStats() {
   try {
     sx.data = await (await api("/api/stats")).json();
     renderStats();
+    loadStatQualityCheck();
     if (sx.data.runner.state === "fut") pollStats();
   } catch (err) {
     setStatus("stStat", err.message, "error");
+  }
+}
+
+async function loadStatQualityCheck() {
+  const list = $("lstStatQC");
+  const sum = $("statQCSummary");
+  if (!list || !sum) return;
+  try {
+    const d = await (await api("/api/stats/quality-check")).json();
+    renderStatQualityCheck(d);
+  } catch (err) {
+    sum.innerHTML = "";
+    list.innerHTML = "";
+    list.appendChild(el("p", { className: "status error", textContent: err.message }));
+  }
+}
+
+function renderStatQualityCheck(d) {
+  const sum = $("statQCSummary");
+  const list = $("lstStatQC");
+  sum.innerHTML = "";
+  const counts = d.counts || {};
+  if (d.ok) {
+    sum.appendChild(el("span", { className: "qc-pill", textContent: "✓ Minden rendben — indítható a statisztika" }));
+    sum.lastChild.dataset.sev = "ok";
+  } else {
+    if (counts.error) {
+      const p = el("span", { className: "qc-pill", textContent: `✕ ${counts.error} hiba` });
+      p.dataset.sev = "error";
+      sum.appendChild(p);
+    }
+    if (counts.warn) {
+      const p = el("span", { className: "qc-pill", textContent: `⚠ ${counts.warn} figyelmeztetés` });
+      p.dataset.sev = "warn";
+      sum.appendChild(p);
+    }
+    if (counts.ok) {
+      const p = el("span", { className: "qc-pill", textContent: `✓ ${counts.ok} rendben` });
+      p.dataset.sev = "ok";
+      sum.appendChild(p);
+    }
+  }
+  const icons = { ok: "✓", warn: "⚠", error: "✕" };
+  list.innerHTML = "";
+  for (const c of d.checks || []) {
+    const item = el("div", { className: "qc-item" });
+    item.dataset.sev = c.severity;
+    const row = el("div", { className: "qc-row" });
+    const main = el("div", { className: "qc-main" });
+    main.append(
+      el("span", { className: "qc-dot", textContent: icons[c.severity] || "•" }),
+      el("span", { className: "qc-title", textContent: c.title }),
+      el("span", { className: "qc-msg", textContent: c.summary }),
+    );
+    row.appendChild(main);
+    if (c.severity !== "ok" && c.goto) {
+      const go = el("button", { type: "button", className: "btn btn-quiet", textContent: "Ugrás →" });
+      go.addEventListener("click", () => showPage(c.goto));
+      row.appendChild(go);
+    }
+    item.appendChild(row);
+    if (c.items && c.items.length) {
+      const det = el("details", { className: "qc-details" });
+      const total = c.items.length + (c.more || 0);
+      det.appendChild(el("summary", { textContent: `Részletek (${total})` }));
+      const chips = el("div", { className: "qc-chips" });
+      for (const txt of c.items) chips.appendChild(el("span", { className: "qc-chip", textContent: txt }));
+      if (c.more) chips.appendChild(el("span", { className: "qc-chip", textContent: `+${c.more} további…` }));
+      det.appendChild(chips);
+      item.appendChild(det);
+    }
+    list.appendChild(item);
   }
 }
 
@@ -3156,6 +3723,7 @@ async function pollStats() {
 
 function bindStats() {
   for (const id of ["selStatColor", "selStatFacet", "chkStatReview", "selStatCov"]) $(id).addEventListener("change", saveStatSettings);
+  if ($("btnStatQC")) $("btnStatQC").addEventListener("click", loadStatQualityCheck);
   $("btnStatRun").addEventListener("click", async () => {
     try {
       const r = await (await api("/api/stats/run", { method: "POST", body: JSON.stringify(statSettings()) })).json();
@@ -3749,8 +4317,7 @@ function bind() {
   });
   $("btnHomeSwitch").addEventListener("click", () => $("btnSwitchProject").click());
   $("btnDiscoverRefresh").addEventListener("click", loadSuggestedProjects);
-  $("btnCheckUpdate").addEventListener("click", () => checkForUpdate(true));
-  $("footUpdatePill").addEventListener("click", () => showPage("home"));
+  if ($("footUpdatePill")) $("footUpdatePill").addEventListener("click", () => showPage("beallitasok"));
   $("btnInstallUpdate").addEventListener("click", startUpdateInstall);
   if ($("btnSettingsCheckUpd")) $("btnSettingsCheckUpd").addEventListener("click", () => checkForUpdate(true));
   if ($("btnSettingsInstallUpd")) $("btnSettingsInstallUpd").addEventListener("click", startUpdateInstall);
@@ -3880,8 +4447,36 @@ document.addEventListener("DOMContentLoaded", () => {
   pollRec(); // a camera may still be running from before a page reload
   api("/api/project").then((r) => r.json()).then((p) => applyProject(p)).catch(() => {}); // the open project survives a reload
   loadHealth(); // device detection can take a few seconds (PyTorch import); never blocks the controls
+  initPwa();
   setTimeout(() => checkForUpdate(false), 1500);
 });
+
+function initPwa() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  let deferredPrompt = null;
+  const btn = $("btnPwaInstall");
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (btn) btn.classList.remove("hidden");
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredPrompt = null;
+    if (btn) btn.classList.add("hidden");
+    if ($("stPwaHint")) $("stPwaHint").textContent = "Alkalmazásként telepítve.";
+  });
+  if (btn) {
+    btn.addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice.catch(() => {});
+      deferredPrompt = null;
+      btn.classList.add("hidden");
+    });
+  }
+}
 
 /* ---------------------------------------------------------------- in-app updater */
 const upd = { data: null, poll: null, manual: false };
@@ -3934,14 +4529,13 @@ function renderUpdate(u) {
   lnk.href = u.release_url || "#";
   lnk.classList.toggle("hidden", !u.release_url);
 
-  const btnChk = $("btnCheckUpdate");
-  btnChk.disabled = st === "checking" || busy;
-  if (upd.manual && st !== "checking") {
-    upd.manual = false;
-    if (st === "up_to_date") btnChk.textContent = "A legfrissebb verziót használod";
-    else if (st === "offline") btnChk.textContent = "Nem érhető el a frissítési szerver";
-    else btnChk.textContent = "Frissítés keresése";
-    setTimeout(() => { if (btnChk.textContent !== "Frissítés keresése") btnChk.textContent = "Frissítés keresése"; }, 3500);
+  const btnChk = $("btnSettingsCheckUpd");
+  if (btnChk) {
+    btnChk.disabled = st === "checking" || busy;
+    if (upd.manual && st !== "checking") {
+      upd.manual = false;
+      btnChk.textContent = "Frissítés keresése";
+    }
   }
 
   clearTimeout(upd.poll);
@@ -3950,13 +4544,12 @@ function renderUpdate(u) {
   }
   if ($("stSettingsUpd")) {
     const baseMsg = msg || `v${u.current_version || ""}`;
-    setStatus("stSettingsUpd", baseMsg, st === "error" ? "error" : (u.available ? "" : "ok"));
+    setStatus("stSettingsUpd", baseMsg, st === "error" || st === "offline" ? "error" : (u.available ? "" : "ok"));
   }
   if ($("btnSettingsInstallUpd")) {
     $("btnSettingsInstallUpd").classList.toggle("hidden", !u.available || (!u.can_auto_install && !busy));
     $("btnSettingsInstallUpd").disabled = busy || st === "opened";
   }
-  if ($("btnSettingsCheckUpd")) $("btnSettingsCheckUpd").disabled = st === "checking" || busy;
 }
 
 async function loadNetworkInfo() {
@@ -3986,17 +4579,20 @@ async function pollUpdateStatus() {
 
 async function checkForUpdate(force = false) {
   upd.manual = force;
-  if (force) {
-    $("btnCheckUpdate").disabled = true;
-    $("btnCheckUpdate").textContent = "Keresés…";
+  const btn = $("btnSettingsCheckUpd");
+  if (force && btn) {
+    btn.disabled = true;
+    btn.textContent = "Keresés…";
   }
   try {
     const data = await (await api(`/api/update/check?force=${force ? "true" : "false"}`, { method: "POST" })).json();
     renderUpdate(data);
   } catch (_) {
     upd.manual = false;
-    $("btnCheckUpdate").disabled = false;
-    $("btnCheckUpdate").textContent = "Frissítés keresése";
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Frissítés keresése";
+    }
   }
 }
 

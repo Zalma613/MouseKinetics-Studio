@@ -4,9 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#121214" id="metaThemeColor">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MouseKinetics">
   <title>MouseKinetics Studio</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="256x256" href="/brand/mousekinetics_icon_256.png">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/styles.css">
@@ -64,7 +68,6 @@
           <button class="step" type="button" data-page="naplo"><span class="step-no step-icon" aria-hidden="true">N</span><span class="step-text"><span class="step-name">Napló</span><span class="step-state">Testsúly és más mérések</span></span></button>
           <button class="step" type="button" data-page="export"><span class="step-no step-icon" aria-hidden="true">E</span><span class="step-text"><span class="step-name">Export</span><span class="step-state">Excel, OriginPro, ábrák</span></span></button>
           <button class="step" type="button" data-page="jegyzokonyv"><span class="step-no step-icon" aria-hidden="true">J</span><span class="step-text"><span class="step-name">Jegyzőkönyv</span><span class="step-state">Mit, ki, mivel</span></span></button>
-          <button class="step" type="button" data-page="beallitasok"><span class="step-no step-icon" aria-hidden="true">B</span><span class="step-text"><span class="step-name">Beállítások</span><span class="step-state">AI vision, téma, frissítés</span></span></button>
         </nav>
       </div>
 
@@ -76,18 +79,12 @@
           <dt>Mentés</dt><dd id="footBackup">–</dd>
           <dt>Verzió</dt><dd id="footVersion">…</dd>
         </dl>
-        <div class="update-foot">
-          <button class="btn btn-quiet btn-xs" type="button" id="btnCheckUpdate">Frissítés keresése</button>
+        <div class="rail-foot-actions">
+          <button class="btn btn-quiet rail-settings-btn" type="button" data-goto="beallitasok" id="btnRailSettings">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
+            <span>Beállítások</span>
+          </button>
           <button class="update-pill hidden" type="button" id="footUpdatePill"></button>
-        </div>
-        <div class="theme-switch" role="group" aria-label="Megjelenés">
-          <button type="button" data-theme-choice="light" aria-pressed="false">Világos</button>
-          <button type="button" data-theme-choice="dark" aria-pressed="false">Sötét</button>
-          <button type="button" data-theme-choice="system" aria-pressed="false">Rendszer</button>
-        </div>
-        <div class="theme-switch" role="group" aria-label="Felület nyelve">
-          <button type="button" data-ui-lang="en" aria-pressed="true" data-no-i18n>English</button>
-          <button type="button" data-ui-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
         </div>
       </div>
     </aside>
@@ -542,11 +539,54 @@
             <p>Nagy képsebességű rögzítés (alapértelmezetten 60 fps, választható 120 fps), QR-kártyás indítással és opcionális élő AI előnézettel.</p>
           </div>
           <div class="page-head-actions">
+            <button class="btn" type="button" id="btnRecRemote" aria-pressed="false">Távirányító mód</button>
             <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
 
-        <div class="section">
+        <section class="remote-deck hidden" id="recRemoteDeck" aria-label="Távirányító nézet">
+          <div class="rem-head">
+            <div class="rem-status">
+              <span class="rec-dot" id="remDot" aria-hidden="true"></span>
+              <span id="remStateText">Készenlétben</span>
+            </div>
+            <div class="rem-head-right">
+              <output class="rem-timer mono" id="remTimer">0:00</output>
+              <button class="btn btn-quiet btn-xs" type="button" id="btnRemExit">Kilépés</button>
+            </div>
+          </div>
+
+          <figure class="frame-view remote-view">
+            <img id="imgRemoteLive" alt="Kamera élőkép">
+            <div class="rem-cam-off" id="remCamOff">
+              <p>A kamera jelenleg nincs elindítva ezen a gépen.</p>
+              <button class="btn btn-primary" type="button" id="btnRemStartCam">Kamera indítása</button>
+            </div>
+          </figure>
+          <ul class="quality" id="remQuality" aria-label="Képellenőrzés"></ul>
+          <ul class="quality live-ai-bar hidden" id="remLiveAi" aria-label="Élő AI állapot"></ul>
+
+          <div class="rem-controls">
+            <div class="rem-sel-pair">
+              <label>Teszt <select id="selRemTest"></select></label>
+              <label>Alkalom <select id="selRemSession"></select></label>
+            </div>
+            <div class="rem-animal-row">
+              <button class="btn" type="button" id="btnRemPrevAnimal">‹ Előző</button>
+              <select id="selRemAnimal" aria-label="Állat"></select>
+              <button class="btn" type="button" id="btnRemNextAnimal">Következő ›</button>
+            </div>
+            <button class="btn rem-rec-btn" type="button" id="btnRemRecord">● Felvétel indítása</button>
+            <div class="rem-toggles" role="group" aria-label="Gyors kapcsolók">
+              <button class="btn btn-quiet" type="button" id="btnRemWatch" aria-pressed="false">QR-figyelés</button>
+              <button class="btn btn-quiet" type="button" id="btnRemLiveAi" aria-pressed="false">Élő AI</button>
+              <button class="btn btn-quiet" type="button" id="btnRemAutoAna" aria-pressed="false">Auto-elemzés</button>
+            </div>
+            <p class="status" id="stRem" role="status"></p>
+          </div>
+        </section>
+
+        <div class="section" id="secCamSetup">
           <div>
             <h2>Kamera</h2>
             <p class="lead">Keresd meg a kamerákat, majd válaszd ki az eszközt. A 120 fps kisebb felbontáson (720p / 480p) kevesebb erőforrást igényel.</p>
@@ -966,6 +1006,7 @@
             <p>Események jóváhagyása videó alapján, mancs-mélység görbe, AI vision és saját modell tanítása.</p>
           </div>
           <div class="page-head-actions">
+            <button class="btn" type="button" id="btnRevCompare" aria-pressed="false" disabled>Előtte–Utána összehasonlítás</button>
             <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
           </div>
         </header>
@@ -1006,6 +1047,74 @@
               </table>
             </div>
             <p class="empty hidden" id="revEmpty">Még nincs elemzett felvétel. Futtass elemzést az Elemzés lépésben.</p>
+          </div>
+        </div>
+
+        <div class="section wide hidden" id="secCompare">
+          <div>
+            <div class="compare-head">
+              <div>
+                <h2>Előtte–Utána összehasonlítás</h2>
+                <p class="lead">Két mérési alkalom szinkronizált visszajátszása egymás mellett, testhelyzettel és mancs-mélység görbével.</p>
+              </div>
+              <button class="btn btn-quiet" type="button" id="btnCmpClose">Bezárás</button>
+            </div>
+            <div class="fields compare-controls">
+              <div class="field">
+                <label for="selCmpPair">Állat és teszt</label>
+                <select id="selCmpPair"></select>
+              </div>
+              <div class="field">
+                <label for="selCmpLeft">Bal oldal (Előtte)</label>
+                <select id="selCmpLeft"></select>
+              </div>
+              <div class="field">
+                <label for="selCmpRight">Jobb oldal (Utána)</label>
+                <select id="selCmpRight"></select>
+              </div>
+            </div>
+            <div class="player-bar compare-bar">
+              <button class="btn btn-primary" type="button" id="btnCmpPlay">Lejátszás</button>
+              <button class="btn btn-quiet" type="button" id="btnCmpRestart">Elejére</button>
+              <div class="cmp-speed" role="group" aria-label="Összehasonlítás sebessége">
+                <button type="button" data-speed="0.25">0,25×</button>
+                <button type="button" data-speed="0.5" aria-pressed="true">0,5×</button>
+                <button type="button" data-speed="1">1×</button>
+                <button type="button" data-speed="2">2×</button>
+              </div>
+              <input type="range" class="compare-scrub" id="rngCmpSync" min="0" max="1000" value="0" aria-label="Szinkronizált idővonal">
+              <output id="outCmpTime">0,00 s</output>
+              <label class="cmp-opt"><input type="checkbox" id="chkCmpPose" checked> Póz rárajzolása</label>
+              <label class="cmp-opt"><input type="checkbox" id="chkCmpAlignRun" checked> 1. futás elejéhez igazítva</label>
+            </div>
+            <div class="compare-delta hidden" id="cmpDelta"></div>
+            <div class="compare-grid">
+              <div class="compare-pane">
+                <div class="compare-pane-head">
+                  <h3 id="hCmpLeft">Bal oldal</h3>
+                  <span class="compare-meta" id="metaCmpLeft"></span>
+                </div>
+                <figure class="frame-view video-view">
+                  <video id="vidCmpL" preload="metadata" playsinline muted></video>
+                  <canvas class="pose-overlay" id="cnvCmpL" aria-hidden="true"></canvas>
+                </figure>
+                <p class="hint-line hidden" id="noVidCmpL"></p>
+                <canvas class="depth-chart hidden" id="cnvCmpDepthL" aria-label="Mancs-mélység (bal oldal)"></canvas>
+              </div>
+              <div class="compare-pane">
+                <div class="compare-pane-head">
+                  <h3 id="hCmpRight">Jobb oldal</h3>
+                  <span class="compare-meta" id="metaCmpRight"></span>
+                </div>
+                <figure class="frame-view video-view">
+                  <video id="vidCmpR" preload="metadata" playsinline muted></video>
+                  <canvas class="pose-overlay" id="cnvCmpR" aria-hidden="true"></canvas>
+                </figure>
+                <p class="hint-line hidden" id="noVidCmpR"></p>
+                <canvas class="depth-chart hidden" id="cnvCmpDepthR" aria-label="Mancs-mélység (jobb oldal)"></canvas>
+              </div>
+            </div>
+            <p class="status" id="stCompare" role="status"></p>
           </div>
         </div>
 
@@ -1131,6 +1240,22 @@
         <div class="notice hidden" id="statMissing">
           <p id="statMissingText"></p>
           <button class="btn" type="button" data-goto="elemzes">Ugrás az Elemzés lépésre</button>
+        </div>
+
+        <div class="section wide" id="secStatQC">
+          <div>
+            <div class="qc-head">
+              <div>
+                <h2>Adatminőség-ellenőrzés</h2>
+                <p class="lead">Gyors ellenőrzés statisztika előtt: hiányzó mérések, ellenőrizetlen események, kamera-elmozdulás és kiugró értékek.</p>
+              </div>
+              <div class="qc-head-actions">
+                <div class="qc-summary" id="statQCSummary"></div>
+                <button class="btn btn-quiet" type="button" id="btnStatQC">Újraellenőrzés</button>
+              </div>
+            </div>
+            <div class="qc-list" id="lstStatQC"></div>
+          </div>
         </div>
 
         <div class="section wide">
@@ -1516,6 +1641,10 @@
                   <input type="text" id="inpNetUrl" readonly aria-label="Wi-Fi cím">
                   <button class="btn" type="button" id="btnCopyNetUrl">Másolás</button>
                 </div>
+                <div class="actions" style="margin-top: var(--s3)">
+                  <button class="btn btn-primary hidden" type="button" id="btnPwaInstall">Alkalmazás telepítése (PWA)</button>
+                </div>
+                <p class="hint-line" id="stPwaHint">Telefonon: Megosztás / Menü → Főképernyőhöz adás (teljes képernyős app mód).</p>
               </div>
             </div>
           </div>

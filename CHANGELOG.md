@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.4
+- **Before–After Split-screen comparison (`#secCompare`)**: Side-by-side synchronized video & pose comparison in Review across two sessions (auto-matched per animal+test or free pick), with 1st-run alignment toggle, synchronized scrub bar & speed controls, dual paw-depth curves, and Before→After delta summary
+- **Pre-Stats Data Quality Check (`GET /api/stats/quality-check`, `#secStatQC`)**: Automatic pre-flight audit in Statistics checking missing group assignments, incomplete measurement cells / unanalyzed videos, unreviewed events & zero-run recordings, camera calibration drift/RMS, Tukey fault & run-duration outliers, and flagged journal values with 1-click navigation
+- **Synchronized Phone Remote Control view (`#recRemoteDeck`)**: Thumb-friendly remote recording view synced two-way with the desktop browser (`/api/record/selection` & live camera/timer/quality/AI polling), including Prev/Next animal stepper, big Start/Stop button, quick toggles, and optional Wake Lock
+- **PWA install support (`manifest.webmanifest`, `sw.js`)**: Add MouseKinetics Studio to a phone or desktop Home Screen (`Add to Home Screen`) as a standalone full-screen web app
+- **Sidebar footer cleanup**: Kept only essential project/system facts + a single clean Settings button in the left sidebar footer
+
 ## v1.8.3
 - **ArUco marker PDF layout & copy (`aruco_sheet.py`)**: Prevented text overflow on small markers and calibration rows using fitted font sizes, multi-row bottom grid, and shorter, clearer instructions
 - **Smaller default ID QR cards (`qr_cards.py`)**: New default compact size (`60×42 mm`, 18 cards per A4 sheet) with an optional large (`92×62 mm`, 8 per sheet) size selector on the Preparation page

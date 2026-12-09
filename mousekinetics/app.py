@@ -59,6 +59,7 @@ from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
 from .modules.review import pose_ai, pose_train, review
+from .modules.stats import quality_check as st_qc
 from .modules.stats import stats as st_mod
 
 PKG_DIR = Path(__file__).resolve().parent
@@ -138,6 +139,20 @@ def index() -> FileResponse:
 @app.get("/favicon.ico")
 def favicon() -> FileResponse:
     return FileResponse(STATIC_DIR / "favicon.ico")
+
+
+@app.get("/manifest.webmanifest")
+def pwa_manifest() -> FileResponse:
+    return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def pwa_service_worker() -> Response:
+    return Response(
+        content=(STATIC_DIR / "sw.js").read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/api/health")
@@ -244,6 +259,7 @@ def project_open(req: OpenReq) -> dict[str, Any]:
     _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
+        _REC_SEL.update({"animal": "", "test": "", "session": ""})
     remember_project(p.folder)
     _start_backup()
     return _project_json(p)
@@ -258,6 +274,7 @@ def project_adopt(req: OpenReq) -> dict[str, Any]:
     _release_camera()
     with _LOCK:
         _STATE["project"] = p
+        _REC_SEL.update({"animal": "", "test": "", "session": ""})
     remember_project(p.folder)
     _start_backup()
     audit.log(p.folder, "projekt", {"name": p.name, "code": p.code, "tests": list(p.tests),
@@ -276,6 +293,7 @@ def project_create(req: CreateReq) -> dict[str, Any]:
     _release_camera()  # a running camera records into the previous project's folder
     with _LOCK:
         _STATE["project"] = p
+        _REC_SEL.update({"animal": "", "test": "", "session": ""})
     remember_project(p.folder)
     _start_backup()
     audit.log(p.folder, "projekt", {"name": p.name, "code": p.code, "tests": list(p.tests),
@@ -851,6 +869,19 @@ def calib_save(req: SaveReq) -> dict[str, Any]:
 # ------------------------------------------------------------------------------------- recording
 REC_DIR = "felvetelek"
 _REC: dict[str, Any] = {"recorder": None}
+_REC_SEL: dict[str, str] = {"animal": "", "test": "", "session": ""}
+
+
+def _rec_payload(r: Optional[rec.Recorder] = None) -> dict[str, Any]:
+    with _LOCK:
+        sel = dict(_REC_SEL)
+        proj = _STATE["project"]
+    base = (
+        r.status()
+        if r is not None
+        else {"state": "off", "message": "A kamera nincs elindítva.", "warning": "", "history": [], "recording": None}
+    )
+    return {**base, "selection": sel, "project_code": proj.code if proj else ""}
 
 
 def _make_source(index: int, width: int, height: int, fps: float):
@@ -950,7 +981,7 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
     except RuntimeError as exc:
         raise _bad(exc) from exc
     _REC["recorder"] = r
-    return r.status()
+    return _rec_payload(r)
 
 
 @app.delete("/api/record/camera")
@@ -958,7 +989,7 @@ def record_camera_stop() -> dict[str, Any]:
     r = _REC["recorder"]
     if r is not None:
         r.stop_camera()
-    return record_status() if r is None else r.status()
+    return _rec_payload(r)
 
 
 class RecSettingsReq(BaseModel):
@@ -983,7 +1014,7 @@ def record_settings(req: RecSettingsReq) -> dict[str, Any]:
         r.quality.settings.moving_camera = req.moving_camera
     r.live_analyzer.set_enabled(req.live_analysis)
     r.live_analyzer.set_mode(req.live_mode)
-    return r.status()
+    return _rec_payload(r)
 
 
 class WatchReq(BaseModel):
@@ -994,7 +1025,7 @@ class WatchReq(BaseModel):
 def record_watch(req: WatchReq) -> dict[str, Any]:
     r = _recorder()
     r.set_watch(req.on)
-    return r.status()
+    return _rec_payload(r)
 
 
 @app.post("/api/record/unknown/clear")
@@ -1003,7 +1034,7 @@ def record_unknown_clear() -> dict[str, Any]:
     with r.lock:
         r.unknown_animal = ""
         r.warning = ""
-    return r.status()
+    return _rec_payload(r)
 
 
 @app.post("/api/record/reference")
@@ -1011,7 +1042,27 @@ def record_reference() -> dict[str, Any]:
     r = _recorder()
     if not r.set_reference():
         raise HTTPException(status_code=409, detail="Még nincs kép a kamerából")
-    return r.status()
+    return _rec_payload(r)
+
+
+class RecSelectionReq(BaseModel):
+    animal: str = ""
+    test: str = ""
+    session: str = ""
+
+
+@app.put("/api/record/selection")
+def record_selection_put(req: RecSelectionReq) -> dict[str, Any]:
+    p = _project()
+    with _LOCK:
+        _REC_SEL["animal"] = clean_part(req.animal) if req.animal.strip() else ""
+        _REC_SEL["test"] = clean_part(req.test) if req.test.strip() else ""
+        if req.session.strip():
+            s = p.session(req.session)
+            _REC_SEL["session"] = s.key if s is not None else clean_part(req.session)
+        else:
+            _REC_SEL["session"] = ""
+    return _rec_payload(_REC["recorder"])
 
 
 class ManualReq(BaseModel):
@@ -1026,26 +1077,25 @@ def record_start(req: ManualReq) -> dict[str, Any]:
     s = _session_or_400(p, req.session)
     if not clean_part(req.animal) or not clean_part(req.test):
         raise HTTPException(status_code=400, detail="Add meg az állatot és a tesztet")
+    with _LOCK:
+        _REC_SEL.update({"animal": clean_part(req.animal), "test": clean_part(req.test), "session": s.key})
     try:
         _recorder().manual_start(clean_part(req.animal), clean_part(req.test), s.key)
     except RuntimeError as exc:
         raise _bad(exc) from exc
-    return _recorder().status()
+    return _rec_payload(_recorder())
 
 
 @app.post("/api/record/stop")
 def record_stop() -> dict[str, Any]:
     r = _recorder()
     r.stop_recording()
-    return r.status()
+    return _rec_payload(r)
 
 
 @app.get("/api/record/status")
 def record_status() -> dict[str, Any]:
-    r = _REC["recorder"]
-    if r is None:
-        return {"state": "off", "message": "A kamera nincs elindítva.", "warning": "", "history": [], "recording": None}
-    return r.status()
+    return _rec_payload(_REC["recorder"])
 
 
 @app.get("/api/record/stream.mjpg")
@@ -1677,6 +1727,12 @@ def stats_state() -> dict[str, Any]:
     return {"overview": st_mod.overview(p), "columns": st_mod.animal_columns(p), "settings": st_mod.load_settings(p),
             "quantities": jr.load_quantities(p), "life_events": st_mod.life_events(p),
             "missing": _stats_packages(e), "runner": _STATS.status(), "results": st_mod.results(p)}
+
+
+@app.get("/api/stats/quality-check")
+def stats_quality_check() -> dict[str, Any]:
+    p = _project()
+    return st_qc.run_quality_check(p, _progress_matrix(p))
 
 
 class StatsSettings(BaseModel):
