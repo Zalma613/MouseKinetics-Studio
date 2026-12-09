@@ -10,7 +10,7 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -21,6 +21,7 @@ from . import __version__
 from .core import audit, dialogs
 from .core import backup as bk
 from .core import settings as ana_settings
+from .core import updater as upd_mod
 from .core.animals import (
     BASE_COLUMNS,
     TEMPLATE_COLUMNS,
@@ -71,6 +72,21 @@ app.mount("/brand", StaticFiles(directory=str(BRAND_DIR)), name="brand")
 _LOCK = threading.Lock()
 _STATE: dict[str, Any] = {"project": None}
 _DEVICE: dict[str, str] = {}
+_SHUTDOWN_CB: Optional[Callable[[], None]] = None
+
+
+def set_shutdown_callback(cb: Optional[Callable[[], None]]) -> None:
+    """Register the launcher's shutdown hook for seamless app restart after updates."""
+    global _SHUTDOWN_CB  # noqa: PLW0603
+    _SHUTDOWN_CB = cb
+
+
+def _trigger_shutdown() -> None:
+    if _SHUTDOWN_CB is not None:
+        _SHUTDOWN_CB()
+
+
+_UPDATER = upd_mod.UpdateManager(current_version=__version__, on_shutdown=_trigger_shutdown)
 
 
 def _current_project() -> Optional[Project]:
@@ -91,7 +107,7 @@ def _start_backup() -> None:
 async def _backup_after_changes(request: Request, call_next):
     response = await call_next(request)
     if request.method != "GET" and request.url.path.startswith("/api/") and response.status_code < 400 \
-            and not request.url.path.startswith("/api/backup"):
+            and not request.url.path.startswith(("/api/backup", "/api/update")):
         _BACKUP.touch()  # copied a few seconds later, once things are quiet
     return response
 
@@ -130,6 +146,35 @@ def health() -> dict[str, Any]:
         _DEVICE.update(detect_device())
     return {"status": "ok", "version": __version__, "device": _DEVICE, "aruco_dictionaries": list(DICTIONARIES),
             "aruco_presets": PRESETS, "today": dt.date.today().isoformat()}
+
+
+# ------------------------------------------------------------------------------------- updater
+class CheckUpdateReq(BaseModel):
+    force: bool = False
+
+
+@app.get("/api/update/status")
+def update_status() -> dict[str, Any]:
+    return _UPDATER.status()
+
+
+@app.post("/api/update/check")
+async def update_check(req: Optional[CheckUpdateReq] = None, force: bool = False) -> dict[str, Any]:
+    do_force = force or bool(req and req.force)
+    return await asyncio.to_thread(_UPDATER.check, do_force)
+
+
+@app.post("/api/update/install")
+def update_install() -> dict[str, Any]:
+    if _JOBS.busy():
+        raise HTTPException(status_code=409, detail="Előbb fejezd be a futó felvételt vagy elemzést")
+    r = _REC.get("recorder")
+    if r is not None and r.status().get("state") == "recording":
+        raise HTTPException(status_code=409, detail="Előbb fejezd be a futó felvételt vagy elemzést")
+    try:
+        return _UPDATER.start_install()
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 # ------------------------------------------------------------------------------------- project

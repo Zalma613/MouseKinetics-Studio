@@ -1958,3 +1958,130 @@ class TestDiscoveryMatrixImport(unittest.TestCase):
             "reviewed",
         )
         self.assertEqual(self.client.get("/api/home/summary").json()["reviewed"], 1)
+
+
+class TestUpdater(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.app_mod = app_mod
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_upd_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
+        self.env.start()
+        self.client = TestClient(app_mod.app)
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_version_asset_and_bundle_detection(self) -> None:
+        from mousekinetics.core import updater  # noqa: PLC0415
+
+        self.assertTrue(updater.is_newer("v1.9.0", "1.8.0"))
+        self.assertTrue(updater.is_newer("1.10.0", "1.9.0"))
+        self.assertFalse(updater.is_newer("v1.9.0", "1.9.0"))
+        self.assertFalse(updater.is_newer("1.7.1", "1.8.0"))
+
+        assets = [
+            {"name": "MouseKinetics-Studio-1.9.0-macOS.dmg", "browser_download_url": "https://github.com/o/r/releases/download/v1.9.0/app.dmg"},
+            {"name": "MouseKinetics-Studio-1.9.0-Windows-Setup.exe", "browser_download_url": "https://github.com/o/r/releases/download/v1.9.0/setup.exe"},
+        ]
+        self.assertTrue(updater.pick_asset(assets, "darwin")["name"].endswith(".dmg"))
+        self.assertTrue(updater.pick_asset(assets, "win32")["name"].endswith(".exe"))
+        self.assertIsNone(updater.pick_asset(assets, "linux"))
+
+        bundle_exe = self.tmp / "MouseKinetics Studio.app" / "Contents" / "Resources" / "python" / "bin" / "python3"
+        bundle_exe.parent.mkdir(parents=True)
+        bundle_exe.write_text("", encoding="utf-8")
+        plist = self.tmp / "MouseKinetics Studio.app" / "Contents" / "Info.plist"
+        plist.write_text("<plist/>", encoding="utf-8")
+        mode, app_dir = updater.detect_install_mode(str(bundle_exe), "darwin")
+        self.assertEqual(mode, "macos_app")
+        self.assertEqual(app_dir, (self.tmp / "MouseKinetics Studio.app").resolve())
+        self.assertEqual(updater.detect_install_mode("/usr/bin/python3", "linux")[0], "manual")
+
+    def test_check_install_and_api_guards(self) -> None:
+        import urllib.error  # noqa: PLC0415
+
+        from mousekinetics.core import updater  # noqa: PLC0415
+
+        calls = {"n": 0}
+
+        def fake_fetch() -> dict:
+            calls["n"] += 1
+            return {
+                "tag_name": "v2.0.0",
+                "html_url": "https://github.com/Zalma613/MouseKinetics-Studio/releases/tag/v2.0.0",
+                "body": "Faster tracking & fixes",
+                "assets": [
+                    {
+                        "name": "MouseKinetics-Studio-2.0.0-macOS.dmg",
+                        "browser_download_url": "https://github.com/Zalma613/MouseKinetics-Studio/releases/download/v2.0.0/app.dmg",
+                        "size": 1024,
+                    },
+                    {
+                        "name": "MouseKinetics-Studio-2.0.0-Windows-Setup.exe",
+                        "browser_download_url": "https://github.com/Zalma613/MouseKinetics-Studio/releases/download/v2.0.0/setup.exe",
+                        "size": 1024,
+                    },
+                ],
+            }
+
+        shut_evt = self.app_mod.threading.Event()
+        fake_pkg = self.tmp / "downloaded.dmg"
+        fake_pkg.write_bytes(b"dmg-bytes")
+
+        mgr = updater.UpdateManager(
+            current_version="1.9.0",
+            on_shutdown=shut_evt.set,
+            _fetch_release=fake_fetch,
+            _download_fn=lambda url, name, total: fake_pkg,
+            _install_fn=lambda p: {"state": "restarting", "message": "Restarting…", "restart": True},
+        )
+        st = mgr.check(force=True)
+        self.assertTrue(st["available"])
+        self.assertEqual(st["latest_version"], "v2.0.0")
+        self.assertEqual(mgr.check(force=False)["latest_version"], "v2.0.0")
+        self.assertEqual(calls["n"], 1)  # cached within TTL
+
+        # Reject non-GitHub asset URLs cleanly
+        bad_mgr = updater.UpdateManager(
+            current_version="1.9.0",
+            _fetch_release=lambda: {
+                "tag_name": "v2.0.0",
+                "assets": [
+                    {"name": "bad.dmg", "browser_download_url": "https://evil.example.com/bad.dmg"},
+                    {"name": "bad.exe", "browser_download_url": "https://evil.example.com/bad.exe"},
+                ],
+            },
+        )
+        with mock.patch("sys.platform", "darwin"):
+            bad_mgr.check(force=True)
+            with self.assertRaises(ValueError):
+                bad_mgr.start_install()
+
+        with mock.patch("sys.platform", "darwin"):
+            st2 = mgr.check(force=True)
+            self.assertTrue(st2["can_auto_install"])
+            mgr.start_install()
+            deadline = time.monotonic() + 5
+            while mgr.status()["state"] not in ("restarting", "error") and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(mgr.status()["state"], "restarting")
+            self.assertTrue(shut_evt.wait(timeout=3.0))
+
+        # Offline resilience
+        def fail_fetch() -> dict:
+            raise urllib.error.URLError("offline")
+
+        off_mgr = updater.UpdateManager(current_version="1.9.0", _fetch_release=fail_fetch)
+        self.assertEqual(off_mgr.check(force=True)["state"], "offline")
+
+        # FastAPI endpoints & busy guard
+        self.assertEqual(self.client.get("/api/update/status").status_code, 200)
+        with mock.patch.object(self.app_mod, "_UPDATER", mgr):
+            self.assertEqual(self.client.post("/api/update/check?force=true").json()["latest_version"], "v2.0.0")
+            with mock.patch.object(self.app_mod._JOBS, "busy", return_value=True):
+                self.assertEqual(self.client.post("/api/update/install").status_code, 409)

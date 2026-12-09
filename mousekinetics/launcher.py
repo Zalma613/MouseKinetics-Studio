@@ -148,7 +148,7 @@ def wait_for_server(port: int, timeout_s: float = 15.0) -> bool:
     return False
 
 
-def _control_window(url: str, server, ready: threading.Event) -> bool:
+def _control_window(url: str, server, ready: threading.Event, shutdown_event: threading.Event | None = None) -> bool:
     """Clean native control window: status, browser link, compute device, open/stop."""
     _enable_hidpi()
     try:
@@ -406,6 +406,9 @@ def _control_window(url: str, server, ready: threading.Event) -> bool:
             pass
 
     def poll() -> None:
+        if shutdown_event is not None and shutdown_event.is_set():
+            stop()
+            return
         if ready.is_set() and lang_state["phase"] == "starting":
             lang_state["phase"] = "running"
             dot_canvas.itemconfig(dot_id, fill=OK)
@@ -443,7 +446,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     port = free_port(args.port)
     url = f"http://127.0.0.1:{port}/"
+    from . import app as app_mod  # noqa: PLC0415
+
+    shutdown_event = threading.Event()
+
+    def request_shutdown() -> None:
+        shutdown_event.set()
+        server.should_exit = True
+
     server = uvicorn.Server(uvicorn.Config("mousekinetics.app:app", host="127.0.0.1", port=port, log_level="warning"))
+    app_mod.set_shutdown_callback(request_shutdown)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     ready = threading.Event()
@@ -456,13 +468,14 @@ def main(argv: list[str] | None = None) -> int:
 
     threading.Thread(target=open_when_ready, daemon=True).start()
 
-    if args.no_gui or not _control_window(url, server, ready):
+    if args.no_gui or not _control_window(url, server, ready, shutdown_event):
         print(f"MouseKinetics Studio v{__version__}: {url}  (Ctrl+C to stop)")
         try:
-            while thread.is_alive():
+            while thread.is_alive() and not shutdown_event.is_set():
                 thread.join(0.5)
         except KeyboardInterrupt:
             server.should_exit = True
+    app_mod.set_shutdown_callback(None)
     server.should_exit = True
     thread.join(timeout=5)
     return 0

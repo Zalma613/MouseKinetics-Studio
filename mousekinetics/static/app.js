@@ -101,13 +101,13 @@ function lockReason(step) {
 }
 
 function updateGates() {
-  for (const btn of document.querySelectorAll(".step")) {
+  for (const btn of document.querySelectorAll(".step, .mob-tab")) {
     const step = btn.dataset.page;
     const why = lockReason(step);
     btn.disabled = Boolean(why);
     btn.title = why || "";
     const st = btn.querySelector(".step-state");
-    if (step === "home" || step === "projekt") continue;
+    if (!st || step === "home" || step === "projekt") continue;
     if (STEP_INFO[step].planned) st.textContent = "Tervezett";
     else if (why) st.textContent = state.project ? "Állat kell hozzá" : "Projekt kell hozzá";
     else if (step === "felvetel" && rc.status && rc.status.state === "recording") st.textContent = "Felvétel folyamatban";
@@ -146,6 +146,8 @@ function applyTheme(choice) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themeChoice = choice;
   $("imgLogo").src = `/brand/mousekinetics_logo_${theme === "light" ? "light" : "dark"}.svg`;
+  const meta = $("metaThemeColor");
+  if (meta) meta.setAttribute("content", theme === "light" ? "#f4f4f5" : "#121214");
   for (const b of document.querySelectorAll("[data-theme-choice]")) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
 }
 
@@ -167,13 +169,27 @@ function initTheme() {
   }
 }
 
+function setRailOpen(open) {
+  const rail = $("appRail");
+  const back = $("railBackdrop");
+  const btn = $("btnMobileMenu");
+  if (!rail || !back || !btn) return;
+  rail.classList.toggle("open", open);
+  back.classList.toggle("hidden", !open);
+  btn.setAttribute("aria-expanded", String(open));
+  document.body.classList.toggle("drawer-open", open);
+}
+
 /* ---------------------------------------------------------------- navigation */
 function showPage(name) {
   if (lockReason(name)) return;
-  for (const btn of document.querySelectorAll(".step")) {
+  setRailOpen(false);
+  for (const btn of document.querySelectorAll(".step, .mob-tab")) {
     if (btn.dataset.page === name) btn.setAttribute("aria-current", "step");
     else btn.removeAttribute("aria-current");
   }
+  const titleEl = $("mobilePageTitle");
+  if (titleEl) titleEl.textContent = (STEP_INFO[name] && STEP_INFO[name].label) || "Főmenü";
   for (const page of document.querySelectorAll(".page")) page.classList.toggle("hidden", page.id !== `page-${name}`);
   window.scrollTo(0, 0);
   if (name === "home") loadHomeSummary();
@@ -456,6 +472,11 @@ function applyProject(p, keepTable = false) {
   }
   $("footProject").textContent = `${p.name} (${p.code})`;
   $("footProject").title = p.folder;
+  const mp = $("mobileProjPill");
+  if (mp) {
+    mp.textContent = p.code || p.name;
+    mp.classList.remove("hidden");
+  }
   document.querySelector('[data-state-for="projekt"]').textContent = p.name;
   setMode("edit");
   if (!keepTable) fillSettings(p);
@@ -3587,8 +3608,12 @@ function bindExport() {
 
 function bind() {
   bindBackup();
-  for (const btn of document.querySelectorAll(".step")) btn.addEventListener("click", () => showPage(btn.dataset.page));
+  for (const btn of document.querySelectorAll(".step, .mob-tab")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
+  if ($("btnMobileMenu")) $("btnMobileMenu").addEventListener("click", () => setRailOpen(!$("appRail").classList.contains("open")));
+  if ($("btnCloseRail")) $("btnCloseRail").addEventListener("click", () => setRailOpen(false));
+  if ($("railBackdrop")) $("railBackdrop").addEventListener("click", () => setRailOpen(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("appRail") && $("appRail").classList.contains("open")) setRailOpen(false); });
 
   for (const b of document.querySelectorAll("[data-browse]")) {
     b.addEventListener("click", async () => {
@@ -3691,6 +3716,7 @@ function bind() {
     state.rows = [];
     $("footProject").textContent = "–";
     $("footAnimals").textContent = "–";
+    if ($("mobileProjPill")) $("mobileProjPill").classList.add("hidden");
     document.querySelector('[data-state-for="projekt"]').textContent = "Nincs megnyitva";
     applyStepStates({});
     updateGates();
@@ -3713,6 +3739,9 @@ function bind() {
   });
   $("btnHomeSwitch").addEventListener("click", () => $("btnSwitchProject").click());
   $("btnDiscoverRefresh").addEventListener("click", loadSuggestedProjects);
+  $("btnCheckUpdate").addEventListener("click", () => checkForUpdate(true));
+  $("footUpdatePill").addEventListener("click", () => showPage("home"));
+  $("btnInstallUpdate").addEventListener("click", startUpdateInstall);
 
   $("btnAddSession").addEventListener("click", () => {
     const tr = addSession({ name: "", date: "" });
@@ -3818,4 +3847,105 @@ document.addEventListener("DOMContentLoaded", () => {
   pollRec(); // a camera may still be running from before a page reload
   api("/api/project").then((r) => r.json()).then((p) => applyProject(p)).catch(() => {}); // the open project survives a reload
   loadHealth(); // device detection can take a few seconds (PyTorch import); never blocks the controls
+  setTimeout(() => checkForUpdate(false), 1500);
 });
+
+/* ---------------------------------------------------------------- in-app updater */
+const upd = { data: null, poll: null, manual: false };
+
+function renderUpdate(u) {
+  if (!u) return;
+  upd.data = u;
+  const st = u.state || "idle";
+  const showBanner = Boolean(u.available) || ["downloading", "installing", "restarting", "opened", "error"].includes(st);
+  $("homeUpdateBanner").classList.toggle("hidden", !showBanner);
+
+  const pill = $("footUpdatePill");
+  if (u.available && u.latest_version) {
+    pill.textContent = `Új: ${u.latest_version}`;
+    pill.classList.remove("hidden");
+  } else {
+    pill.classList.add("hidden");
+  }
+
+  const sizeTxt = u.asset_size_mb ? ` (${u.asset_size_mb} MB)` : "";
+  $("updBannerTitle").textContent = u.available
+    ? `Új verzió érhető el: ${u.latest_version}${sizeTxt}`
+    : (st === "error" ? "Frissítés" : (u.latest_version || "Frissítés"));
+
+  let msg = u.message || "";
+  if (st === "downloading" && u.total_mb) {
+    msg = `${u.downloaded_mb} / ${u.total_mb} MB (${u.progress_pct}%)`;
+  }
+  $("updBannerMsg").textContent = msg;
+
+  const notes = (u.release_notes || "").trim();
+  $("updNotesWrap").classList.toggle("hidden", !notes);
+  $("updNotesText").textContent = notes;
+
+  const busy = ["downloading", "installing", "restarting"].includes(st);
+  const prog = $("updProgress");
+  prog.classList.toggle("hidden", !["downloading", "installing"].includes(st));
+  if (st === "downloading") prog.value = u.progress_pct || 0;
+  else if (st === "installing") prog.removeAttribute("value");
+  else prog.value = 100;
+
+  const btnInst = $("btnInstallUpdate");
+  btnInst.classList.toggle("hidden", !u.can_auto_install && !busy);
+  btnInst.disabled = busy || st === "opened";
+  btnInst.textContent = st === "downloading"
+    ? "Letöltés…"
+    : (st === "installing" ? "Telepítés…" : (st === "restarting" ? "Újraindítás…" : "Letöltés és telepítés"));
+
+  const lnk = $("lnkUpdateRelease");
+  lnk.href = u.release_url || "#";
+  lnk.classList.toggle("hidden", !u.release_url);
+
+  const btnChk = $("btnCheckUpdate");
+  btnChk.disabled = st === "checking" || busy;
+  if (upd.manual && st !== "checking") {
+    upd.manual = false;
+    if (st === "up_to_date") btnChk.textContent = "A legfrissebb verziót használod";
+    else if (st === "offline") btnChk.textContent = "Nem érhető el a frissítési szerver";
+    else btnChk.textContent = "Frissítés keresése";
+    setTimeout(() => { if (btnChk.textContent !== "Frissítés keresése") btnChk.textContent = "Frissítés keresése"; }, 3500);
+  }
+
+  clearTimeout(upd.poll);
+  if (["checking", "downloading", "installing"].includes(st)) {
+    upd.poll = setTimeout(pollUpdateStatus, 500);
+  }
+}
+
+async function pollUpdateStatus() {
+  try {
+    renderUpdate(await (await api("/api/update/status")).json());
+  } catch (_) { /* server might be restarting */ }
+}
+
+async function checkForUpdate(force = false) {
+  upd.manual = force;
+  if (force) {
+    $("btnCheckUpdate").disabled = true;
+    $("btnCheckUpdate").textContent = "Keresés…";
+  }
+  try {
+    const data = await (await api(`/api/update/check?force=${force ? "true" : "false"}`, { method: "POST" })).json();
+    renderUpdate(data);
+  } catch (_) {
+    upd.manual = false;
+    $("btnCheckUpdate").disabled = false;
+    $("btnCheckUpdate").textContent = "Frissítés keresése";
+  }
+}
+
+async function startUpdateInstall() {
+  $("btnInstallUpdate").disabled = true;
+  try {
+    const data = await (await api("/api/update/install", { method: "POST" })).json();
+    renderUpdate(data);
+  } catch (err) {
+    $("updBannerMsg").textContent = err.message;
+    $("btnInstallUpdate").disabled = false;
+  }
+}

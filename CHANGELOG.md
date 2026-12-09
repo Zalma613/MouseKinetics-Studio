@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.1
+- **Built-in in-app updater (`updater.py`)**: Background & manual check for newer GitHub releases right from the sidebar and Main Menu (`Check for updates`), streaming download with live progress bar, and one-click install + relaunch (`MouseKinetics Studio.app` / `.dmg` on macOS and silent Inno Setup `.exe` upgrade on Windows)
+- **Responsive mobile app UI & sidebar scroll**: Sticky mobile header bar, slide-over navigation drawer + bottom quick-tab bar for phones (`≤ 860px`), fixed sidebar footer with independently scrollable navigation menu above it, and custom-styled scrollbars across dark and light themes
+
 ## v1.8.0
 - **Live AI preview overlay (`live_analyzer.py`)**: Real-time lightweight pose estimation, spine angle, and acute paw-dip counter during camera recording (preview only, raw video untouched), with 60 fps default recording and MJPG 120 fps support when supported by the camera
 - **Main Menu dashboard (`#page-home`) & Measurement Progress Matrix**: Overview hub with step completion rings and an interactive Animal × Session × Test checklist (jump straight to recording, analysis, or review)

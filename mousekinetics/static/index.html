@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#121214" id="metaThemeColor">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>MouseKinetics Studio</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon.ico" sizes="any">
@@ -21,28 +24,47 @@
 </head>
 <body>
   <div class="shell">
-    <aside class="rail" aria-label="Munkafolyamat">
-      <button type="button" class="wordmark wordmark-btn" data-goto="home" title="Főmenü"><img id="imgLogo" src="/brand/mousekinetics_logo_dark.svg" alt="MouseKinetics Studio" width="196" height="64"></button>
+    <header class="mobile-bar" aria-label="Navigáció">
+      <button type="button" class="mobile-icon-btn" id="btnMobileMenu" aria-label="Menü megnyitása" aria-expanded="false" aria-controls="appRail">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="mobile-bar-center">
+        <span class="mobile-bar-title" id="mobilePageTitle">Főmenü</span>
+        <span class="mobile-bar-proj hidden" id="mobileProjPill"></span>
+      </div>
+      <button type="button" class="mobile-icon-btn" data-goto="home" aria-label="Főmenü">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+      </button>
+    </header>
+    <div class="rail-backdrop hidden" id="railBackdrop" aria-hidden="true"></div>
 
-      <nav aria-label="Lépések">
-        <button class="step step-home" type="button" data-page="home" aria-current="step"><span class="step-no step-icon" aria-hidden="true">H</span><span class="step-text"><span class="step-name">Főmenü</span><span class="step-state" data-state-for="home">Áttekintés</span></span></button>
-        <ol class="steps">
-          <li><button class="step" type="button" data-page="projekt"><span class="step-no">1</span><span class="step-text"><span class="step-name">Projekt</span><span class="step-state" data-state-for="projekt">Nincs megnyitva</span></span></button></li>
-          <li><button class="step" type="button" data-page="elokeszites"><span class="step-no">2</span><span class="step-text"><span class="step-name">Előkészítés</span><span class="step-state" data-state-for="elokeszites">Kártyák, markerek</span></span></button></li>
-          <li><button class="step" type="button" data-page="felvetel"><span class="step-no">3</span><span class="step-text"><span class="step-name">Felvétel</span><span class="step-state">Kamera, QR-indítás</span></span></button></li>
-          <li><button class="step" type="button" data-page="kalibracio"><span class="step-no">4</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Nem kötelező</span></span></button></li>
-          <li><button class="step" type="button" data-page="elemzes"><span class="step-no">5</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Kötegelt, GPU</span></span></button></li>
-          <li><button class="step" type="button" data-page="atnezes"><span class="step-no">6</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Események ellenőrzése</span></span></button></li>
-          <li><button class="step" type="button" data-page="statisztika"><span class="step-no">7</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Csoportok, jelentés</span></span></button></li>
-        </ol>
-      </nav>
+    <aside class="rail" id="appRail" aria-label="Munkafolyamat">
+      <div class="rail-head">
+        <button type="button" class="wordmark wordmark-btn" data-goto="home" title="Főmenü"><img id="imgLogo" src="/brand/mousekinetics_logo_dark.svg" alt="MouseKinetics Studio" width="196" height="64"></button>
+        <button type="button" class="mobile-icon-btn rail-close" id="btnCloseRail" aria-label="Menü bezárása">×</button>
+      </div>
 
-      <nav aria-label="Nyilvántartás" class="rail-extra">
-        <p class="rail-label">Nyilvántartás</p>
-        <button class="step" type="button" data-page="naplo"><span class="step-no step-icon" aria-hidden="true">N</span><span class="step-text"><span class="step-name">Napló</span><span class="step-state">Testsúly és más mérések</span></span></button>
-        <button class="step" type="button" data-page="export"><span class="step-no step-icon" aria-hidden="true">E</span><span class="step-text"><span class="step-name">Export</span><span class="step-state">Excel, OriginPro, ábrák</span></span></button>
-        <button class="step" type="button" data-page="jegyzokonyv"><span class="step-no step-icon" aria-hidden="true">J</span><span class="step-text"><span class="step-name">Jegyzőkönyv</span><span class="step-state">Mit, ki, mivel</span></span></button>
-      </nav>
+      <div class="rail-scroll">
+        <nav aria-label="Lépések">
+          <button class="step step-home" type="button" data-page="home" aria-current="step"><span class="step-no step-icon" aria-hidden="true">H</span><span class="step-text"><span class="step-name">Főmenü</span><span class="step-state" data-state-for="home">Áttekintés</span></span></button>
+          <ol class="steps">
+            <li><button class="step" type="button" data-page="projekt"><span class="step-no">1</span><span class="step-text"><span class="step-name">Projekt</span><span class="step-state" data-state-for="projekt">Nincs megnyitva</span></span></button></li>
+            <li><button class="step" type="button" data-page="elokeszites"><span class="step-no">2</span><span class="step-text"><span class="step-name">Előkészítés</span><span class="step-state" data-state-for="elokeszites">Kártyák, markerek</span></span></button></li>
+            <li><button class="step" type="button" data-page="felvetel"><span class="step-no">3</span><span class="step-text"><span class="step-name">Felvétel</span><span class="step-state">Kamera, QR-indítás</span></span></button></li>
+            <li><button class="step" type="button" data-page="kalibracio"><span class="step-no">4</span><span class="step-text"><span class="step-name">Kalibráció</span><span class="step-state">Nem kötelező</span></span></button></li>
+            <li><button class="step" type="button" data-page="elemzes"><span class="step-no">5</span><span class="step-text"><span class="step-name">Elemzés</span><span class="step-state">Kötegelt, GPU</span></span></button></li>
+            <li><button class="step" type="button" data-page="atnezes"><span class="step-no">6</span><span class="step-text"><span class="step-name">Átnézés</span><span class="step-state">Események ellenőrzése</span></span></button></li>
+            <li><button class="step" type="button" data-page="statisztika"><span class="step-no">7</span><span class="step-text"><span class="step-name">Statisztika</span><span class="step-state">Csoportok, jelentés</span></span></button></li>
+          </ol>
+        </nav>
+
+        <nav aria-label="Nyilvántartás" class="rail-extra">
+          <p class="rail-label">Nyilvántartás</p>
+          <button class="step" type="button" data-page="naplo"><span class="step-no step-icon" aria-hidden="true">N</span><span class="step-text"><span class="step-name">Napló</span><span class="step-state">Testsúly és más mérések</span></span></button>
+          <button class="step" type="button" data-page="export"><span class="step-no step-icon" aria-hidden="true">E</span><span class="step-text"><span class="step-name">Export</span><span class="step-state">Excel, OriginPro, ábrák</span></span></button>
+          <button class="step" type="button" data-page="jegyzokonyv"><span class="step-no step-icon" aria-hidden="true">J</span><span class="step-text"><span class="step-name">Jegyzőkönyv</span><span class="step-state">Mit, ki, mivel</span></span></button>
+        </nav>
+      </div>
 
       <div class="rail-foot">
         <dl>
@@ -52,6 +74,10 @@
           <dt>Mentés</dt><dd id="footBackup">–</dd>
           <dt>Verzió</dt><dd id="footVersion">…</dd>
         </dl>
+        <div class="update-foot">
+          <button class="btn btn-quiet btn-xs" type="button" id="btnCheckUpdate">Frissítés keresése</button>
+          <button class="update-pill hidden" type="button" id="footUpdatePill"></button>
+        </div>
         <div class="theme-switch" role="group" aria-label="Megjelenés">
           <button type="button" data-theme-choice="light" aria-pressed="false">Világos</button>
           <button type="button" data-theme-choice="dark" aria-pressed="false">Sötét</button>
@@ -77,6 +103,24 @@
             <button class="btn btn-quiet hidden" type="button" id="btnHomeSwitch">Másik projekt</button>
           </div>
         </header>
+
+        <section class="update-banner hidden" id="homeUpdateBanner" aria-label="Frissítés">
+          <div class="update-banner-main">
+            <div>
+              <strong id="updBannerTitle">Frissítés</strong>
+              <p class="hint-line" id="updBannerMsg"></p>
+            </div>
+            <div class="actions" style="margin-top: 0">
+              <button class="btn btn-primary" type="button" id="btnInstallUpdate">Letöltés és telepítés</button>
+              <a class="btn btn-quiet" id="lnkUpdateRelease" target="_blank" rel="noopener">Kiadási oldal</a>
+            </div>
+          </div>
+          <progress class="upd-progress hidden" id="updProgress" max="100" value="0"></progress>
+          <details class="note-fold hidden" id="updNotesWrap">
+            <summary>Újdonságok</summary>
+            <pre class="upd-notes" id="updNotesText"></pre>
+          </details>
+        </section>
 
         <div class="home-stats hidden" id="homeStats" aria-label="Projekt állapota">
           <div class="stat-pill"><span class="stat-val" id="homeStatAnimals">0</span><span class="stat-lbl">Állat</span></div>
@@ -1400,6 +1444,29 @@
         </div>
       </section>
     </main>
+
+    <nav class="mobile-tabs" aria-label="Gyorsmenü">
+      <button type="button" class="mob-tab" data-page="home" aria-current="step">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+        <span class="mob-tab-lbl">Főmenü</span>
+      </button>
+      <button type="button" class="mob-tab" data-page="projekt">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span class="mob-tab-lbl">Projekt</span>
+      </button>
+      <button type="button" class="mob-tab" data-page="felvetel">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+        <span class="mob-tab-lbl">Felvétel</span>
+      </button>
+      <button type="button" class="mob-tab" data-page="elemzes">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5"/><path d="M9 17V9"/><path d="M14 17V7"/><path d="M19 17v-5"/></svg>
+        <span class="mob-tab-lbl">Elemzés</span>
+      </button>
+      <button type="button" class="mob-tab" data-page="atnezes">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+        <span class="mob-tab-lbl">Átnézés</span>
+      </button>
+    </nav>
   </div>
   <dialog class="keys-dialog" id="dlgRevKeys" aria-labelledby="hRevKeysDlg">
     <div class="keys-dlg-head">
