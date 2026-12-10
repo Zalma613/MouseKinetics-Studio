@@ -1761,25 +1761,30 @@ async function pollJobs() {
   if (busy) an.timer = setTimeout(pollJobs, 1500);
 }
 
+function renderResults(results) {
+  const list = results || [];
+  $("secResults").classList.toggle("hidden", !list.length);
+  const body = $("tblResults").tBodies[0];
+  body.innerHTML = "";
+  for (const r of list) {
+    const tr = el("tr");
+    tr.appendChild(el("td", { textContent: TEST_LABELS[r.test] || r.test }));
+    tr.appendChild(el("td", { textContent: sessionLabel(r.session) }));
+    tr.appendChild(el("td", { textContent: String(r.subjects) }));
+    tr.appendChild(el("td", { className: "mono", textContent: r.tables.join(", ") || "–" }));
+    const td = el("td");
+    const b = el("button", { type: "button", className: "btn btn-quiet", textContent: "Mappa megnyitása" });
+    b.addEventListener("click", () => openFolder(r.folder, "stRun"));
+    td.appendChild(b);
+    tr.appendChild(td);
+    body.appendChild(tr);
+  }
+}
+
 async function loadResults() {
   try {
     const { results } = await (await api("/api/analysis/results")).json();
-    $("secResults").classList.toggle("hidden", !results.length);
-    const body = $("tblResults").tBodies[0];
-    body.innerHTML = "";
-    for (const r of results) {
-      const tr = el("tr");
-      tr.appendChild(el("td", { textContent: TEST_LABELS[r.test] || r.test }));
-      tr.appendChild(el("td", { textContent: sessionLabel(r.session) }));
-      tr.appendChild(el("td", { textContent: String(r.subjects) }));
-      tr.appendChild(el("td", { className: "mono", textContent: r.tables.join(", ") || "–" }));
-      const td = el("td");
-      const b = el("button", { type: "button", className: "btn btn-quiet", textContent: "Mappa megnyitása" });
-      b.addEventListener("click", () => openFolder(r.folder, "stRun"));
-      td.appendChild(b);
-      tr.appendChild(td);
-      body.appendChild(tr);
-    }
+    renderResults(results);
   } catch (_) { /* no project */ }
 }
 

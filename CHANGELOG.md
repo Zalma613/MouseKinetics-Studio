@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.9
+- Fix `ReferenceError: renderResults is not defined` after importing existing MouseAnalyzer results on the Analysis page (`app.js`)
+
 ## v1.8.8
 - **MouseAnalyzer pre-analyzed results import (`import_results.py`, `/api/analysis/import-results*`, `#secImportResults`)**: Import existing `Egyed_*_eredmenyek` / `Egyed_*_hotpad` output folders directly into any session (matching animals, normalizing `Egyed_ID` in CSVs, linking source videos for playback, rebuilding `Hotpad_Osszesito.csv`, and optionally adding missing animals to `allatok.csv`)
 - **App-grade UI & 4 selectable UI themes (`studio`, `clinical`, `lab`, `soft`)**: Unified elevated section cards across all pages and added a visual style preset selector in Settings alongside Light/Dark mode
