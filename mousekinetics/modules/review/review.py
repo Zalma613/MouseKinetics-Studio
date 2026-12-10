@@ -35,6 +35,8 @@ CODE_LABELS = {
     "TAIL": "Farok", "SLIP": "Megcsúszás", "DEEP": "Mély lelépés", "REARING": "Ágaskodás", "LICKING": "Lábnyalogatás",
     "JUMP": "Ugrás / rángás", "KÉZI": "Kézzel hozzáadva",
 }
+LADDER_CODES = ["PAW", "FOREPAW", "HINDPAW", "SLIP", "DEEP", "NOSE", "TAIL", "KÉZI"]
+HOTPAD_CODES = ["LICKING", "REARING", "JUMP", "KÉZI"]
 
 
 def _num(v: Any) -> Optional[float]:
@@ -149,6 +151,7 @@ def load_decisions(folder: Path) -> dict[str, Any]:
         d = {}
     d.setdefault("decisions", {})
     d.setdefault("added", [])
+    d.setdefault("types", {})
     return d
 
 
@@ -229,18 +232,40 @@ def subject_detail(p: Project, folder: str) -> dict[str, Any]:
                       "end_mm": c.get("end_gate_mm"), "rungs": len(rungs), "rung_mm": rungs}
         except (OSError, ValueError, KeyError, TypeError):
             ladder = None
+    types = dec.get("types") or {}
+    for e in ev["events"]:
+        ov = str(types.get(e["id"]) or "").upper()
+        if ov and ov in CODE_LABELS:
+            e["orig_code"] = e["code"]
+            e["code"] = ov
+            e["label"] = CODE_LABELS[ov]
+    codes = HOTPAD_CODES if ev["kind"] == "hotpad" else LADDER_CODES
     return {"folder": str(f), "animal": subject_stem(f), "test": f.parent.parent.name, "session": f.parent.name, **ev,
-            "decisions": dec["decisions"], "added": dec["added"], "reviewer": dec.get("reviewer", ""),
+            "decisions": dec["decisions"], "added": dec["added"], "types": types,
+            "code_options": [{"code": c, "label": CODE_LABELS.get(c, c)} for c in codes],
+            "reviewer": dec.get("reviewer", ""),
             "updated": dec.get("updated", ""), "summary": summarize(ev, dec),
             "video": str(video) if video else None, "video_playable": playable, "preview_ready": preview.is_file(),
             "ladder": ladder}
 
 
-def save_decisions(p: Project, folder: str, decisions: dict[str, str], added: list[dict[str, Any]], reviewer: str) -> dict[str, Any]:
+def save_decisions(
+    p: Project,
+    folder: str,
+    decisions: dict[str, str],
+    added: list[dict[str, Any]],
+    reviewer: str,
+    types: Optional[dict[str, str]] = None,
+) -> dict[str, Any]:
     f = subject_folder(p, folder)
     ev = load_events(f)
     known = {e["id"] for e in ev["events"]}
     clean = {k: v for k, v in decisions.items() if k in known and v in ("ok", "no")}
+    clean_types = {
+        k: str(v).upper()[:20]
+        for k, v in (types or {}).items()
+        if k in known and str(v).upper() in CODE_LABELS
+    }
     adds = []
     for a in added:
         t = _num(a.get("t"))
@@ -249,7 +274,7 @@ def save_decisions(p: Project, folder: str, decisions: dict[str, str], added: li
         adds.append({"t": round(t, 3), "run": int(_num(a.get("run")) or 0), "code": str(a.get("code") or "KÉZI")[:20],
                      "note": str(a.get("note") or "")[:200]})
     adds.sort(key=lambda x: x["t"])
-    data = {"decisions": clean, "added": adds, "reviewer": reviewer[:80],
+    data = {"decisions": clean, "added": adds, "types": clean_types, "reviewer": reviewer[:80],
             "updated": dt.datetime.now().isoformat(timespec="seconds")}
     (f / REVIEW_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     write_session_summary(f.parent)

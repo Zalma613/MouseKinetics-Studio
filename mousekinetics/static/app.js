@@ -153,8 +153,17 @@ function applyTheme(choice) {
   for (const b of document.querySelectorAll("[data-theme-choice]")) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
 }
 
+function applySkin(choice) {
+  const skin = ["studio", "clinical", "lab", "soft"].includes(choice) ? choice : "studio";
+  document.documentElement.dataset.skin = skin;
+  for (const b of document.querySelectorAll("[data-skin-choice]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.skinChoice === skin));
+  }
+}
+
 function initTheme() {
   applyTheme(document.documentElement.dataset.themeChoice || "system");
+  applySkin(document.documentElement.dataset.skin || "studio");
   for (const b of document.querySelectorAll("[data-theme-choice]")) {
     b.addEventListener("click", () => {
       try {
@@ -162,6 +171,13 @@ function initTheme() {
         else localStorage.setItem("mks-theme", b.dataset.themeChoice);
       } catch (_) { /* storage unavailable: the choice lasts until reload */ }
       applyTheme(b.dataset.themeChoice);
+    });
+  }
+  for (const b of document.querySelectorAll("[data-skin-choice]")) {
+    b.addEventListener("click", () => {
+      const sk = b.dataset.skinChoice || "studio";
+      try { localStorage.setItem("mks-skin", sk); } catch (_) { /* storage unavailable */ }
+      applySkin(sk);
     });
   }
   if (window.matchMedia) {
@@ -204,13 +220,17 @@ function showPage(name) {
   else releaseWakeLock();
   if (name !== "atnezes") pauseCompare();
   if (name === "elemzes") loadAnalysis();
-  if (name === "atnezes" && state.project) loadReviewSubjects();
+  if (name === "atnezes" && state.project) {
+    loadReviewSubjects();
+    loadPoseModels();
+  }
   if (name === "statisztika" && state.project) loadStats();
   if (name === "naplo" && state.project) loadJournal();
   if (name === "jegyzokonyv" && state.project) loadAudit();
   if (name === "export" && state.project) loadExport();
   if (name === "beallitasok") {
     loadPoseAISettings();
+    loadPoseModels();
     loadNetworkInfo();
   }
   const h = document.querySelector(`#page-${name} h1`);
@@ -497,7 +517,7 @@ function applyProject(p, keepTable = false) {
   const tests = p.tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }));
   const sessions = p.sessions.map((s) => ({ value: s.key, label: s.date ? `${s.name} (${s.date})` : s.name }));
   for (const id of ["selCardTest", "selNameTest", "selRecTest", "selRemTest", "selImportTest"]) fillSelect($(id), tests);
-  for (const id of ["selCardSession", "selNameSession", "selRecSession", "selRemSession", "selImportSession"]) fillSelect($(id), sessions);
+  for (const id of ["selCardSession", "selNameSession", "selRecSession", "selRemSession", "selImportSession", "selImpResSession"]) fillSelect($(id), sessions);
   fillRecAnimals();
   updatePrepAvailability();
   updateCardPreview();
@@ -1266,7 +1286,10 @@ function renderRec(st) {
   $("chkRecAutoAnalyze").checked = Boolean(s.auto_analyze);
   $("rowRecLiveMode").classList.toggle("hidden", !$("chkRecLiveAi").checked);
   if (on && st.width && st.fps) {
-    $("camFpsHint").textContent = `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps`;
+    const reqFps = Number(st.requested_fps || st.fps);
+    $("camFpsHint").textContent = (reqFps >= 55 && Number(st.fps) < 40)
+      ? `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps (a telefonos Continuity Camera / USB-kamera hardveresen 30 fps-re van korlátozva; 60/120 fps-hez USB kamera 720p módban vagy telefonos nagy sebességű felvétel importja javasolt).`
+      : `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps`;
   }
   renderQualityList($("recQuality"), st);
   const la = st.live_analysis || {};
@@ -1908,10 +1931,109 @@ function bindAnalysis() {
       $("stRun").dataset.kind = "job";
     }
   });
+
+  const syncImpResBtn = () => {
+    if ($("btnImpResRun")) $("btnImpResRun").disabled = !$("inpImpResFolder").value.trim();
+  };
+  const previewImpRes = async () => {
+    const folder = $("inpImpResFolder").value.trim();
+    if (!folder) {
+      $("impResPreview").classList.add("hidden");
+      syncImpResBtn();
+      return;
+    }
+    syncImpResBtn();
+    setStatus("stImpRes", "Eredménymappa vizsgálata…");
+    try {
+      const d = await (await api("/api/analysis/import-results/preview", {
+        method: "POST",
+        body: JSON.stringify({
+          folder,
+          video_folder: $("inpImpResVideo").value.trim(),
+          test: $("selImpResTest").value,
+        }),
+      })).json();
+      if (!$("selImpResTest").value && d.test) $("selImpResTest").value = d.test;
+      const box = $("impResPreview");
+      const chips = $("impResPreviewChips");
+      chips.innerHTML = "";
+      for (const it of (d.items || []).slice(0, 24)) {
+        const extra = it.video_name ? " · videó ✓" : "";
+        const miss = it.matched ? "" : " (új)";
+        chips.appendChild(el("span", { className: "qc-chip", textContent: `${it.animal}${miss}${extra}` }));
+      }
+      if ((d.items || []).length > 24) {
+        chips.appendChild(el("span", { className: "qc-chip", textContent: `+${d.items.length - 24} további…` }));
+      }
+      $("impResPreviewSummary").textContent = `${TEST_LABELS[d.test] || d.test}: ${d.count} egyed-eredmény · ${d.videos_found} videó · ${d.unknown_count} új állat`;
+      box.classList.remove("hidden");
+      setStatus("stImpRes", "");
+    } catch (err) {
+      $("impResPreview").classList.add("hidden");
+      setStatus("stImpRes", err.message, "error");
+    }
+  };
+  if ($("inpImpResFolder")) $("inpImpResFolder").addEventListener("input", syncImpResBtn);
+  if ($("btnBrowseImpRes")) {
+    $("btnBrowseImpRes").addEventListener("click", async () => {
+      try {
+        const p = await browse("folder", "Válaszd ki a MouseAnalyzer eredménymappát");
+        if (!p) return;
+        $("inpImpResFolder").value = p;
+        previewImpRes();
+      } catch (err) {
+        setStatus("stImpRes", err.message, "error");
+      }
+    });
+  }
+  if ($("btnBrowseImpResVid")) {
+    $("btnBrowseImpResVid").addEventListener("click", async () => {
+      try {
+        const p = await browse("folder", "Válaszd ki a videók mappáját");
+        if (!p) return;
+        $("inpImpResVideo").value = p;
+        if ($("inpImpResFolder").value.trim()) previewImpRes();
+      } catch (err) {
+        setStatus("stImpRes", err.message, "error");
+      }
+    });
+  }
+  if ($("btnImpResPreview")) $("btnImpResPreview").addEventListener("click", previewImpRes);
+  if ($("btnImpResRun")) {
+    $("btnImpResRun").addEventListener("click", async () => {
+      const folder = $("inpImpResFolder").value.trim();
+      const session = $("selImpResSession").value;
+      if (!folder || !session) return;
+      setStatus("stImpRes", "Eredmények importálása…");
+      $("btnImpResRun").disabled = true;
+      try {
+        const res = await (await api("/api/analysis/import-results", {
+          method: "POST",
+          body: JSON.stringify({
+            folder,
+            session,
+            test: $("selImpResTest").value,
+            video_folder: $("inpImpResVideo").value.trim(),
+            add_unknown: $("chkImpResAddAnimals").checked,
+            overwrite: $("chkImpResOverwrite").checked,
+          }),
+        })).json();
+        if (res.project) applyProject(res.project, true);
+        renderResults(res.results || []);
+        loadAnalysis();
+        loadHomeSummary();
+        setStatus("stImpRes", `${res.imported} egyed-eredmény importálva (${res.videos_linked} videó kapcsolva). Folytathatod az Átnézéssel vagy Statisztikával.`, "ok");
+      } catch (err) {
+        setStatus("stImpRes", err.message, "error");
+      } finally {
+        syncImpResBtn();
+      }
+    });
+  }
 }
 
 /* ---------------------------------------------------------------- review */
-const rv = { subjects: [], cur: null, decisions: {}, added: [], idx: -1, suspectIdx: -1, stopAt: null, duration: 0, src: "" };
+const rv = { subjects: [], cur: null, decisions: {}, added: [], types: {}, codeOptions: [], idx: -1, suspectIdx: -1, stopAt: null, duration: 0, src: "" };
 
 const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
 
@@ -1968,6 +2090,8 @@ async function openReview(folder) {
     rv.cur = d;
     rv.decisions = { ...d.decisions };
     rv.added = d.added.map((a) => ({ ...a }));
+    rv.types = { ...(d.types || {}) };
+    rv.codeOptions = d.code_options || [];
     rv.idx = -1;
     rv.suspectIdx = -1;
     $("revSaveBadge").textContent = "";
@@ -2036,13 +2160,42 @@ function renderReview() {
   // event table
   const body = $("tblRevEvents").tBodies[0];
   body.innerHTML = "";
+  const opts = rv.codeOptions && rv.codeOptions.length ? rv.codeOptions : [{ code: "PAW", label: "Mancs (lábhiba)" }, { code: "KÉZI", label: "Kézzel hozzáadva" }];
+  const makeTypeSel = (curCode, onChange) => {
+    const sel = el("select", { className: "ev-type-sel" });
+    sel.setAttribute("aria-label", "Esemény típusa");
+    let has = false;
+    for (const o of opts) {
+      if (o.code === curCode) has = true;
+      sel.appendChild(el("option", { value: o.code, textContent: o.label }));
+    }
+    if (curCode && !has) sel.appendChild(el("option", { value: curCode, textContent: curCode }));
+    sel.value = curCode || opts[0].code;
+    sel.addEventListener("click", (ev) => ev.stopPropagation());
+    sel.addEventListener("change", (ev) => {
+      ev.stopPropagation();
+      onChange(sel.value);
+    });
+    return sel;
+  };
   evs.forEach((e, i) => {
     const tr = el("tr");
     if (i === rv.idx) tr.className = "current";
     tr.appendChild(el("td", { textContent: String(e.run) }));
     tr.appendChild(el("td", { className: "mono", textContent: fmtT(e.t) }));
-    const extra = e.rung ? ` · ${e.rung}. fok` : "";
-    tr.appendChild(el("td", { textContent: e.label + extra }));
+    const tdType = el("td");
+    const sel = makeTypeSel(e.code, (newCode) => {
+      rv.types[e.id] = newCode;
+      e.code = newCode;
+      const hit = opts.find((o) => o.code === newCode);
+      e.label = hit ? hit.label : newCode;
+      renderTimeline();
+      renderLadderStrip();
+      saveReview();
+    });
+    tdType.appendChild(sel);
+    if (e.rung) tdType.appendChild(el("span", { className: "hint", textContent: ` · ${e.rung}. fok` }));
+    tr.appendChild(tdType);
     const td = el("td");
     const grp = el("div", { className: "decide" });
     for (const [v, label] of [["ok", "Valódi"], ["no", "Nem"]]) {
@@ -2068,6 +2221,10 @@ function renderReview() {
     const li = el("li");
     const sp = el("span", { textContent: `${fmtT(a.t)} · ${a.run ? `${a.run}. futás` : "futáson kívül"}` });
     sp.addEventListener("click", () => seekReview(a.t - 1.5, a.t + 1.5));
+    const selAdd = makeTypeSel(a.code || "KÉZI", (newCode) => {
+      a.code = newCode;
+      saveReview();
+    });
     const del = el("button", { type: "button", className: "icon-btn", textContent: "×" });
     del.setAttribute("aria-label", "Hozzáadott esemény törlése");
     del.addEventListener("click", () => {
@@ -2075,7 +2232,7 @@ function renderReview() {
       renderReview();
       saveReview();
     });
-    li.append(sp, del);
+    li.append(sp, selAdd, del);
     ul.appendChild(li);
   });
   renderTimeline();
@@ -2182,7 +2339,7 @@ const saveReview = debounce(async () => {
   try {
     const d = await (await api("/api/review/subject", {
       method: "PUT",
-      body: JSON.stringify({ folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, reviewer }),
+      body: JSON.stringify({ folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer }),
     })).json();
     const row = rv.subjects.find((x) => x.folder === d.folder);
     if (row) Object.assign(row, d.summary);
@@ -2303,7 +2460,7 @@ function onReviewKey(e) {
 }
 
 /* ---------------------------------------------------------------- body position (pose) */
-const ps = { data: null, folder: "", drag: null, trace: false, poll: null, batchPoll: null, trainPoll: null, raf: 0 };
+const ps = { data: null, models: null, folder: "", drag: null, trace: false, poll: null, batchPoll: null, trainPoll: null, raf: 0 };
 const POSE_COLORS = ["#ff6b6b", "#ffa94d", "#ffd43b", "#69db7c", "#38d9a9", "#4dabf7", "#9775fa", "#f783ac", "#adb5bd"];
 
 function cssVar(name, fallback) {
@@ -2769,6 +2926,7 @@ function renderPoseState() {
   renderPoseMetrics();
   drawPose();
   loadPoseTrainStatus();
+  if (ps.models) renderPoseModels(ps.models);
 }
 
 function renderAiProviderFields(pid) {
@@ -2800,6 +2958,88 @@ async function loadPoseAISettings() {
     $("selAiProvider").value = s.provider;
     renderAiProviderFields(s.provider);
   } catch (_) { /* ignore */ }
+}
+
+function renderPoseModels(d) {
+  if (!d) return;
+  ps.models = d;
+  if ($("poseModelRecDir") && d.recommended_dir) $("poseModelRecDir").textContent = d.recommended_dir;
+  const act = d.active || {};
+  const lad = act.ladder || {};
+  const hp = act.hotpad || {};
+  const srcLabel = (s) => ({ selected: "saját", trained: "tanított", builtin: "beépített", missing: "nincs" }[s] || s);
+
+  if ($("poseModelBadge")) {
+    const badge = $("poseModelBadge");
+    const isHotpad = (ps.data && ps.data.mode === "hotpad") || (rv.cur && rv.cur.test === "hotpad");
+    const cur = isHotpad ? hp : lad;
+    if (cur && cur.name) {
+      badge.textContent = `Modell: ${cur.name} (${srcLabel(cur.source)})`;
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+  }
+  const activeRow = $("poseModelActiveRow");
+  if (activeRow) {
+    activeRow.innerHTML = "";
+    for (const [lbl, info] of [["Létra", lad], ["Hotpad", hp]]) {
+      const txt = info && info.name ? `${lbl}: ${info.name} (${srcLabel(info.source)})` : `${lbl}: nincs modell`;
+      activeRow.appendChild(el("span", { className: "pose-model-pill", textContent: txt }));
+    }
+  }
+  if ($("inpPoseModelLadder")) $("inpPoseModelLadder").value = (d.custom && d.custom.ladder) || "";
+  if ($("inpPoseModelHotpad")) $("inpPoseModelHotpad").value = (d.custom && d.custom.hotpad) || "";
+
+  const list = $("lstPoseModels");
+  if (!list) return;
+  list.innerHTML = "";
+  const items = d.discovered || [];
+  if (!items.length) {
+    list.appendChild(el("p", { className: "hint-line", textContent: "Nem találtam külső póz-modellt a Dokumentumok / Letöltések / models mappákban." }));
+    return;
+  }
+  for (const m of items) {
+    const card = el("div", { className: "model-card" });
+    const info = el("div", { className: "model-card-info" });
+    const top = el("div", { className: "model-card-top" });
+    const badge = el("span", {
+      className: `model-badge ${m.compatible ? "ok" : "warn"}`,
+      textContent: m.compatible ? `YOLO .pt (${m.size_mb} MB)` : "SLEAP (.ckpt)",
+    });
+    top.append(el("strong", { textContent: m.name }), badge);
+    info.append(top, el("span", { className: "model-path", textContent: m.path }), el("span", { className: "hint-line", textContent: m.note }));
+    card.appendChild(info);
+    if (m.compatible) {
+      const acts = el("div", { className: "actions", style: "margin-top: 0" });
+      for (const [k, lbl] of [["ladder", "Létra"], ["hotpad", "Hotpad"]]) {
+        const b = el("button", { type: "button", className: k === m.suggested_kind ? "btn btn-primary btn-xs" : "btn btn-quiet btn-xs", textContent: `Használat (${lbl})` });
+        b.addEventListener("click", () => savePoseModel(k, m.path));
+        acts.appendChild(b);
+      }
+      card.appendChild(acts);
+    }
+    list.appendChild(card);
+  }
+}
+
+async function loadPoseModels() {
+  try {
+    const d = await (await api("/api/pose/models")).json();
+    renderPoseModels(d);
+  } catch (_) { /* ignore */ }
+}
+
+async function savePoseModel(kind, path) {
+  try {
+    const d = await (await api("/api/pose/models", { method: "PUT", body: JSON.stringify({ kind, path }) })).json();
+    renderPoseModels(d);
+    const cur = (d.active && d.active[kind]) || {};
+    setStatus("stPoseModels", path ? `${kind === "hotpad" ? "Hotpad" : "Létra"} modell beállítva: ${cur.name}` : "Visszaállítva az alapértelmezett modellre.", "ok");
+    if (rv.cur) loadPose(rv.cur.folder);
+  } catch (err) {
+    setStatus("stPoseModels", err.message, "error");
+  }
 }
 
 async function loadPoseTrainStatus() {
@@ -4321,6 +4561,31 @@ function bind() {
   $("btnInstallUpdate").addEventListener("click", startUpdateInstall);
   if ($("btnSettingsCheckUpd")) $("btnSettingsCheckUpd").addEventListener("click", () => checkForUpdate(true));
   if ($("btnSettingsInstallUpd")) $("btnSettingsInstallUpd").addEventListener("click", startUpdateInstall);
+  if ($("btnBrowsePoseLadder")) {
+    $("btnBrowsePoseLadder").addEventListener("click", async () => {
+      try {
+        const p = await browse("file", "Válaszd ki a póz-modellt (.pt)", ["pt"]);
+        if (p) $("inpPoseModelLadder").value = p;
+      } catch (err) {
+        setStatus("stPoseModels", err.message, "error");
+      }
+    });
+  }
+  if ($("btnBrowsePoseHotpad")) {
+    $("btnBrowsePoseHotpad").addEventListener("click", async () => {
+      try {
+        const p = await browse("file", "Válaszd ki a hotpad póz-modellt (.pt)", ["pt"]);
+        if (p) $("inpPoseModelHotpad").value = p;
+      } catch (err) {
+        setStatus("stPoseModels", err.message, "error");
+      }
+    });
+  }
+  if ($("btnSavePoseLadder")) $("btnSavePoseLadder").addEventListener("click", () => savePoseModel("ladder", $("inpPoseModelLadder").value.trim()));
+  if ($("btnResetPoseLadder")) $("btnResetPoseLadder").addEventListener("click", () => savePoseModel("ladder", ""));
+  if ($("btnSavePoseHotpad")) $("btnSavePoseHotpad").addEventListener("click", () => savePoseModel("hotpad", $("inpPoseModelHotpad").value.trim()));
+  if ($("btnResetPoseHotpad")) $("btnResetPoseHotpad").addEventListener("click", () => savePoseModel("hotpad", ""));
+  if ($("btnRefreshPoseModels")) $("btnRefreshPoseModels").addEventListener("click", loadPoseModels);
   if ($("btnCopyNetUrl")) {
     $("btnCopyNetUrl").addEventListener("click", async () => {
       const val = $("inpNetUrl").value;

@@ -86,12 +86,25 @@ class CameraSource:
         if self._open_error:
             raise RuntimeError(self._open_error)
 
-    def _configure_cap(self, cap: Any, backend: int, fps: float, use_mjpg: bool) -> None:
+    def _configure_cap(
+        self,
+        cap: Any,
+        backend: int,
+        fps: float,
+        use_mjpg: bool,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+    ) -> None:
         try:
-            if use_mjpg and (sys.platform != "win32" or backend == getattr(cv2, "CAP_DSHOW", -1)):
+            # AVFoundation on macOS uses native NV12/420v; forcing MJPG can stall reads or drop frame rate.
+            want_mjpg = (
+                (sys.platform == "win32" and backend == getattr(cv2, "CAP_DSHOW", -1))
+                or sys.platform.startswith("linux")
+            )
+            if use_mjpg and want_mjpg:
                 cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._req_w)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._req_h)
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(width if width is not None else self._req_w))
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(height if height is not None else self._req_h))
             cap.set(cv2.CAP_PROP_FPS, float(fps))
         except Exception:  # noqa: BLE001
             pass
@@ -126,6 +139,16 @@ class CameraSource:
             tried_high = self.requested_fps >= 60.0
             self._configure_cap(cap, backend, self.requested_fps, use_mjpg=tried_high)
             warm = self._warmup_read(cap, attempts=6)
+
+            if warm is None and tried_high and self._req_w > 1280:
+                try:
+                    cap.release()
+                except Exception:  # noqa: BLE001
+                    pass
+                cap, backend = _open_capture(self._index, prefer_dshow=True)
+                if cap.isOpened():
+                    self._configure_cap(cap, backend, self.requested_fps, use_mjpg=tried_high, width=1280, height=720)
+                    warm = self._warmup_read(cap, attempts=5)
 
             if warm is None and tried_high:
                 try:

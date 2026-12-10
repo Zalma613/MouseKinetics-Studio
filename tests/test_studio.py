@@ -1071,9 +1071,12 @@ class TestReview(unittest.TestCase):
         ids = [e["id"] for e in a1["events"]]
         r = self.client.put("/api/review/subject", json={
             "folder": subs["A1"]["folder"], "decisions": {ids[0]: "ok", ids[1]: "no", "bogus": "ok"},
-            "added": [{"t": 1.8, "run": 1}], "reviewer": "ZM"}).json()
+            "added": [{"t": 1.8, "run": 1, "code": "DEEP"}], "types": {ids[0]: "SLIP"}, "reviewer": "ZM"}).json()
         self.assertEqual(r["summary"], {"found": 2, "confirmed": 1, "rejected": 1, "added": 1, "open": 0})
         self.assertNotIn("bogus", r["decisions"])
+        self.assertEqual(r["events"][0]["code"], "SLIP")
+        self.assertEqual(r["types"].get(ids[0]), "SLIP")
+        self.assertTrue(any(o["code"] == "SLIP" for o in r["code_options"]))
         rows = (self.lt / "atnezes_osszesito.csv").read_text(encoding="utf-8-sig").splitlines()
         self.assertEqual(rows[0].split(";")[:8], ["Egyed_ID", "Futas", "Talalt_Db", "Megerositett_Db", "Elvetett_Db",
                                                    "Hozzaadott_Db", "Ellenorizetlen_Db", "Vegleges_Db"])
@@ -1086,6 +1089,54 @@ class TestReview(unittest.TestCase):
         self.assertEqual((ev[0]["who"], ev[0]["details"]["summary"]["confirmed"]), ("ZM", 1))
         bad = self.client.get("/api/review/subject", params={"folder": str(self.tmp)})
         self.assertEqual(bad.status_code, 400)
+
+    def test_pose_model_selection_and_discovery(self) -> None:
+        from mousekinetics.modules.review import pose  # noqa: PLC0415
+
+        eng = self.tmp / "fake_eng"
+        (eng / "assets").mkdir(parents=True)
+        builtin_pt = eng / "assets" / "mouse_pose_ai.pt"
+        builtin_pt.write_bytes(b"builtin")
+
+        models_root = self.tmp / "scan_root"
+        custom_dir = models_root / "models"
+        custom_dir.mkdir(parents=True)
+        custom_pt = custom_dir / "custom_mouse_pose.pt"
+        custom_pt.write_bytes(b"pt-weights")
+
+        sleap_dir = models_root / "261015.single_instance"
+        sleap_dir.mkdir()
+        (sleap_dir / "training_config.yaml").write_text("trainer: {}\n", encoding="utf-8")
+        (sleap_dir / "best.ckpt").write_bytes(b"ckpt")
+
+        with mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")}):
+            found = pose.discover_pose_models(extra_roots=[models_root])
+            by_name = {m["name"]: m for m in found}
+            self.assertIn("custom_mouse_pose.pt", by_name)
+            self.assertTrue(by_name["custom_mouse_pose.pt"]["compatible"])
+            self.assertIn("261015.single_instance", by_name)
+            self.assertFalse(by_name["261015.single_instance"]["compatible"])
+            self.assertEqual(by_name["261015.single_instance"]["format"], "sleap")
+
+            # Default resolves to built-in model
+            self.assertEqual(pose.resolve_model(eng, "static"), (builtin_pt, False))
+
+            # Select custom .pt via API -> resolve_model returns it
+            res = self.client.put("/api/pose/models", json={"kind": "ladder", "path": str(custom_pt)})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(Path(res.json()["active"]["ladder"]["path"]).resolve(), custom_pt.resolve())
+            resolved, is_custom = pose.resolve_model(eng, "static")
+            self.assertTrue(is_custom)
+            self.assertEqual(resolved.resolve(), custom_pt.resolve())
+
+            # Non-.pt file is rejected cleanly
+            bad_pt = self.client.put("/api/pose/models", json={"kind": "ladder", "path": str(sleap_dir / "best.ckpt")})
+            self.assertEqual(bad_pt.status_code, 400)
+
+            # Reset restores built-in model
+            rst = self.client.put("/api/pose/models", json={"kind": "ladder", "path": ""})
+            self.assertEqual(rst.status_code, 200)
+            self.assertEqual(pose.resolve_model(eng, "static"), (builtin_pt, False))
 
     def test_video_and_preview(self) -> None:
         subs = {s["animal"]: s for s in self.client.get("/api/review/subjects").json()["subjects"]}
@@ -2099,6 +2150,79 @@ class TestDiscoveryMatrixImport(unittest.TestCase):
             "reviewed",
         )
         self.assertEqual(self.client.get("/api/home/summary").json()["reviewed"], 1)
+
+    def test_import_mouseanalyzer_results(self) -> None:
+        proj = self.tmp / "imp_res_proj"
+        self.client.post(
+            "/api/project/create",
+            json={
+                "folder": str(proj),
+                "name": "Import Results Exp",
+                "code": "IMP1",
+                "tests": ["letra", "hotpad"],
+                "sessions": [{"name": "Kiindulas", "date": "2027-02-01"}],
+            },
+        )
+        self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport\nA1;Ctrl\n"})
+
+        # Synthetic external MouseAnalyzer ladder output folder
+        ext_let = self.tmp / "ext_ladder_out"
+        d1 = ext_let / "Egyed_A1_eredmenyek"
+        d1.mkdir(parents=True)
+        (d1 / "A1_meresi_adatok.csv").write_text(
+            "Egyed_ID;Video_Fajl;Futas_Sorszam;Belepesi_Ido_mp;Kilepesi_Ido_mp;Melynyulasok_Idopontjai_mp\n"
+            "OLD_A1;clip_A1.mp4;1;0.50;2.00;1.20s[PAW]\n",
+            encoding="utf-8",
+        )
+        (ext_let / "clip_A1.mp4").write_bytes(b"\x00\x00video-bytes")
+
+        d2 = ext_let / "Egyed_A9extra_eredmenyek"
+        d2.mkdir()
+        (d2 / "A9extra_meresi_adatok.csv").write_text(
+            "Egyed_ID;Video_Fajl;Futas_Sorszam;Belepesi_Ido_mp;Kilepesi_Ido_mp;Melynyulasok_Idopontjai_mp\n"
+            "A9extra;;1;0.40;1.80;\n",
+            encoding="utf-8",
+        )
+
+        pv = self.client.post("/api/analysis/import-results/preview", json={"folder": str(ext_let)})
+        self.assertEqual(pv.status_code, 200, pv.text)
+        pvd = pv.json()
+        self.assertEqual((pvd["test"], pvd["count"], pvd["videos_found"], pvd["unknown_count"]), ("letra", 2, 1, 1))
+
+        imp = self.client.post(
+            "/api/analysis/import-results",
+            json={"folder": str(ext_let), "session": "Kiindulas", "add_unknown": True, "overwrite": True},
+        )
+        self.assertEqual(imp.status_code, 200, imp.text)
+        imd = imp.json()
+        self.assertEqual((imd["test"], imd["imported"], imd["videos_linked"]), ("letra", 2, 1))
+        self.assertIn("A9extra", imd["added_animals"])
+
+        # CSV Egyed_ID normalized, video linked, and subject shows up in Review
+        csv_txt = (proj / "eredmenyek" / "letra" / "Kiindulas" / "Egyed_A1_eredmenyek" / "A1_meresi_adatok.csv").read_text(encoding="utf-8-sig")
+        self.assertIn("A1;clip_A1.mp4", csv_txt)
+        subs = {s["animal"]: s for s in self.client.get("/api/review/subjects").json()["subjects"]}
+        self.assertIn("A1", subs)
+        self.assertIn("A9extra", subs)
+        a1_det = self.client.get("/api/review/subject", params={"folder": subs["A1"]["folder"]}).json()
+        self.assertTrue(a1_det["video_playable"])
+
+        # Synthetic external hotpad folder synthesizes Hotpad_Osszesito.csv
+        ext_hp = self.tmp / "ext_hotpad_out"
+        hp1 = ext_hp / "Egyed_A1_hotpad"
+        hp1.mkdir(parents=True)
+        (hp1 / "A1_hotpad_osszesito.csv").write_text(
+            "Egyed_ID;Video_Fajl;Kezdes_t0_mp;Veg_t_end_mp\nA1;;0.50;4.00\n",
+            encoding="utf-8",
+        )
+        (hp1 / "A1_hotpad_esemenyek.csv").write_text(
+            "Egyed_ID;Video_Fajl;Esemeny_Sorszam;Tipus;Tipus_Kod;Kezdet_Video_mp;Veg_Video_mp;Megbizhatosag\n"
+            "A1;;1;Ágaskodás;REARING;1.10;1.50;0.9\n",
+            encoding="utf-8",
+        )
+        imp_hp = self.client.post("/api/analysis/import-results", json={"folder": str(ext_hp), "session": "Kiindulas"})
+        self.assertEqual(imp_hp.status_code, 200, imp_hp.text)
+        self.assertTrue((proj / "eredmenyek" / "hotpad" / "Kiindulas" / "Hotpad_Osszesito.csv").is_file())
 
 
 class TestUpdater(unittest.TestCase):

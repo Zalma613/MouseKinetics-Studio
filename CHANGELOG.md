@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.8
+- **MouseAnalyzer pre-analyzed results import (`import_results.py`, `/api/analysis/import-results*`, `#secImportResults`)**: Import existing `Egyed_*_eredmenyek` / `Egyed_*_hotpad` output folders directly into any session (matching animals, normalizing `Egyed_ID` in CSVs, linking source videos for playback, rebuilding `Hotpad_Osszesito.csv`, and optionally adding missing animals to `allatok.csv`)
+- **App-grade UI & 4 selectable UI themes (`studio`, `clinical`, `lab`, `soft`)**: Unified elevated section cards across all pages and added a visual style preset selector in Settings alongside Light/Dark mode
+- **Review event type switching (`review.py`, `app.js`)**: Reclassify any detected or manually added event in Review (e.g. `FOREPAW`, `HINDPAW`, `SLIP`, `DEEP`, `NOSE`, `REARING`, `LICKING`, `JUMP`) via an inline dropdown saved in `atnezes.json`
+- **Custom Pose Model browser & discovery (`pose.py`, `/api/pose/models`, `#secPoseModels`)**: Select any local Ultralytics YOLO-pose (`.pt`) file for Ladder or Hot plate via native file picker, place models in `~/.mousekinetics/models`, or pick from auto-discovered `.pt` models (while flagging non-YOLO SLEAP `.ckpt` folders clearly)
+- **macOS 60 fps AVFoundation fix & 30 fps hint (`recorder.py`, `app.js`)**: Avoids forcing MJPG pixel format on macOS AVFoundation and retries `1280×720` before `30 fps` fallback, plus explains hardware/Continuity Camera 30 fps limits clearly in Recording
+
 ## v1.8.7
 - **Automatic phone Install prompt (`#pwaInstallBanner`, `#dlgPwaGuide`)**: Detects mobile phones & tablets (iOS & Android) when running in a mobile browser and offers a dismissible top **Install** banner (uses 1-tap native `beforeinstallprompt` when available, or opens an OS-tailored step-by-step "Add to Home Screen" guide over local Wi-Fi HTTP)
 

@@ -23,12 +23,14 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from ...core import settings as user_settings
 from . import kinematics
 from .review import _one, load_events, subject_kind
 
 POSE_FILE = "testhelyzet.csv"
 FIX_FILE = "testhelyzet_javitas.json"
 MM_FILE = "testhelyzet_mm.json"
+MODELS_SUBDIR = "models"
 SCRIPT = Path(__file__).resolve().with_name("pose_track.py")
 
 POINTS = ["orr", "fej", "vall", "mellso_mancs", "gerinc", "csipo", "hatso_mancs", "farokto", "farokvég"]
@@ -61,16 +63,169 @@ def model_path(engine_folder: Path, mode: str = "static") -> Optional[Path]:
     return None
 
 
+def models_dir() -> Path:
+    """User folder for custom YOLO-pose weights (``~/.mousekinetics/models``)."""
+    return user_settings.settings_file().parent / MODELS_SUBDIR
+
+
+def custom_model_setting(kind: str) -> Optional[Path]:
+    key = "pose_model_hotpad" if kind == "hotpad" else "pose_model_ladder"
+    raw = str(user_settings.load().get(key) or "").strip()
+    if not raw:
+        return None
+    p = Path(raw).expanduser()
+    return p if p.is_file() else None
+
+
+def save_custom_model(kind: str, path: str) -> Optional[Path]:
+    if kind not in ("ladder", "hotpad"):
+        raise ValueError("Ismeretlen póz-modell típus (ladder / hotpad)")
+    key = "pose_model_hotpad" if kind == "hotpad" else "pose_model_ladder"
+    raw = str(path or "").strip()
+    if not raw:
+        user_settings.save({key: ""})
+        return None
+    p = Path(raw).expanduser().resolve()
+    if not p.is_file():
+        raise ValueError(f"A modellfájl nem található: {raw}")
+    if p.suffix.lower() != ".pt":
+        raise ValueError("Csak Ultralytics YOLO-pose (.pt) modell választható ki közvetlenül.")
+    user_settings.save({key: str(p)})
+    return p
+
+
 def resolve_model(engine_folder: Path, mode: str, folder: Optional[Path] = None) -> tuple[Optional[Path], bool]:
-    """Prefers project-local active-learned ``tanitas/<kind>/best.pt`` when present."""
+    """Prefers user-selected model, then project-local ``tanitas/<kind>/best.pt``, else bundled engine weights."""
+    kind = "hotpad" if mode == "hotpad" else "ladder"
+    custom_global = custom_model_setting(kind)
+    if custom_global is not None:
+        return custom_global, True
     if folder is not None:
         proj = project_root_of(folder)
         if proj is not None:
-            kind = "hotpad" if mode == "hotpad" else "ladder"
             custom = proj / "tanitas" / kind / "best.pt"
             if custom.is_file():
                 return custom, True
     return model_path(engine_folder, mode), False
+
+
+def resolve_model_info(engine_folder: Optional[Path], mode: str, folder: Optional[Path] = None) -> dict[str, Any]:
+    kind = "hotpad" if mode == "hotpad" else "ladder"
+    custom_global = custom_model_setting(kind)
+    if custom_global is not None:
+        p, src = custom_global, "selected"
+    elif folder is not None and (proj := project_root_of(folder)) is not None and (proj / "tanitas" / kind / "best.pt").is_file():
+        p, src = proj / "tanitas" / kind / "best.pt", "trained"
+    elif engine_folder is not None and (builtin := model_path(engine_folder, mode)) is not None:
+        p, src = builtin, "builtin"
+    else:
+        return {"kind": kind, "path": "", "name": "", "source": "missing", "size_mb": 0.0}
+    try:
+        size_mb = round(p.stat().st_size / 1e6, 1)
+    except OSError:
+        size_mb = 0.0
+    return {"kind": kind, "path": str(p), "name": p.name, "source": src, "size_mb": size_mb}
+
+
+def discover_pose_models(
+    project_folder: Optional[Path] = None,
+    engine_folder: Optional[Path] = None,
+    extra_roots: Optional[list[Path]] = None,
+) -> list[dict[str, Any]]:
+    """Bounded scan for ``.pt`` YOLO-pose models and non-YOLO (e.g. SLEAP ``.ckpt``) folders."""
+    roots: list[Path] = [models_dir()]
+    if project_folder is not None:
+        roots.extend([project_folder, project_folder.parent])
+    if extra_roots:
+        roots.extend(extra_roots)
+    else:
+        for name in ("Documents", "Dokumentumok", "Downloads", "Desktop"):
+            roots.append(Path.home() / name)
+
+    seen_roots: set[Path] = set()
+    uniq_roots: list[Path] = []
+    for r in roots:
+        try:
+            rr = r.resolve()
+        except OSError:
+            continue
+        if rr.is_dir() and rr not in seen_roots:
+            seen_roots.add(rr)
+            uniq_roots.append(rr)
+
+    skip_names = {".git", "node_modules", "venv", ".venv", "__pycache__", "Library", "site-packages", "dist", "build"}
+    eng_resolved = engine_folder.resolve() if engine_folder is not None else None
+    found: dict[Path, dict[str, Any]] = {}
+
+    for root in uniq_roots:
+        visited = 0
+        for cur_str, dirnames, filenames in os.walk(root):
+            visited += 1
+            if visited > 400:
+                dirnames[:] = []
+                continue
+            cur = Path(cur_str)
+            try:
+                rel_depth = len(cur.relative_to(root).parts)
+            except ValueError:
+                rel_depth = 99
+            if rel_depth >= 3 or (eng_resolved is not None and eng_resolved == cur):
+                dirnames[:] = []
+            else:
+                dirnames[:] = [
+                    d for d in dirnames
+                    if d not in skip_names and (not d.startswith(".") or d == ".mousekinetics")
+                ]
+
+            fn_set = set(filenames)
+            # Detect SLEAP-style model directories cleanly so users know why .ckpt cannot run directly
+            if "best.ckpt" in fn_set and ("training_config.yaml" in fn_set or any(f.endswith(".slp") for f in filenames)):
+                ckpt = cur / "best.ckpt"
+                try:
+                    sz = round(ckpt.stat().st_size / 1e6, 1)
+                except OSError:
+                    sz = 0.0
+                found[cur] = {
+                    "path": str(cur),
+                    "name": cur.name,
+                    "folder": str(cur.parent),
+                    "format": "sleap",
+                    "compatible": False,
+                    "suggested_kind": "ladder",
+                    "size_mb": sz,
+                    "note": "SLEAP modell (.ckpt) — a program közvetlenül YOLO-pose (.pt) modelleket futtat",
+                }
+            for fname in filenames:
+                if not fname.lower().endswith(".pt"):
+                    continue
+                fp = (cur / fname).resolve()
+                try:
+                    sz_bytes = fp.stat().st_size
+                except OSError:
+                    continue
+                in_model_dir = cur.name.lower() in ("models", "assets", "tanitas", "ladder", "hotpad")
+                if sz_bytes < 500_000 and not in_model_dir:
+                    continue
+                low = fname.lower()
+                sugg = "hotpad" if "hotpad" in low else "ladder"
+                found[fp] = {
+                    "path": str(fp),
+                    "name": fname,
+                    "folder": str(cur),
+                    "format": "yolo_pt",
+                    "compatible": True,
+                    "suggested_kind": sugg,
+                    "size_mb": round(sz_bytes / 1e6, 1),
+                    "note": "Ultralytics YOLO-pose (.pt) — közvetlenül használható",
+                }
+
+    def _rank(item: dict[str, Any]) -> tuple[int, int, str]:
+        comp = 0 if item["compatible"] else 1
+        name_low = item["name"].lower()
+        prio = 0 if any(k in name_low for k in ("mouse", "pose", "hotpad", "best")) else 1
+        return (comp, prio, name_low)
+
+    return sorted(found.values(), key=_rank)[:25]
 
 
 def engine_calib(folder: Path) -> dict[str, Any]:

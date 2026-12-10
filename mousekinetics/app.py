@@ -49,6 +49,7 @@ from .core.project import (
 )
 from .modules.analysis import calib_link
 from .modules.analysis import engine as ana_engine
+from .modules.analysis import import_results as ana_imp_res
 from .modules.analysis import inventory as ana_inv
 from .modules.analysis import jobs as ana_jobs
 from .modules.calib import calibrate as calib
@@ -1411,6 +1412,49 @@ def analysis_results() -> dict[str, Any]:
     return {"results": ana_inv.results(_project())}
 
 
+class ImportResultsPreviewReq(BaseModel):
+    folder: str
+    video_folder: str = ""
+    test: str = ""
+
+
+@app.post("/api/analysis/import-results/preview")
+def analysis_import_results_preview(req: ImportResultsPreviewReq) -> dict[str, Any]:
+    try:
+        return ana_imp_res.preview_import(_project(), req.folder, req.video_folder, req.test)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+
+
+class ImportResultsReq(BaseModel):
+    folder: str
+    session: str
+    test: str = ""
+    video_folder: str = ""
+    add_unknown: bool = True
+    overwrite: bool = True
+
+
+@app.post("/api/analysis/import-results")
+def analysis_import_results(req: ImportResultsReq) -> dict[str, Any]:
+    p = _project()
+    try:
+        res = ana_imp_res.import_folder(
+            p,
+            req.folder,
+            req.session,
+            test=req.test,
+            video_folder=req.video_folder,
+            add_unknown=req.add_unknown,
+            overwrite=req.overwrite,
+        )
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    audit.log(p.folder, "import_eredmeny", res)
+    _BACKUP.touch()
+    return {**res, "results": ana_inv.results(p), "project": _project_json(p)}
+
+
 @app.post("/api/analysis/open")
 def analysis_open(req: FolderReq) -> dict[str, Any]:
     p = _project()
@@ -1458,6 +1502,7 @@ class ReviewSave(BaseModel):
     folder: str
     decisions: dict[str, str] = Field(default_factory=dict)
     added: list[AddedEvent] = Field(default_factory=list, max_length=500)
+    types: dict[str, str] = Field(default_factory=dict)
     reviewer: str = ""
 
 
@@ -1465,7 +1510,14 @@ class ReviewSave(BaseModel):
 def review_save(req: ReviewSave) -> dict[str, Any]:
     p = _project()
     try:
-        review.save_decisions(p, req.folder, req.decisions, [a.model_dump() for a in req.added], req.reviewer)
+        review.save_decisions(
+            p,
+            req.folder,
+            req.decisions,
+            [a.model_dump() for a in req.added],
+            req.reviewer,
+            req.types,
+        )
     except ValueError as exc:
         raise _bad(exc) from exc
     d = _review_detail(p, req.folder)
@@ -1498,6 +1550,43 @@ class FolderOnly(BaseModel):
 _POSE = pose_mod.PoseRunner()
 _POSE.on_done = _BACKUP.touch
 _POSE_TRAIN = pose_train.PoseTrainRunner()
+
+
+@app.get("/api/pose/models")
+def pose_models_get() -> dict[str, Any]:
+    with _LOCK:
+        proj = _STATE["project"]
+    eng = ana_engine.find_engine()
+    eng_dir = eng.folder if eng else None
+    pdir = proj.folder if proj else None
+    custom_l = pose_mod.custom_model_setting("ladder")
+    custom_h = pose_mod.custom_model_setting("hotpad")
+    return {
+        "active": {
+            "ladder": pose_mod.resolve_model_info(eng_dir, "static", pdir),
+            "hotpad": pose_mod.resolve_model_info(eng_dir, "hotpad", pdir),
+        },
+        "custom": {
+            "ladder": str(custom_l) if custom_l else "",
+            "hotpad": str(custom_h) if custom_h else "",
+        },
+        "recommended_dir": str(pose_mod.models_dir()),
+        "discovered": pose_mod.discover_pose_models(pdir, eng_dir),
+    }
+
+
+class PoseModelReq(BaseModel):
+    kind: str = "ladder"
+    path: str = ""
+
+
+@app.put("/api/pose/models")
+def pose_models_put(req: PoseModelReq) -> dict[str, Any]:
+    try:
+        pose_mod.save_custom_model(req.kind, req.path)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    return pose_models_get()
 
 
 @app.get("/api/review/pose")
