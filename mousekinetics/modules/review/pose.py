@@ -430,6 +430,7 @@ class PoseRunner:
         end: float = 0.0,
         mode: Optional[str] = None,
         runs_only: bool = False,
+        high_accuracy: bool = False,
     ) -> tuple[str, list[str]]:
         eff_mode = mode or detect_mode(folder, video)
         model, _ = resolve_model(engine_folder, eff_mode, folder)
@@ -465,6 +466,8 @@ class PoseRunner:
                 cmd += ["--reg", str(reg)]
             if ev_csv:
                 cmd += ["--events", str(ev_csv)]
+        if high_accuracy:
+            cmd.append("--high-accuracy")
         return eff_mode, cmd
 
     def _run_one_sync(self, engine_folder: Path, key: str, cmd: list[str]) -> tuple[int, list[str]]:
@@ -500,10 +503,11 @@ class PoseRunner:
         end: float = 0.0,
         mode: Optional[str] = None,
         runs_only: bool = False,
+        high_accuracy: bool = False,
     ) -> None:
         if self.busy():
             raise ValueError("egy testhelyzet-számítás már fut; várd meg")
-        _, cmd = self._build_cmd(python, engine_folder, folder, video, start, end, mode, runs_only)
+        _, cmd = self._build_cmd(python, engine_folder, folder, video, start, end, mode, runs_only, high_accuracy)
         key = str(folder)
         with self.lock:
             self.jobs[key] = {"state": "fut", "done": 0, "total": 0, "message": "Indul…"}
@@ -528,6 +532,7 @@ class PoseRunner:
         engine_folder: Path,
         items: list[tuple[Path, Path, str]],
         runs_only: bool = False,
+        high_accuracy: bool = False,
     ) -> None:
         if self.busy():
             raise ValueError("egy testhelyzet-számítás már fut; várd meg")
@@ -535,7 +540,8 @@ class PoseRunner:
             raise ValueError("Nincs feldolgozható állat (hiányzó videó, vagy mindegyik kész).")
         cmds: list[tuple[Path, str, list[str]]] = []
         for folder, video, label in items:
-            _, cmd = self._build_cmd(python, engine_folder, folder, video, runs_only=runs_only)
+            _, cmd = self._build_cmd(python, engine_folder, folder, video, runs_only=runs_only,
+                                     high_accuracy=high_accuracy)
             cmds.append((folder, label, cmd))
         with self.lock:
             self._cancel_batch = False

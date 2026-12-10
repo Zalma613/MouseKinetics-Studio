@@ -199,7 +199,7 @@ function setRailOpen(open) {
 }
 
 /* ---------------------------------------------------------------- navigation */
-function showPage(name) {
+function showPage(name, opts = {}) {
   if (lockReason(name)) return;
   setRailOpen(false);
   for (const btn of document.querySelectorAll(".step, .mob-tab")) {
@@ -213,7 +213,13 @@ function showPage(name) {
   const titleEl = $("mobilePageTitle");
   if (titleEl) titleEl.textContent = (STEP_INFO[name] && STEP_INFO[name].label) || "Főmenü";
   for (const page of document.querySelectorAll(".page")) page.classList.toggle("hidden", page.id !== `page-${name}`);
-  window.scrollTo(0, 0);
+  const foldEl = opts && opts.openFold ? $(opts.openFold) : null;
+  if (foldEl) {
+    if (foldEl.tagName === "DETAILS") foldEl.open = true;
+    requestAnimationFrame(() => foldEl.scrollIntoView({ behavior: "smooth", block: "start" }));
+  } else {
+    window.scrollTo(0, 0);
+  }
   if (name === "home") loadHomeSummary();
   else if (state.project) loadHomeSummary();
   if (name === "felvetel") pollRec();
@@ -1581,6 +1587,9 @@ function renderEngine(r) {
     return;
   }
   updateRunButton();
+  if ($("secEngine") && (!r.found || (an.missing && an.missing.length) || inst.state === "fut" || inst.state === "hiba" || (r.engine && !r.engine.bundled))) {
+    $("secEngine").open = true;
+  }
 }
 
 async function loadVideos() {
@@ -1625,6 +1634,7 @@ function renderVideos(r) {
   fillSelect($("selVidSession"), [{ value: "", label: "Mind" }, ...sessions.map((k) => ({ value: k, label: sessionLabel(k) }))]);
   fillSelect($("selKindLetra"), (r.kinds.letra || []).map((k) => ({ value: k.value, label: k.label })));
   renderVideoTable();
+  if ($("foldVideoImport") && (!r.items || !r.items.length)) $("foldVideoImport").open = true;
 }
 
 function visibleVideos() {
@@ -3112,6 +3122,7 @@ async function pollPoseBatch() {
   try {
     const b = await (await api("/api/review/pose/batch")).json();
     const running = b.state === "fut";
+    if ($("foldPoseBatch") && running) $("foldPoseBatch").open = true;
     $("btnPoseBatch").disabled = running;
     $("btnPoseBatchCancel").classList.toggle("hidden", !running);
     setStatus("stPoseBatch", b.message || "", b.state === "hiba" ? "error" : (b.state === "kész" ? "ok" : undefined));
@@ -3256,7 +3267,8 @@ function bindPose() {
   $("btnPoseRun").addEventListener("click", async () => {
     try {
       const runs_only = $("chkPoseRunsOnly").checked;
-      ps.data = await (await api("/api/review/pose", { method: "POST", body: JSON.stringify({ folder: rv.cur.folder, runs_only }) })).json();
+      const high_accuracy = Boolean($("chkPoseHighAcc") && $("chkPoseHighAcc").checked);
+      ps.data = await (await api("/api/review/pose", { method: "POST", body: JSON.stringify({ folder: rv.cur.folder, runs_only, high_accuracy }) })).json();
       renderPoseState();
       ps.poll = setTimeout(() => loadPose(rv.cur.folder), 1500);
     } catch (err) {
@@ -3268,7 +3280,12 @@ function bindPose() {
     try {
       await (await api("/api/review/pose/batch", {
         method: "POST",
-        body: JSON.stringify({ folders, runs_only: $("chkPoseBatchRuns").checked, only_missing: $("chkPoseBatchMissing").checked }),
+        body: JSON.stringify({
+          folders,
+          runs_only: $("chkPoseBatchRuns").checked,
+          only_missing: $("chkPoseBatchMissing").checked,
+          high_accuracy: Boolean($("chkPoseBatchHighAcc") && $("chkPoseBatchHighAcc").checked),
+        }),
       })).json();
       pollPoseBatch();
     } catch (err) {
@@ -3756,7 +3773,7 @@ function bindCompare() {
 }
 
 /* ---------------------------------------------------------------- statistics */
-const sx = { data: null, timer: null };
+const sx = { data: null, timer: null, rungProfile: null };
 const FIG_LABELS = {
   hotpad_kaplan_meier: "Hotpad: Kaplan–Meier görbék", letra_hiba_hoterkep: "Létra: hibák helye",
 };
@@ -3767,11 +3784,137 @@ function fmtP(v) {
   return x < 0.001 ? "< 0,001" : x.toFixed(3).replace(".", ",");
 }
 
+async function loadRungProfile() {
+  const sum = $("rungProfileSummary");
+  if (!sum) return;
+  const useRev = $("chkStatReview") ? $("chkStatReview").checked : true;
+  if ($("lnkRungCsv")) $("lnkRungCsv").href = `/api/stats/rung-profile.csv?use_review=${useRev ? 1 : 0}`;
+  try {
+    sx.rungProfile = await (await api(`/api/stats/rung-profile?use_review=${useRev ? 1 : 0}`)).json();
+    renderRungProfile(sx.rungProfile);
+  } catch (_) {
+    sum.innerHTML = "";
+  }
+}
+
+function renderRungProfile(d) {
+  const sum = $("rungProfileSummary");
+  const hmBox = $("rungHeatmapBox");
+  const hsBox = $("rungHotspots");
+  const pawBox = $("pawBreakdownBox");
+  const empty = $("rungEmpty");
+  const noRungs = $("rungNoRungsNote");
+  if (!d || !sum) return;
+  sum.innerHTML = "";
+  const tot = d.totals || {};
+  if (d.ready) {
+    sum.appendChild(el("span", { className: "qc-pill", textContent: `${tot.runs || 0} futás · ${tot.total_paw || 0} mancshiba` }));
+    if (tot.total_paw > 0) {
+      const fp = Math.round((100 * (tot.forepaw || 0)) / tot.total_paw);
+      const hp = Math.round((100 * (tot.hindpaw || 0)) / tot.total_paw);
+      if (fp || hp) sum.appendChild(el("span", { className: "qc-pill", textContent: `Mellső ${fp}% · Hátsó ${hp}%` }));
+    }
+  }
+  if ($("secRungHeatmap") && d.ready && (tot.total_paw || 0) > 0) $("secRungHeatmap").open = true;
+
+  empty.classList.toggle("hidden", Boolean(d.ready));
+  if (!d.ready) {
+    hmBox.classList.add("hidden");
+    hsBox.classList.add("hidden");
+    pawBox.classList.add("hidden");
+    noRungs.classList.add("hidden");
+    return;
+  }
+
+  const showRungs = Boolean(d.has_rungs && d.rungs && d.rungs.length);
+  noRungs.classList.toggle("hidden", showRungs);
+  hmBox.classList.toggle("hidden", !showRungs);
+  hsBox.classList.toggle("hidden", !(showRungs && d.hotspots && d.hotspots.length));
+
+  if (showRungs) {
+    const metric = ($("selRungMetric") && $("selRungMetric").value) || "per_run";
+    const maxVal = Math.max(metric === "count" ? (d.max_count || 0) : (d.max_per_run || 0), 0.001);
+    hsBox.innerHTML = "";
+    hsBox.appendChild(el("strong", { textContent: "Legkritikusabb fokok:" }));
+    for (const h of d.hotspots || []) {
+      hsBox.appendChild(el("span", { className: "qc-pill", textContent: `${h.rung}. fok: ${h.count} db (${fmtNumHu(h.per_run)}/futás)` }));
+    }
+
+    hmBox.innerHTML = "";
+    const tbl = el("table", { className: "rung-hm-table" });
+    const thead = el("thead");
+    const hr = el("tr");
+    hr.appendChild(el("th", { className: "rung-row-lbl", textContent: "Csoport · Alkalom" }));
+    for (const rId of d.rungs) hr.appendChild(el("th", { textContent: String(rId) }));
+    hr.appendChild(el("th", { textContent: "Össz." }));
+    thead.appendChild(hr);
+    tbl.appendChild(thead);
+
+    const tbody = el("tbody");
+    for (const row of d.heatmap || []) {
+      const tr = el("tr");
+      tr.appendChild(el("td", { className: "rung-row-lbl", textContent: `${row.group} · ${row.session} (n=${row.animals})` }));
+      for (const rId of d.rungs) {
+        const k = String(rId);
+        const val = metric === "count" ? (row.counts[k] || 0) : (row.per_run[k] || 0);
+        const cnt = row.counts[k] || 0;
+        const pct = Math.min(82, Math.round((val / maxVal) * 82));
+        const td = el("td", {
+          className: "rung-cell",
+          textContent: cnt ? (metric === "count" ? String(cnt) : fmtNumHu(Number(val.toFixed(2)))) : "·",
+          title: `${row.group} · ${row.session} — ${rId}. fok: ${cnt} hiba (${fmtNumHu(row.per_run[k] || 0)}/futás)`,
+        });
+        if (cnt > 0) td.style.background = `color-mix(in srgb, var(--danger) ${Math.max(14, pct)}%, var(--surface))`;
+        tr.appendChild(td);
+      }
+      tr.appendChild(el("td", { textContent: String(row.total_faults) }));
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+    hmBox.appendChild(tbl);
+  }
+
+  const pb = d.paw_breakdown || [];
+  pawBox.classList.toggle("hidden", !pb.length);
+  if (pb.length) {
+    const bars = $("pawBars");
+    const tbody = $("tblPawBreakdown").tBodies[0];
+    bars.innerHTML = "";
+    tbody.innerHTML = "";
+    for (const r of pb) {
+      const brow = el("div", { className: "paw-bar-row" });
+      brow.appendChild(el("span", { textContent: `${r.group} · ${r.session}` }));
+      const stack = el("div", { className: "paw-stack-bar" });
+      if (r.fore_pct > 0) stack.appendChild(el("span", { className: "paw-seg-fore", style: `width: ${r.fore_pct}%`, title: `Mellső: ${r.forepaw} (${r.fore_pct}%)` }));
+      if (r.hind_pct > 0) stack.appendChild(el("span", { className: "paw-seg-hind", style: `width: ${r.hind_pct}%`, title: `Hátsó: ${r.hindpaw} (${r.hind_pct}%)` }));
+      if (r.gen_pct > 0) stack.appendChild(el("span", { className: "paw-seg-gen", style: `width: ${r.gen_pct}%`, title: `Egyéb: ${r.general_paw} (${r.gen_pct}%)` }));
+      brow.appendChild(stack);
+      brow.appendChild(el("span", { className: "mono", textContent: `${r.forepaw} / ${r.hindpaw} / ${r.general_paw}` }));
+      bars.appendChild(brow);
+
+      const tr = el("tr");
+      tr.append(
+        el("td", { textContent: r.group }),
+        el("td", { textContent: r.session }),
+        el("td", { textContent: String(r.animals) }),
+        el("td", { textContent: String(r.runs) }),
+        el("td", { textContent: `${r.forepaw} (${fmtNumHu(r.fore_pct)}%)` }),
+        el("td", { textContent: `${r.hindpaw} (${fmtNumHu(r.hind_pct)}%)` }),
+        el("td", { textContent: String(r.general_paw) }),
+        el("td", { textContent: fmtNumHu(r.total_paw_per_run) }),
+        el("td", { textContent: String(r.nose) }),
+      );
+      tbody.appendChild(tr);
+    }
+  }
+}
+
 async function loadStats() {
   try {
     sx.data = await (await api("/api/stats")).json();
     renderStats();
     loadStatQualityCheck();
+    loadRungProfile();
     if (sx.data.runner.state === "fut") pollStats();
   } catch (err) {
     setStatus("stStat", err.message, "error");
@@ -3797,6 +3940,7 @@ function renderStatQualityCheck(d) {
   const list = $("lstStatQC");
   sum.innerHTML = "";
   const counts = d.counts || {};
+  if ($("secStatQC")) $("secStatQC").open = Boolean(counts.error || counts.warn);
   if (d.ok) {
     sum.appendChild(el("span", { className: "qc-pill", textContent: "✓ Minden rendben — indítható a statisztika" }));
     sum.lastChild.dataset.sev = "ok";
@@ -4012,6 +4156,9 @@ async function pollStats() {
 
 function bindStats() {
   for (const id of ["selStatColor", "selStatFacet", "chkStatReview", "selStatCov"]) $(id).addEventListener("change", saveStatSettings);
+  if ($("chkStatReview")) $("chkStatReview").addEventListener("change", loadRungProfile);
+  if ($("selRungMetric")) $("selRungMetric").addEventListener("change", () => sx.rungProfile && renderRungProfile(sx.rungProfile));
+  if ($("btnRungRefresh")) $("btnRungRefresh").addEventListener("click", loadRungProfile);
   if ($("btnStatQC")) $("btnStatQC").addEventListener("click", loadStatQualityCheck);
   $("btnStatRun").addEventListener("click", async () => {
     try {
@@ -4376,9 +4523,128 @@ function bindAudit() {
 }
 
 /* ---------------------------------------------------------------- export */
-const ex = { timer: null, folder: null };
+const ORIGIN_PLOT_LABELS = {
+  line_err: "Idősoros vonaldiagram",
+  bar_err: "Oszlopdiagram",
+  box_jitter: "Boxplot / pontok",
+  before_after: "Előtte–Utána",
+  raw_wide: "Nyers tábla",
+};
+const ORIGIN_SUM_LABELS = {
+  mean_sem: "Átlag ± SEM",
+  mean_sd: "Átlag ± SD",
+  median_iqr: "Medián ± IQR",
+};
+const ORIGIN_STAT_LABELS = {
+  auto: "Automatikus statisztika",
+  parametric: "Paraméteres próba",
+  nonparametric: "Nem-paraméteres próba",
+  none: "Statisztika nélkül",
+};
+
+function defaultOriginOpts() {
+  return {
+    plots: ["line_err"],
+    summary: "mean_sem",
+    stat_test: "auto",
+    include_individual: true,
+    include_stats_table: true,
+    include_script: true,
+  };
+}
+
+function loadOriginOpts() {
+  const def = defaultOriginOpts();
+  try {
+    const raw = JSON.parse(localStorage.getItem("mks-origin-opts") || "null");
+    if (!raw || typeof raw !== "object") return def;
+    const plots = Array.isArray(raw.plots) ? raw.plots.filter((p) => p in ORIGIN_PLOT_LABELS) : def.plots;
+    return {
+      plots: plots.length ? plots : def.plots,
+      summary: raw.summary in ORIGIN_SUM_LABELS ? raw.summary : def.summary,
+      stat_test: raw.stat_test in ORIGIN_STAT_LABELS ? raw.stat_test : def.stat_test,
+      include_individual: raw.include_individual !== false,
+      include_stats_table: raw.include_stats_table !== false,
+      include_script: raw.include_script !== false,
+    };
+  } catch (_) {
+    return def;
+  }
+}
+
+const ex = { timer: null, folder: null, origin: loadOriginOpts() };
+
+function updateOriginSummary() {
+  const bar = $("originConfigBar");
+  const sum = $("originConfigSummary");
+  if (!bar || !sum) return;
+  bar.classList.toggle("hidden", !$("chkExOrigin").checked);
+  const o = ex.origin || defaultOriginOpts();
+  const plotTxt = o.plots.map((p) => ORIGIN_PLOT_LABELS[p] || p).join(", ");
+  const parts = [plotTxt, ORIGIN_SUM_LABELS[o.summary] || o.summary, ORIGIN_STAT_LABELS[o.stat_test] || o.stat_test];
+  if (o.include_script) parts.push(".ogs szkript");
+  sum.textContent = parts.join(" · ");
+}
+
+function openOriginDialog(mode) {
+  const dlg = $("dlgOriginExport");
+  if (!dlg) return;
+  const o = ex.origin || defaultOriginOpts();
+  for (const c of dlg.querySelectorAll('input[name="originPlot"]')) {
+    c.checked = o.plots.includes(c.value);
+  }
+  for (const r of dlg.querySelectorAll('input[name="originSummary"]')) {
+    r.checked = r.value === o.summary;
+  }
+  $("selOriginStat").value = o.stat_test;
+  $("chkOriginIndiv").checked = Boolean(o.include_individual);
+  $("chkOriginStatsTbl").checked = Boolean(o.include_stats_table);
+  $("chkOriginScript").checked = Boolean(o.include_script);
+  $("btnOriginSaveOnly").classList.toggle("hidden", mode !== "config");
+  setStatus("stOriginDlg", "");
+  dlg.showModal();
+}
+
+function readOriginDialog() {
+  const dlg = $("dlgOriginExport");
+  const plots = [...dlg.querySelectorAll('input[name="originPlot"]:checked')].map((c) => c.value);
+  if (!plots.length) {
+    setStatus("stOriginDlg", "Válassz legalább egy grafikon-típust.", "error");
+    return null;
+  }
+  const sumEl = dlg.querySelector('input[name="originSummary"]:checked');
+  const next = {
+    plots,
+    summary: sumEl ? sumEl.value : "mean_sem",
+    stat_test: $("selOriginStat").value || "auto",
+    include_individual: $("chkOriginIndiv").checked,
+    include_stats_table: $("chkOriginStatsTbl").checked,
+    include_script: $("chkOriginScript").checked,
+  };
+  ex.origin = next;
+  try { localStorage.setItem("mks-origin-opts", JSON.stringify(next)); } catch (_) { /* storage unavailable */ }
+  updateOriginSummary();
+  return next;
+}
+
+async function runExportWithOpts(originOpts) {
+  const formats = [["chkExExcel", "excel"], ["chkExOrigin", "origin"], ["chkExFigs", "figures"]].filter(([id]) => $(id).checked).map(([, f]) => f);
+  const body = {
+    formats, use_review: $("chkExReview").checked, width_mm: Number($("selExWidth").value), font_pt: Number($("selExFont").value),
+    figure_formats: [...document.querySelectorAll("[data-figfmt]:checked")].map((c) => c.dataset.figfmt),
+  };
+  if (originOpts) body.origin = originOpts;
+  try {
+    const r = await (await api("/api/export/run", { method: "POST", body: JSON.stringify(body) })).json();
+    renderExRunner(r.runner);
+    pollExport();
+  } catch (err) {
+    setStatus("stEx", err.message, "error");
+  }
+}
 
 async function loadExport() {
+  updateOriginSummary();
   try {
     const r = await (await api("/api/export")).json();
     $("exMissing").classList.toggle("hidden", !r.missing.length);
@@ -4437,20 +4703,30 @@ async function pollExport() {
 }
 
 function bindExport() {
+  updateOriginSummary();
+  $("chkExOrigin").addEventListener("change", updateOriginSummary);
+  $("btnOriginOpts").addEventListener("click", () => openOriginDialog("config"));
   $("btnExRun").addEventListener("click", async () => {
-    const formats = [["chkExExcel", "excel"], ["chkExOrigin", "origin"], ["chkExFigs", "figures"]].filter(([id]) => $(id).checked).map(([, f]) => f);
-    const body = {
-      formats, use_review: $("chkExReview").checked, width_mm: Number($("selExWidth").value), font_pt: Number($("selExFont").value),
-      figure_formats: [...document.querySelectorAll("[data-figfmt]:checked")].map((c) => c.dataset.figfmt),
-    };
-    try {
-      const r = await (await api("/api/export/run", { method: "POST", body: JSON.stringify(body) })).json();
-      renderExRunner(r.runner);
-      pollExport();
-    } catch (err) {
-      setStatus("stEx", err.message, "error");
+    if ($("chkExOrigin").checked) {
+      openOriginDialog("run");
+      return;
     }
+    await runExportWithOpts(null);
   });
+  const dlgOrg = $("dlgOriginExport");
+  if (dlgOrg) {
+    $("btnOriginCancel").addEventListener("click", () => dlgOrg.close());
+    dlgOrg.addEventListener("click", (e) => { if (e.target === dlgOrg) dlgOrg.close(); });
+    $("btnOriginSaveOnly").addEventListener("click", () => {
+      if (readOriginDialog()) dlgOrg.close();
+    });
+    $("btnOriginConfirm").addEventListener("click", async () => {
+      const opts = readOriginDialog();
+      if (!opts) return;
+      dlgOrg.close();
+      await runExportWithOpts(opts);
+    });
+  }
   $("btnExFolder").addEventListener("click", () => ex.folder && openFolder(ex.folder, "stEx"));
   $("btnExInstall").addEventListener("click", async () => {
     $("btnExInstall").disabled = true;
@@ -4476,7 +4752,7 @@ function bindExport() {
 function bind() {
   bindBackup();
   for (const btn of document.querySelectorAll(".step, .mob-tab")) btn.addEventListener("click", () => showPage(btn.dataset.page));
-  for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto));
+  for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto, { openFold: btn.dataset.openFold || "" }));
   if ($("btnMobileMenu")) $("btnMobileMenu").addEventListener("click", () => setRailOpen(!$("appRail").classList.contains("open")));
   if ($("btnCloseRail")) $("btnCloseRail").addEventListener("click", () => setRailOpen(false));
   if ($("railBackdrop")) $("railBackdrop").addEventListener("click", () => setRailOpen(false));
@@ -4962,6 +5238,9 @@ function renderUpdate(u) {
   if ($("btnSettingsInstallUpd")) {
     $("btnSettingsInstallUpd").classList.toggle("hidden", !u.available || (!u.can_auto_install && !busy));
     $("btnSettingsInstallUpd").disabled = busy || st === "opened";
+  }
+  if ($("secUpdateSettings") && (u.available || ["downloading", "installing", "restarting", "error"].includes(st))) {
+    $("secUpdateSettings").open = true;
   }
 }
 

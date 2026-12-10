@@ -61,6 +61,7 @@ from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
 from .modules.review import pose_ai, pose_train, review
 from .modules.stats import quality_check as st_qc
+from .modules.stats import rung_profile as st_rung
 from .modules.stats import stats as st_mod
 
 PKG_DIR = Path(__file__).resolve().parent
@@ -1601,6 +1602,7 @@ class PoseReq(BaseModel):
     start: float = Field(default=0.0, ge=0)
     end: float = Field(default=0.0, ge=0)
     runs_only: bool = False
+    high_accuracy: bool = False
 
 
 @app.post("/api/review/pose")
@@ -1614,7 +1616,8 @@ def review_pose_run(req: PoseReq) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Nem található az elemző motor")
     f = Path(d["folder"])
     try:
-        _POSE.start(engine.python, engine.folder, f, Path(d["video"]), req.start, req.end, runs_only=req.runs_only)
+        _POSE.start(engine.python, engine.folder, f, Path(d["video"]), req.start, req.end,
+                    runs_only=req.runs_only, high_accuracy=req.high_accuracy)
     except ValueError as exc:
         raise _bad(exc) from exc
     return {**pose_mod.state(f), "runner": _POSE.status(str(f)), "batch": _POSE.batch_status()}
@@ -1624,6 +1627,7 @@ class PoseBatchReq(BaseModel):
     folders: list[str] = Field(default_factory=list, max_length=500)
     runs_only: bool = False
     only_missing: bool = True
+    high_accuracy: bool = False
 
 
 @app.get("/api/review/pose/batch")
@@ -1648,7 +1652,8 @@ def review_pose_batch_run(req: PoseBatchReq) -> dict[str, Any]:
             continue
         items.append((f, Path(d["video"]), f"{d['animal']} ({d['session']})"))
     try:
-        _POSE.start_batch(engine.python, engine.folder, items, runs_only=req.runs_only)
+        _POSE.start_batch(engine.python, engine.folder, items, runs_only=req.runs_only,
+                          high_accuracy=req.high_accuracy)
     except ValueError as exc:
         raise _bad(exc) from exc
     return _POSE.batch_status()
@@ -1825,6 +1830,22 @@ def stats_state() -> dict[str, Any]:
 def stats_quality_check() -> dict[str, Any]:
     p = _project()
     return st_qc.run_quality_check(p, _progress_matrix(p))
+
+
+@app.get("/api/stats/rung-profile")
+def stats_rung_profile(use_review: bool = True) -> dict[str, Any]:
+    return st_rung.compute_rung_profile(_project(), use_review=use_review)
+
+
+@app.get("/api/stats/rung-profile.csv")
+def stats_rung_profile_csv(use_review: bool = True) -> Response:
+    prof = st_rung.compute_rung_profile(_project(), use_review=use_review)
+    csv_txt = st_rung.rung_profile_csv(prof)
+    return Response(
+        csv_txt.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="letrafok_hoterkep.csv"'},
+    )
 
 
 class StatsSettings(BaseModel):
@@ -2007,12 +2028,22 @@ def export_state() -> dict[str, Any]:
     return {"missing": missing, "runner": _EXPORT.status(), "files": ex_mod.files(p)}
 
 
+class OriginExportOpts(BaseModel):
+    plots: list[str] = Field(default_factory=lambda: ["line_err"])
+    summary: str = "mean_sem"
+    stat_test: str = "auto"
+    include_individual: bool = True
+    include_stats_table: bool = True
+    include_script: bool = True
+
+
 class ExportReq(BaseModel):
     formats: list[str] = Field(default_factory=list)
     figure_formats: list[str] = Field(default_factory=lambda: ["svg", "pdf", "png"])
     use_review: bool = True
     width_mm: float = 85
     font_pt: float = 8
+    origin: Optional[OriginExportOpts] = None
 
 
 @app.post("/api/export/run")
@@ -2052,6 +2083,7 @@ def export_file(name: str) -> FileResponse:
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     media = {".png": "image/png", ".pdf": "application/pdf", ".svg": "image/svg+xml", ".csv": "text/csv",
+             ".ogs": "text/plain; charset=utf-8",
              ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}.get(f.suffix.lower(), "application/octet-stream")
     return FileResponse(f, media_type=media, filename=f.name,
                         content_disposition_type="inline" if f.suffix.lower() in (".png", ".svg", ".pdf") else "attachment")

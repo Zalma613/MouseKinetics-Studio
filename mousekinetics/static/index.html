@@ -379,9 +379,14 @@
           </div>
         </div>
 
-        <div class="section hidden" id="secBackup">
-          <div>
-            <h2>Biztonsági mentés</h2>
+        <details class="section wide fold-card hidden" id="secBackup">
+          <summary>
+            <div class="fold-head">
+              <h2>Biztonsági mentés</h2>
+              <p class="fold-sub">Automatikus másolat és visszaállítás másik mappából · nem kötelező</p>
+            </div>
+          </summary>
+          <div class="fold-body">
             <p class="lead" id="bkLead">A program magától másolatot tart a projektről egy másik mappában: minden változás után néhány másodperccel, elemzés közben videónként. Beállítani nem kötelező.</p>
             <p class="hint-line" id="bkWhere"></p>
             <p class="summary-line" id="bkLast"></p>
@@ -408,7 +413,7 @@
             <details class="paste" id="bkRestoreBox">
               <summary>Visszaállítás mentésből</summary>
               <p class="hint-line">A mentett projekt egy új, üres mappába kerül, és ott nyílik meg. Az eredeti mappához nem nyúl. A korábbi fájlváltozatok a mentés <span class="mono">_korabbi</span> mappájában vannak, dátum szerint.</p>
-            <div class="table-wrap">
+              <div class="table-wrap">
                 <table class="grid-table" id="tblBackups">
                   <thead><tr><th scope="col">Mentett projekt</th><th scope="col">Utolsó mentés</th><th scope="col">Korábbi változatok</th><th scope="col"><span class="hidden">Visszaállítás</span></th></tr></thead>
                   <tbody></tbody>
@@ -417,8 +422,7 @@
               <p class="hint-line hidden" id="bkNone">Ebben a mentési mappában még nincs mentett projekt.</p>
             </details>
           </div>
-          <div></div>
-        </div>
+        </details>
 
         <nav class="page-foot" aria-label="Következő lépés">
           <button class="btn btn-primary btn-next" type="button" data-goto="elokeszites">Tovább: Előkészítés</button>
@@ -513,9 +517,14 @@
           </figure>
         </div>
 
-        <div class="section">
-          <div>
-            <h2>Fájlnév</h2>
+        <details class="section wide fold-card" id="secFilename">
+          <summary>
+            <div class="fold-head">
+              <h2>Fájlnév</h2>
+              <p class="fold-sub">Ha a kártya lemaradt a felvételről: automatikus fájlnév-összerakó</p>
+            </div>
+          </summary>
+          <div class="fold-body">
             <p class="lead">Ha a kártya lemaradt a felvételről, így nevezd el a videót. Ismétlésnél a próba száma nő: p2, p3.</p>
             <div class="fields">
               <div class="field">
@@ -538,8 +547,7 @@
             <div class="filename-out" id="outName" aria-live="polite">–</div>
             <p class="status" id="stName" role="status"></p>
           </div>
-          <div></div>
-        </div>
+        </details>
 
         <nav class="page-foot" aria-label="Lépések">
           <button class="btn btn-quiet" type="button" data-goto="projekt">Vissza: Projekt</button>
@@ -697,9 +705,14 @@
           </div>
         </div>
 
-        <div class="section hidden" id="secManual">
-          <div>
-            <h2>Kézi indítás</h2>
+        <details class="section wide fold-card hidden" id="secManual">
+          <summary>
+            <div class="fold-head">
+              <h2>Kézi indítás</h2>
+              <p class="fold-sub">Felvétel indítása QR-kártya nélkül</p>
+            </div>
+          </summary>
+          <div class="fold-body">
             <p class="lead">Kártya nélkül is indíthatsz felvételt. A próba sorszámát a program a mappában lévő fájlokból adja.</p>
             <div class="fields">
               <div class="field">
@@ -720,8 +733,7 @@
             </div>
             <p class="status" id="stRecManual" role="status"></p>
           </div>
-          <div></div>
-        </div>
+        </details>
 
         <div class="section wide hidden" id="secRecHistory">
           <div>
@@ -863,9 +875,14 @@
           </div>
         </header>
 
-        <div class="section">
-          <div>
-            <h2>Elemző motor</h2>
+        <details class="section wide fold-card" id="secEngine">
+          <summary>
+            <div class="fold-head">
+              <h2>Elemző motor</h2>
+              <p class="fold-sub">Beépített MouseAnalyzer · GPU / csomagok / egyéni útvonal</p>
+            </div>
+          </summary>
+          <div class="fold-body">
             <p class="lead" id="engineLead">A program a beépített MouseAnalyzer-elemzőkkel dolgozik, külön telepítés nélkül.</p>
             <dl class="facts hidden" id="engineFacts"></dl>
             <div class="notice hidden" id="engineMissing">
@@ -895,28 +912,32 @@
               </div>
             </details>
           </div>
-          <div></div>
-        </div>
+        </details>
 
         <div class="section wide">
           <div>
             <h2>Videók</h2>
             <p class="lead">A Felvétel lépés videói maguktól megjelennek. Behúzhatsz ide videókat, vagy hozzáadhatod a külső mappájukat.</p>
-            <div class="dropzone" id="dropImport" tabindex="0" role="button" aria-label="Videók behúzása vagy tallózása">
-              <strong>Húzd ide a videófájlokat (vagy kattints a tallózáshoz)</strong>
-              <span class="hint">A program a fájlnévből vagy a felvétel eleji ID-kártyából automatikusan párosítja az állatot és az alkalmat.</span>
-              <input type="file" id="inpImportFiles" accept=".mov,.mp4,.m4v,.avi,.mkv,.mts,.m2ts" multiple class="hidden">
-            </div>
-            <div class="import-defaults">
-              <label>Alapértelmezett teszt <select id="selImportTest"></select></label>
-              <label>Alapértelmezett alkalom <select id="selImportSession"></select></label>
-            </div>
-            <p class="status" id="stImport" role="status"></p>
-            <ul class="source-list" id="lstSources"></ul>
-            <div class="actions" style="margin-top: 0">
-              <button class="btn" type="button" id="btnAddSource">Mappa hozzáadása</button>
-              <button class="btn btn-quiet" type="button" id="btnRescan">Frissítés</button>
-            </div>
+            <details class="sub-fold" id="foldVideoImport">
+              <summary>Videók behúzása vagy külső mappa hozzáadása</summary>
+              <div style="margin-top: var(--s3)">
+                <div class="dropzone" id="dropImport" tabindex="0" role="button" aria-label="Videók behúzása vagy tallózása">
+                  <strong>Húzd ide a videófájlokat (vagy kattints a tallózáshoz)</strong>
+                  <span class="hint">A program a fájlnévből vagy a felvétel eleji ID-kártyából automatikusan párosítja az állatot és az alkalmat.</span>
+                  <input type="file" id="inpImportFiles" accept=".mov,.mp4,.m4v,.avi,.mkv,.mts,.m2ts" multiple class="hidden">
+                </div>
+                <div class="import-defaults">
+                  <label>Alapértelmezett teszt <select id="selImportTest"></select></label>
+                  <label>Alapértelmezett alkalom <select id="selImportSession"></select></label>
+                </div>
+                <p class="status" id="stImport" role="status"></p>
+                <ul class="source-list" id="lstSources"></ul>
+                <div class="actions" style="margin-top: 0">
+                  <button class="btn" type="button" id="btnAddSource">Mappa hozzáadása</button>
+                  <button class="btn btn-quiet" type="button" id="btnRescan">Frissítés</button>
+                </div>
+              </div>
+            </details>
             <div class="fields filters">
               <div class="field">
                 <label for="selVidTest">Teszt</label>
@@ -998,9 +1019,14 @@
           </div>
         </div>
 
-        <div class="section wide" id="secImportResults">
-          <div>
-            <h2>Meglévő MouseAnalyzer-eredmények importálása</h2>
+        <details class="section wide fold-card" id="secImportResults">
+          <summary>
+            <div class="fold-head">
+              <h2>Meglévő MouseAnalyzer-eredmények importálása</h2>
+              <p class="fold-sub">Korábban elemzett Egyed_* mappák betöltése közvetlen Átnézéshez / Statisztikához</p>
+            </div>
+          </summary>
+          <div class="fold-body">
             <p class="lead">Ha már korábban kielemeztél felvételeket a MouseAnalyzerrel, itt beimportálhatod az eredménymappát (<code>Egyed_*_eredmenyek</code> vagy <code>Egyed_*_hotpad</code>), és rögtön folytathatod az Átnézéssel vagy a Statisztikával.</p>
             <div class="fields">
               <div class="field span-2">
@@ -1044,7 +1070,7 @@
             </div>
             <p class="status" id="stImpRes" role="status"></p>
           </div>
-        </div>
+        </details>
 
         <div class="section wide hidden" id="secResults">
           <div>
@@ -1096,13 +1122,17 @@
                 </select>
               </div>
             </div>
-            <div class="pose-batch-bar" id="poseBatchBar">
-              <button class="btn" type="button" id="btnPoseBatch">Összes látható állat testhelyzete</button>
-              <label><input type="checkbox" id="chkPoseBatchRuns" checked> Csak a futásoknál (gyorsabb)</label>
-              <label><input type="checkbox" id="chkPoseBatchMissing" checked> Csak ahol még nincs</label>
-              <button class="btn btn-quiet hidden" type="button" id="btnPoseBatchCancel">Leállítás</button>
-              <span class="status" id="stPoseBatch" role="status"></span>
-            </div>
+            <details class="sub-fold" id="foldPoseBatch" style="margin-bottom: var(--s3)">
+              <summary>Kötegelt testhelyzet-számítás (több állat egyszerre)</summary>
+              <div class="pose-batch-bar" id="poseBatchBar" style="margin-top: var(--s2); margin-bottom: 0">
+                <button class="btn" type="button" id="btnPoseBatch">Összes látható állat testhelyzete</button>
+                <label><input type="checkbox" id="chkPoseBatchRuns" checked> Csak a futásoknál (gyorsabb)</label>
+                <label><input type="checkbox" id="chkPoseBatchMissing" checked> Csak ahol még nincs</label>
+                <label title="512 px zoom, tükrözéses TTA, tisztán AI mód (sziluett-pótlás nélkül) és pontonkénti kiugrás-szűrés"><input type="checkbox" id="chkPoseBatchHighAcc"> Nagy pontosságú mód</label>
+                <button class="btn btn-quiet hidden" type="button" id="btnPoseBatchCancel">Leállítás</button>
+                <span class="status" id="stPoseBatch" role="status"></span>
+              </div>
+            </details>
             <div class="table-wrap">
               <table class="grid-table clickable" id="tblRevSubjects">
                 <thead><tr><th scope="col">Állat</th><th scope="col">Teszt</th><th scope="col">Alkalom</th><th scope="col">Futások</th>
@@ -1224,11 +1254,12 @@
                   <div class="pose-bar">
                     <button class="btn" type="button" id="btnPoseRun">Testhelyzet számítása</button>
                     <label><input type="checkbox" id="chkPoseRunsOnly" checked> Csak a futásoknál</label>
+                    <label title="512 px zoom, tükrözéses TTA, tisztán AI mód (sziluett-pótlás nélkül) és pontonkénti kiugrás-szűrés"><input type="checkbox" id="chkPoseHighAcc"> Nagy pontosságú mód</label>
                     <label><input type="checkbox" id="chkPoseShow" checked> Rárajzolás a videóra</label>
                     <label><input type="checkbox" id="chkPoseEdit"> Javítás egérrel</label>
                     <label class="hidden" id="lblPosePoint">Hiányzó pont: <select id="selPosePoint"></select></label>
                     <span class="pose-model-pill hidden" id="poseModelBadge"></span>
-                    <button class="btn btn-quiet btn-xs" type="button" data-goto="beallitasok">Modell cseréje →</button>
+                    <button class="btn btn-quiet btn-xs" type="button" data-goto="beallitasok" data-open-fold="secPoseModels">Modell cseréje →</button>
                   </div>
                   <p class="hint-line hidden" id="poseEditHint">Húzd a pontot a helyére (közben nagyító mutatja a képpontokat). Ha egy pont hiányzik, válaszd ki fent, és kattints oda. Dupla kattintás egy kézzel javított ponton: visszaáll a számított helyre.</p>
                   <p class="status" id="stPose" role="status"></p>
@@ -1249,7 +1280,7 @@
                         <div class="actions" style="margin-top: var(--s2)">
                           <button class="btn" type="button" id="btnPoseAICur">Aktuális képkocka ellenőrzése (AI vision)</button>
                           <button class="btn btn-quiet" type="button" id="btnPoseAISuspect">Gyanús képkockák ellenőrzése (AI vision, max. 8)</button>
-                          <button class="btn btn-quiet" type="button" data-goto="beallitasok">AI vision beállítások →</button>
+                          <button class="btn btn-quiet" type="button" data-goto="beallitasok" data-open-fold="secAiSettings">AI vision beállítások →</button>
                         </div>
                         <p class="status" id="stPoseAI" role="status"></p>
                       </div>
@@ -1308,21 +1339,72 @@
           <button class="btn" type="button" data-goto="elemzes">Ugrás az Elemzés lépésre</button>
         </div>
 
-        <div class="section wide" id="secStatQC">
-          <div>
+        <details class="section wide fold-card" id="secStatQC">
+          <summary>
+            <div class="fold-head">
+              <h2>Adatminőség-ellenőrzés</h2>
+              <p class="fold-sub">Hiányzó mérések, ellenőrizetlen események, kalibráció és kiugró értékek</p>
+            </div>
+            <div class="fold-right">
+              <div class="qc-summary" id="statQCSummary"></div>
+            </div>
+          </summary>
+          <div class="fold-body">
             <div class="qc-head">
-              <div>
-                <h2>Adatminőség-ellenőrzés</h2>
-                <p class="lead">Gyors ellenőrzés statisztika előtt: hiányzó mérések, ellenőrizetlen események, kamera-elmozdulás és kiugró értékek.</p>
-              </div>
-              <div class="qc-head-actions">
-                <div class="qc-summary" id="statQCSummary"></div>
-                <button class="btn btn-quiet" type="button" id="btnStatQC">Újraellenőrzés</button>
-              </div>
+              <p class="lead" style="margin: 0">Automatikus elő-audit a statisztika lefuttatása előtt.</p>
+              <button class="btn btn-quiet" type="button" id="btnStatQC">Újraellenőrzés</button>
             </div>
             <div class="qc-list" id="lstStatQC"></div>
           </div>
-        </div>
+        </details>
+
+        <details class="section wide fold-card" id="secRungHeatmap">
+          <summary>
+            <div class="fold-head">
+              <h2>Létrafok-hőtérkép és mellső / hátsó mancs bontás</h2>
+              <p class="fold-sub">Fokra pontos hiba-sűrűség csoportonként és a mellső vs. hátsó mancs hibák aránya</p>
+            </div>
+            <div class="fold-right">
+              <div class="qc-summary" id="rungProfileSummary"></div>
+            </div>
+          </summary>
+          <div class="fold-body">
+            <div class="rung-toolbar">
+              <label>Érték:
+                <select id="selRungMetric" style="width: auto">
+                  <option value="per_run" selected>Hibák / futás</option>
+                  <option value="count">Összes hiba (db)</option>
+                </select>
+              </label>
+              <button class="btn btn-quiet" type="button" id="btnRungRefresh">Frissítés</button>
+              <a class="btn" id="lnkRungCsv" href="/api/stats/rung-profile.csv?use_review=1" download>OriginPro CSV letöltése</a>
+            </div>
+            <p class="empty hidden" id="rungEmpty">Még nincs elemezhető létra-adat a projektben.</p>
+            <p class="hint-line hidden" id="rungNoRungsNote">Fok-azonosító (<code>Letrafok_ID</code>) jelenleg csak kalibrált vagy újabb felvételekből érhető el; a mellső / hátsó mancs bontás lent látható.</p>
+            <div class="rung-hotspots hidden" id="rungHotspots"></div>
+            <div class="rung-hm-wrap hidden" id="rungHeatmapBox"></div>
+
+            <div class="hidden" id="pawBreakdownBox" style="margin-top: var(--s4)">
+              <h3 class="side-h">Mellső vs. hátsó mancs hibabontás</h3>
+              <div class="paw-legend">
+                <span><i class="paw-dot paw-seg-fore"></i> Mellső mancs</span>
+                <span><i class="paw-dot paw-seg-hind"></i> Hátsó mancs</span>
+                <span><i class="paw-dot paw-seg-gen"></i> Általános mancs / csúszás</span>
+              </div>
+              <div class="paw-bars" id="pawBars"></div>
+              <div class="table-wrap" style="margin-top: var(--s3)">
+                <table class="grid-table" id="tblPawBreakdown">
+                  <thead><tr>
+                    <th scope="col">Csoport</th><th scope="col">Alkalom</th><th scope="col">Állatok</th><th scope="col">Futások</th>
+                    <th scope="col">Mellső (db / %)</th><th scope="col">Hátsó (db / %)</th><th scope="col">Egyéb mancs</th>
+                    <th scope="col">Összes mancs / futás</th><th scope="col">Orr lenézés</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </details>
 
         <div class="section wide">
           <div>
@@ -1575,6 +1657,10 @@
               <legend>Formátumok</legend>
               <label><input type="checkbox" id="chkExExcel" checked> Excel-munkafüzet: állatok, létrafutások, állatátlagok, hotpad, átnézés, napló, statisztika és jegyzőkönyv külön lapokon, számként, szűrővel</label>
               <label><input type="checkbox" id="chkExOrigin" checked> OriginPro-táblák: mutatónként egy CSV, sorban az állatok, oszlopban a mérési alkalmak, Long Name / Units / Comments fejléccel</label>
+              <div class="origin-config-bar" id="originConfigBar">
+                <span id="originConfigSummary">Idősoros vonaldiagram · Átlag ± SEM · Automatikus statisztika · .ogs szkript</span>
+                <button class="btn btn-quiet btn-xs" type="button" id="btnOriginOpts">Grafikon és statisztika beállítása…</button>
+              </div>
               <label><input type="checkbox" id="chkExFigs" checked> Ábrák cikkhez: csoportátlag ± SEM a mérési alkalmak között, halványan minden állat</label>
             </fieldset>
             <div class="fields" style="margin-top: var(--s4)">
@@ -1640,39 +1726,62 @@
 
         <div class="section">
           <div>
-            <h2>AI vision (külső modell pózellenőrzéshez)</h2>
-            <p class="lead">Ha megadsz egy külső AI-szolgáltatót (OpenAI, Anthropic Claude, Google Gemini vagy helyi Ollama / OpenAI-kompatibilis szerver), az Átnézés lépésben ránéz a képkockákra és pontosítja a testpontokat.</p>
-            <div class="fields">
-              <div class="field">
-                <label for="selAiProvider">Szolgáltató</label>
-                <select id="selAiProvider"></select>
+            <h2>Megjelenés és nyelv</h2>
+            <p class="lead">Választható elrendezés és színséma, világos/sötét mód és nyelv.</p>
+            <div class="settings-switch-row">
+              <div>
+                <p class="field-lbl">Téma</p>
+                <div class="theme-switch" role="group" aria-label="Megjelenés">
+                  <button type="button" data-theme-choice="light" aria-pressed="false">Világos</button>
+                  <button type="button" data-theme-choice="dark" aria-pressed="false">Sötét</button>
+                  <button type="button" data-theme-choice="system" aria-pressed="false">Rendszer</button>
+                </div>
               </div>
-              <div class="field">
-                <label for="inpAiModel">Modell</label>
-                <input type="text" id="inpAiModel" list="dlAiModels" autocomplete="off">
-                <datalist id="dlAiModels"></datalist>
-              </div>
-              <div class="field hidden" id="fldAiBaseUrl">
-                <label for="inpAiBaseUrl">API alapcím (URL)</label>
-                <input type="url" id="inpAiBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off">
-              </div>
-              <div class="field">
-                <label for="inpAiKey">API-kulcs</label>
-                <input type="password" id="inpAiKey" placeholder="sk-..." autocomplete="off">
+              <div>
+                <p class="field-lbl">Nyelv</p>
+                <div class="theme-switch" role="group" aria-label="Felület nyelve">
+                  <button type="button" data-ui-lang="en" aria-pressed="true" data-no-i18n>English</button>
+                  <button type="button" data-ui-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
+                </div>
               </div>
             </div>
-            <div class="actions">
-              <button class="btn btn-primary" type="button" id="btnAiSave">Beállítások mentése</button>
-              <button class="btn btn-quiet hidden" type="button" id="btnAiClear">Kulcs törlése</button>
-              <span class="status" id="stAiConfig" role="status"></span>
+            <div style="margin-top: var(--s4)">
+              <p class="field-lbl">Felület stílusa és elrendezése</p>
+              <div class="skin-grid" role="group" aria-label="Felület stílusa">
+                <button type="button" class="skin-card" data-skin-choice="studio" aria-pressed="true">
+                  <span class="skin-wire skin-wire-studio" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+                  <strong>Modern Stúdió</strong>
+                  <small>Bal oldali sáv · klasszikus elrendezés</small>
+                </button>
+                <button type="button" class="skin-card" data-skin-choice="clinical" aria-pressed="false">
+                  <span class="skin-wire skin-wire-clinical" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+                  <strong>Profi Orvosi</strong>
+                  <small>Felső navigációs sáv · orvosi kék</small>
+                </button>
+                <button type="button" class="skin-card" data-skin-choice="lab" aria-pressed="false">
+                  <span class="skin-wire skin-wire-lab" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+                  <strong>Labor / Műszer</strong>
+                  <small>Keskeny sáv · nagy adatsűrűség</small>
+                </button>
+                <button type="button" class="skin-card" data-skin-choice="soft" aria-pressed="false">
+                  <span class="skin-wire skin-wire-soft" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+                  <strong>Lágy / Klasszikus</strong>
+                  <small>Lebegő sáv · kímélő tónusok</small>
+                </button>
+              </div>
             </div>
           </div>
           <div></div>
         </div>
 
-        <div class="section" id="secPoseModels">
-          <div>
-            <h2>Póz-modell (saját YOLO-pose .pt)</h2>
+        <details class="section wide fold-card" id="secPoseModels">
+          <summary>
+            <div class="fold-head">
+              <h2>Póz-modell (saját YOLO-pose .pt)</h2>
+              <p class="fold-sub">Egyéni modell betallózása vagy kiválasztása a gépről</p>
+            </div>
+          </summary>
+          <div class="fold-body">
             <p class="lead">Válaszd ki a saját előtanított Ultralytics YOLO-pose (<code>.pt</code>) modelledet létrára (9 pont) vagy hotpadra (8 pont), vagy másold be az ajánlott mappába, hogy automatikusan megjelenjen lent.</p>
             <p class="hint-line">Ajánlott mappa: <code id="poseModelRecDir">~/.mousekinetics/models</code></p>
             <div class="model-active-row" id="poseModelActiveRow"></div>
@@ -1703,62 +1812,52 @@
             </div>
             <div class="model-list" id="lstPoseModels"></div>
           </div>
-          <div></div>
-        </div>
+        </details>
 
-        <div class="section">
-          <div>
-            <h2>Megjelenés és nyelv</h2>
-            <p class="lead">Választható színséma, felületi stílus, világos/sötét mód és nyelv.</p>
-            <div class="settings-switch-row">
-              <div>
-                <p class="field-lbl">Téma</p>
-                <div class="theme-switch" role="group" aria-label="Megjelenés">
-                  <button type="button" data-theme-choice="light" aria-pressed="false">Világos</button>
-                  <button type="button" data-theme-choice="dark" aria-pressed="false">Sötét</button>
-                  <button type="button" data-theme-choice="system" aria-pressed="false">Rendszer</button>
-                </div>
+        <details class="section wide fold-card" id="secAiSettings">
+          <summary>
+            <div class="fold-head">
+              <h2>AI vision (külső modell pózellenőrzéshez)</h2>
+              <p class="fold-sub">OpenAI, Claude, Gemini vagy helyi Ollama API-kulcs</p>
+            </div>
+          </summary>
+          <div class="fold-body">
+            <p class="lead">Ha megadsz egy külső AI-szolgáltatót (OpenAI, Anthropic Claude, Google Gemini vagy helyi Ollama / OpenAI-kompatibilis szerver), az Átnézés lépésben ránéz a képkockákra és pontosítja a testpontokat.</p>
+            <div class="fields">
+              <div class="field">
+                <label for="selAiProvider">Szolgáltató</label>
+                <select id="selAiProvider"></select>
               </div>
-              <div>
-                <p class="field-lbl">Nyelv</p>
-                <div class="theme-switch" role="group" aria-label="Felület nyelve">
-                  <button type="button" data-ui-lang="en" aria-pressed="true" data-no-i18n>English</button>
-                  <button type="button" data-ui-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
-                </div>
+              <div class="field">
+                <label for="inpAiModel">Modell</label>
+                <input type="text" id="inpAiModel" list="dlAiModels" autocomplete="off">
+                <datalist id="dlAiModels"></datalist>
+              </div>
+              <div class="field hidden" id="fldAiBaseUrl">
+                <label for="inpAiBaseUrl">API alapcím (URL)</label>
+                <input type="url" id="inpAiBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="inpAiKey">API-kulcs</label>
+                <input type="password" id="inpAiKey" placeholder="sk-..." autocomplete="off">
               </div>
             </div>
-            <div style="margin-top: var(--s4)">
-              <p class="field-lbl">Felület stílusa</p>
-              <div class="skin-grid" role="group" aria-label="Felület stílusa">
-                <button type="button" class="skin-card" data-skin-choice="studio" aria-pressed="true">
-                  <span class="skin-swatch" style="background: linear-gradient(135deg, #18181b 50%, #5bc0be 50%)"></span>
-                  <strong>Modern Stúdió</strong>
-                  <small>Letisztult munkaállomás · türkiz</small>
-                </button>
-                <button type="button" class="skin-card" data-skin-choice="clinical" aria-pressed="false">
-                  <span class="skin-swatch" style="background: linear-gradient(135deg, #0b1220 50%, #0b6bcb 50%)"></span>
-                  <strong>Profi Orvosi</strong>
-                  <small>Klinikai kontraszt · orvosi kék</small>
-                </button>
-                <button type="button" class="skin-card" data-skin-choice="lab" aria-pressed="false">
-                  <span class="skin-swatch" style="background: linear-gradient(135deg, #161816 50%, #10b981 50%)"></span>
-                  <strong>Labor / Műszer</strong>
-                  <small>Kompakt, nagy adatsűrűség</small>
-                </button>
-                <button type="button" class="skin-card" data-skin-choice="soft" aria-pressed="false">
-                  <span class="skin-swatch" style="background: linear-gradient(135deg, #f6f4ef 50%, #4f46e5 50%)"></span>
-                  <strong>Lágy / Klasszikus</strong>
-                  <small>Kímélő tónusok hosszú munkához</small>
-                </button>
-              </div>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnAiSave">Beállítások mentése</button>
+              <button class="btn btn-quiet hidden" type="button" id="btnAiClear">Kulcs törlése</button>
+              <span class="status" id="stAiConfig" role="status"></span>
             </div>
           </div>
-          <div></div>
-        </div>
+        </details>
 
-        <div class="section">
-          <div>
-            <h2>Telefon / Wi-Fi elérés</h2>
+        <details class="section wide fold-card" id="secNetSettings">
+          <summary>
+            <div class="fold-head">
+              <h2>Telefon / Wi-Fi elérés</h2>
+              <p class="fold-sub">Helyi Wi-Fi QR-kód és telefonos app (PWA) telepítése</p>
+            </div>
+          </summary>
+          <div class="fold-body">
             <p class="lead">A telefonos elérés kapcsolóját a gép asztali indítóablakában tudod bekapcsolni (TELEFON / WI-FI → BE). Bekapcsolt állapotban ugyanezen a Wi-Fi hálózaton az alábbi címmel érhető el a felület.</p>
             <p class="status" id="stNetInfo" role="status"></p>
             <div class="net-card hidden" id="netCard">
@@ -1775,12 +1874,16 @@
               </div>
             </div>
           </div>
-          <div></div>
-        </div>
+        </details>
 
-        <div class="section">
-          <div>
-            <h2>Frissítések</h2>
+        <details class="section wide fold-card" id="secUpdateSettings">
+          <summary>
+            <div class="fold-head">
+              <h2>Frissítések</h2>
+              <p class="fold-sub">Új kiadás keresése a GitHubon, letöltés és telepítés</p>
+            </div>
+          </summary>
+          <div class="fold-body">
             <p class="lead">Új kiadás keresése a GitHubon, majd letöltés és telepítés egy kattintással.</p>
             <p class="status" id="stSettingsUpd" role="status"></p>
             <div class="actions">
@@ -1788,8 +1891,7 @@
               <button class="btn btn-primary hidden" type="button" id="btnSettingsInstallUpd">Letöltés és telepítés</button>
             </div>
           </div>
-          <div></div>
-        </div>
+        </details>
       </section>
     </main>
 
@@ -1842,6 +1944,73 @@
     <p class="lead" id="pwaGuideLead">Az alkalmazás így teljes képernyőn, saját ikonnal nyílik meg a telefonodról.</p>
     <ol class="pwa-steps" id="lstPwaSteps"></ol>
     <p class="hint-line" id="pwaGuideNote"></p>
+  </dialog>
+  <dialog class="keys-dialog origin-dialog" id="dlgOriginExport" aria-labelledby="hOriginDlg">
+    <div class="keys-dlg-head">
+      <h2 id="hOriginDlg">OriginPro export beállítása</h2>
+      <button class="btn btn-quiet" type="button" id="btnOriginCancel">Bezárás</button>
+    </div>
+    <p class="lead" style="margin: 0">Válaszd ki, milyen grafikon-elrendezésű táblázatokkal és statisztikával készüljön el az OriginPro export.</p>
+
+    <div class="origin-opt-group">
+      <span class="origin-opt-title">1. Milyen grafikon(ok)hoz készüljön tábla?</span>
+      <div class="origin-plot-grid">
+        <label class="origin-plot-card">
+          <input type="checkbox" name="originPlot" value="line_err" checked>
+          <div><strong>Idősoros vonaldiagram</strong><span>X: alkalmak, Y + hibasáv (yEr±) csoportonként</span></div>
+        </label>
+        <label class="origin-plot-card">
+          <input type="checkbox" name="originPlot" value="bar_err">
+          <div><strong>Oszlopdiagram hibasávval</strong><span>Csoportok × alkalmak csoportosítva (Y + yEr±)</span></div>
+        </label>
+        <label class="origin-plot-card">
+          <input type="checkbox" name="originPlot" value="box_jitter">
+          <div><strong>Boxplot / Violin + pontok</strong><span>Egyedi állatértékek minden csoport–alkalomhoz</span></div>
+        </label>
+        <label class="origin-plot-card">
+          <input type="checkbox" name="originPlot" value="before_after">
+          <div><strong>Előtte–Utána páros</strong><span>Első vs. utolsó alkalom + Delta és Delta %</span></div>
+        </label>
+        <label class="origin-plot-card">
+          <input type="checkbox" name="originPlot" value="raw_wide">
+          <div><strong>Klasszikus nyers tábla</strong><span>Sorban az állatok, oszlopban az alkalmak</span></div>
+        </label>
+      </div>
+    </div>
+
+    <div class="origin-opt-group">
+      <span class="origin-opt-title">2. Összesítő érték és hibasáv</span>
+      <div class="origin-summary-row">
+        <label class="origin-pill-radio"><input type="radio" name="originSummary" value="mean_sem" checked> Átlag ± SEM</label>
+        <label class="origin-pill-radio"><input type="radio" name="originSummary" value="mean_sd"> Átlag ± SD</label>
+        <label class="origin-pill-radio"><input type="radio" name="originSummary" value="median_iqr"> Medián ± IQR</label>
+      </div>
+    </div>
+
+    <div class="origin-opt-group">
+      <label for="selOriginStat">3. Statisztikai próba</label>
+      <select id="selOriginStat">
+        <option value="auto" selected>Automatikus (normalitás szerint paraméteres / nem-paraméteres)</option>
+        <option value="parametric">Paraméteres (Welch t / ANOVA / páros t-próba)</option>
+        <option value="nonparametric">Nem-paraméteres (Mann–Whitney / Kruskal–Wallis / Wilcoxon)</option>
+        <option value="none">Csak leíró statisztika (próba nélkül)</option>
+      </select>
+    </div>
+
+    <div class="origin-opt-group">
+      <span class="origin-opt-title">4. Csatolt fájlok</span>
+      <fieldset class="checks">
+        <label><input type="checkbox" id="chkOriginIndiv" checked> Egyedi állatadatok táblázata is készüljön (*_raw.csv)</label>
+        <label><input type="checkbox" id="chkOriginStatsTbl" checked> Statisztikai összefoglaló tábla (p, FDR q, szignifikancia)</label>
+        <label><input type="checkbox" id="chkOriginScript" checked> OriginPro automatikus grafikon-szkript (origin_grafikonok.ogs)</label>
+      </fieldset>
+    </div>
+
+    <p class="status" id="stOriginDlg" role="status"></p>
+    <div class="origin-dlg-actions">
+      <button class="btn btn-quiet hidden" type="button" id="btnOriginSaveOnly">Beállítások mentése</button>
+      <button class="btn btn-primary" type="button" id="btnOriginConfirm">Export indítása</button>
+    </div>
   </dialog>
   <script src="/static/i18n_en.js"></script>
   <script src="/static/i18n.js"></script>

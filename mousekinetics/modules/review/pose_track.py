@@ -33,6 +33,7 @@ LADDER_ENGINE_KEYS = [
     "spine_mid", "hip_pt", "hind_paw_pt", "tail_base", "tail_tip",
 ]
 HOTPAD_POINTS = ["orr", "bal_ful", "jobb_ful", "nyak", "hat_kozep", "bal_csipo", "jobb_csipo", "farokto"]
+HOTPAD_FLIP_PAIRS = ((1, 2), (5, 6))
 POINTS = LADDER_POINTS  # backward-compatible alias
 
 
@@ -357,6 +358,54 @@ def _extract_yolo_pose_best(
     return (bx, by, bw, bh), best_score, pts
 
 
+def _merge_flip_kpts(
+    kpts1: Optional[np.ndarray],
+    kpts2_flipped: Optional[np.ndarray],
+    sub_w: int,
+    bbox_xywh: Optional[tuple[float, float, float, float]],
+    offset: tuple[int, int] = (0, 0),
+    flip_pairs: tuple[tuple[int, int], ...] = (),
+) -> Optional[np.ndarray]:
+    """Reflects horizontal-flip keypoints back and merges with original via confidence-weighted average."""
+    if kpts2_flipped is None:
+        return kpts1
+    n_pts = len(kpts2_flipped)
+    unflipped = np.full((n_pts, 3), np.nan, dtype=np.float64)
+    perm = list(range(n_pts))
+    for a, b in flip_pairs:
+        if 0 <= a < n_pts and 0 <= b < n_pts:
+            perm[a], perm[b] = perm[b], perm[a]
+    ox, oy = offset
+    for dst_k in range(n_pts):
+        src_k = perm[dst_k]
+        fx, fy, fc = float(kpts2_flipped[src_k, 0]), float(kpts2_flipped[src_k, 1]), float(kpts2_flipped[src_k, 2])
+        if np.isfinite(fx) and np.isfinite(fy) and np.isfinite(fc) and fc > 0.0:
+            unflipped[dst_k] = [float(sub_w - 1) - fx + ox, fy + oy, fc]
+    if kpts1 is None:
+        return unflipped
+
+    bw = float(bbox_xywh[2]) if bbox_xywh else float(sub_w)
+    bh = float(bbox_xywh[3]) if bbox_xywh else float(sub_w)
+    max_dist = max(24.0, 0.25 * max(bw, bh))
+    out = np.full((n_pts, 3), np.nan, dtype=np.float64)
+    for k in range(n_pts):
+        x1, y1, c1 = float(kpts1[k, 0]), float(kpts1[k, 1]), float(kpts1[k, 2])
+        x2, y2, c2 = float(unflipped[k, 0]), float(unflipped[k, 1]), float(unflipped[k, 2])
+        ok1 = np.isfinite(x1) and np.isfinite(y1) and np.isfinite(c1) and c1 > 0.0
+        ok2 = np.isfinite(x2) and np.isfinite(y2) and np.isfinite(c2) and c2 > 0.0
+        if ok1 and ok2:
+            if math.hypot(x1 - x2, y1 - y2) <= max_dist:
+                wsum = c1 + c2
+                out[k] = [(c1 * x1 + c2 * x2) / wsum, (c1 * y1 + c2 * y2) / wsum, 0.5 * wsum]
+            else:
+                out[k] = [x1, y1, c1] if c1 >= c2 else [x2, y2, c2]
+        elif ok1:
+            out[k] = [x1, y1, c1]
+        elif ok2:
+            out[k] = [x2, y2, c2]
+    return out
+
+
 def _run_zoom_pose(
     yolo_model: Any,
     device: str,
@@ -365,6 +414,8 @@ def _run_zoom_pose(
     imgsz: int = 320,
     conf: float = 0.15,
     n_pts: int = 9,
+    tta_flip: bool = False,
+    flip_pairs: tuple[tuple[int, int], ...] = (),
 ) -> tuple[Optional[tuple[int, int, int, int]], float, Optional[np.ndarray]]:
     sub, (ox, oy) = _roi_zoom_crop(img_bgr, bbox_xywh)
     if sub is None:
@@ -373,7 +424,15 @@ def _run_zoom_pose(
     res = yolo_model.predict(sub, conf=conf, imgsz=imgsz, device=device, verbose=False)
     if not res:
         return None, 0.0, None
-    return _extract_yolo_pose_best(res[0], (ox, oy), n_pts, iw, ih)
+    box, bconf, kpts = _extract_yolo_pose_best(res[0], (ox, oy), n_pts, iw, ih)
+    if tta_flip and kpts is not None:
+        sub_h, sub_w = sub.shape[:2]
+        res_f = yolo_model.predict(cv2.flip(sub, 1), conf=conf, imgsz=imgsz, device=device, verbose=False)
+        if res_f:
+            _, fconf, fkpts = _extract_yolo_pose_best(res_f[0], (0, 0), n_pts, sub_w, sub_h)
+            kpts = _merge_flip_kpts(kpts, fkpts, sub_w, bbox_xywh, offset=(ox, oy), flip_pairs=flip_pairs)
+            bconf = max(bconf, 0.5 * (bconf + fconf))
+    return box, bconf, kpts
 
 
 def _tiled_detect_pose(
@@ -384,6 +443,7 @@ def _tiled_detect_pose(
     conf: float = 0.15,
     zoom_imgsz: int = 320,
     n_pts: int = 9,
+    tta_flip: bool = False,
 ) -> tuple[Optional[tuple[int, int, int, int]], float, Optional[np.ndarray]]:
     """Detect mouse across wide ROIs using overlapping horizontal tiles, then refine with RoI Zoom."""
     ih, iw = img_bgr.shape[:2]
@@ -408,7 +468,7 @@ def _tiled_detect_pose(
 
     if box is not None:
         z_box, z_conf, z_kpts = _run_zoom_pose(
-            yolo_model, device, img_bgr, box, imgsz=zoom_imgsz, conf=conf, n_pts=n_pts
+            yolo_model, device, img_bgr, box, imgsz=zoom_imgsz, conf=conf, n_pts=n_pts, tta_flip=tta_flip
         )
         if z_box is not None and z_kpts is not None:
             valid_z = int(np.count_nonzero(np.nan_to_num(z_kpts[:, 2], nan=0.0) >= 0.18))
@@ -461,7 +521,14 @@ def _to_engine_pose_dict(
     return parsed
 
 
-def _make_headless_tracker(mt: Any, model_path: str, device: str, zoom_imgsz: int) -> tuple[Any, Any]:
+def _make_headless_tracker(
+    mt: Any,
+    model_path: str,
+    device: str,
+    zoom_imgsz: int,
+    tta_flip: bool = False,
+    tile_imgsz: int = 640,
+) -> tuple[Any, Any]:
     """Builds a lightweight headless PerVideoIDTrackerApp + synchronous RoI-Zoom YOLO locator."""
     from ultralytics import YOLO  # noqa: PLC0415
 
@@ -484,7 +551,8 @@ def _make_headless_tracker(mt: Any, model_path: str, device: str, zoom_imgsz: in
             box, bconf, kpts = None, 0.0, None
             if previous_bbox is not None:
                 box, bconf, kpts = _run_zoom_pose(
-                    self.yolo_model, self.device, crop_bgr, previous_bbox, imgsz=zoom_imgsz, conf=0.15, n_pts=9
+                    self.yolo_model, self.device, crop_bgr, previous_bbox, imgsz=zoom_imgsz, conf=0.15, n_pts=9,
+                    tta_flip=tta_flip,
                 )
                 if box is not None and kpts is not None:
                     n_ok = int(np.count_nonzero(np.nan_to_num(kpts[:, 2], nan=0.0) >= 0.18))
@@ -492,7 +560,8 @@ def _make_headless_tracker(mt: Any, model_path: str, device: str, zoom_imgsz: in
                         box = None
             if box is None:
                 box, bconf, kpts = _tiled_detect_pose(
-                    self.yolo_model, self.device, crop_bgr, imgsz=640, conf=0.15, zoom_imgsz=zoom_imgsz, n_pts=9
+                    self.yolo_model, self.device, crop_bgr, imgsz=tile_imgsz, conf=0.15, zoom_imgsz=zoom_imgsz,
+                    n_pts=9, tta_flip=tta_flip,
                 )
             self.last_float_pose = (getattr(self, "_active_frame_idx", -1), box, bconf, kpts)
             pose_dict = _to_engine_pose_dict(box, kpts, rw, rh)
@@ -541,8 +610,9 @@ def _hybrid_ladder_kpts(
     rw: int,
     rh: int,
     min_conf: float,
+    pure_ai: bool = False,
 ) -> np.ndarray:
-    """Fuses RoI-Zoom YOLO float keypoints with MouseTracker anatomical silhouette joints."""
+    """Fuses RoI-Zoom YOLO float keypoints with MouseTracker anatomical silhouette joints (unless pure_ai=True)."""
     out = np.full((9, 3), np.nan, dtype=np.float64)
     bx, by, bw, bh = bbox if bbox is not None else (0, 0, rw, rh)
     max_reach_x = max(54.0, bw * 0.55)
@@ -555,6 +625,11 @@ def _hybrid_ladder_kpts(
         if y_ok and bbox is not None:
             if yx < bx - max_reach_x * 0.6 or yx > bx + bw + max_reach_x * 0.6 or yy < by - 40 or yy > by + bh + 60:
                 y_ok = False
+
+        if pure_ai:
+            if y_ok:
+                out[k] = [yx + ox, yy + oy, yc]
+            continue
 
         apt = anat.get(eng_key) if anat is not None else None
         a_ok = apt is not None
@@ -575,7 +650,7 @@ def _hybrid_ladder_kpts(
     return out
 
 
-def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True) -> np.ndarray:
+def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True, high_accuracy: bool = False) -> np.ndarray:
     """Rejects isolated 1-frame spikes/teleports, bridges short gaps (<= 5 frames), and gently smooths."""
     n_frames, n_pts, _ = kpts_arr.shape
     if n_frames < 3:
@@ -622,6 +697,32 @@ def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True) -> np.ndarray
             if d_prev > 2.0 * body_scale and d_next > 2.0 * body_scale and d_nbr < 1.2 * body_scale:
                 out[i] = np.nan
                 has_det[i] = False
+
+    # 1b. High-accuracy per-keypoint spike & anatomical outlier filter
+    if high_accuracy:
+        for k in range(n_pts):
+            for i in range(1, n_frames - 1):
+                if np.isfinite(out[i - 1, k, 0]) and np.isfinite(out[i, k, 0]) and np.isfinite(out[i + 1, k, 0]):
+                    d_prev = math.hypot(out[i, k, 0] - out[i - 1, k, 0], out[i, k, 1] - out[i - 1, k, 1])
+                    d_next = math.hypot(out[i, k, 0] - out[i + 1, k, 0], out[i, k, 1] - out[i + 1, k, 1])
+                    d_nbr = math.hypot(out[i + 1, k, 0] - out[i - 1, k, 0], out[i + 1, k, 1] - out[i - 1, k, 1])
+                    if d_prev > 0.55 * body_scale and d_next > 0.55 * body_scale and d_nbr < 0.35 * body_scale:
+                        out[i, k] = np.nan
+        if n_pts >= 8:
+            for i in range(n_frames):
+                anc = [k for k in (2, 4, 5) if np.isfinite(out[i, k, 0])]
+                if len(anc) < 2:
+                    anc = [k for k in range(n_pts) if np.isfinite(out[i, k, 0])]
+                if len(anc) < 2:
+                    continue
+                ax = float(np.median([out[i, k, 0] for k in anc]))
+                ay = float(np.median([out[i, k, 1] for k in anc]))
+                for k in range(n_pts):
+                    if not np.isfinite(out[i, k, 0]):
+                        continue
+                    lim = (1.65 if k == 8 else 1.35) * body_scale
+                    if math.hypot(out[i, k, 0] - ax, out[i, k, 1] - ay) > lim:
+                        out[i, k] = np.nan
 
     # 2. Linearly bridge short gaps (<= 5 frames) within continuous tracks
     max_gap = 5
@@ -673,8 +774,18 @@ def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True) -> np.ndarray
                 while j < n_frames and valid[j]:
                     j += 1
                 if j - i >= 5:
-                    out[i:j, k, 0] = _sg5(out[i:j, k, 0])
-                    out[i:j, k, 1] = _sg5(out[i:j, k, 1])
+                    rx = out[i:j, k, 0].copy()
+                    ry = out[i:j, k, 1].copy()
+                    sx = _sg5(rx)
+                    sy = _sg5(ry)
+                    if high_accuracy and k in (3, 6):
+                        hi_c = out[i:j, k, 2] >= 0.65
+                        w = np.where(hi_c, 0.55, 1.0)
+                        out[i:j, k, 0] = w * sx + (1.0 - w) * rx
+                        out[i:j, k, 1] = w * sy + (1.0 - w) * ry
+                    else:
+                        out[i:j, k, 0] = sx
+                        out[i:j, k, 1] = sy
                 i = max(i + 1, j)
 
     return out
@@ -700,7 +811,10 @@ def _run_static_ladder(
         do_deinterlace = False
         deint_fn = lambda f: f  # noqa: E731
 
-    tracker, locator = _make_headless_tracker(mt, args.model, device, args.zoom_imgsz)
+    tracker, locator = _make_headless_tracker(
+        mt, args.model, device, args.zoom_imgsz, tta_flip=bool(args.tta),
+        tile_imgsz=(768 if args.high_accuracy else 640),
+    )
     roi = _parse_roi(args.roi, W, H)
     calib_p = _parse_calib_params(args.calib_params)
 
@@ -861,11 +975,13 @@ def _run_static_ladder(
                                 move_dir=move_dir, crop=crop, skin_map=skin_map, stream_id="pose", frame_idx=idx, ai_max_age=2,
                             )
                             row_kpts = _hybrid_ladder_kpts(
-                                anat, f_kpts, bbox, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf
+                                anat, f_kpts, bbox, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf,
+                                pure_ai=bool(args.pure_ai),
                             )
-                        elif f_box is not None and f_kpts is not None and f_conf >= 0.35 and _passes_mouse_appearance(crop, f_box):
+                        elif f_box is not None and f_kpts is not None and f_conf >= (0.25 if args.pure_ai else 0.35) and _passes_mouse_appearance(crop, f_box):
                             row_kpts = _hybrid_ladder_kpts(
-                                None, f_kpts, f_box, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf
+                                None, f_kpts, f_box, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf,
+                                pure_ai=bool(args.pure_ai),
                             )
                             last_bbox_local = f_box
                             miss_count = 0
@@ -892,7 +1008,7 @@ def _run_static_ladder(
     meta = {
         "kivagas": f"{v_rx},{v_ry},{v_rw},{v_rh}",
         "mod": "static",
-        "motor": "MouseTracker + RoI Zoom",
+        "motor": "MouseTracker + RoI Zoom" + (" (High Accuracy)" if args.high_accuracy else ""),
         "pontok": ",".join(LADDER_POINTS),
     }
     arr = np.stack(kpts_list, axis=0) if kpts_list else np.zeros((0, 9, 3), dtype=np.float64)
@@ -959,7 +1075,8 @@ def _run_moving_ladder(
 
                 if det is None and prev_bbox is not None and miss_count <= 4 and yolo_model is not None:
                     z_box, z_conf, z_kpts = _run_zoom_pose(
-                        yolo_model, detector.device, frame, prev_bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9
+                        yolo_model, detector.device, frame, prev_bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9,
+                        tta_flip=bool(args.tta),
                     )
                     if z_box is not None and z_kpts is not None and z_conf >= 0.25 and _passes_mouse_appearance(frame, z_box):
                         if (not rail_est.initialized) or abs((z_box[1] + z_box[3]) - rail_est.rail_y_at(z_box[0] + z_box[2] * 0.5)) <= 0.22 * H:
@@ -986,10 +1103,18 @@ def _run_moving_ladder(
                     z_kpts = det.get("_zoom_kpts")
                     if z_kpts is None and yolo_model is not None:
                         z_box, z_conf, z_kpts = _run_zoom_pose(
-                            yolo_model, detector.device, frame, bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9
+                            yolo_model, detector.device, frame, bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9,
+                            tta_flip=bool(args.tta),
                         )
                         if z_box is None or z_kpts is None:
                             z_kpts = None
+                    elif args.tta and yolo_model is not None:
+                        _, _, z_kpts_tta = _run_zoom_pose(
+                            yolo_model, detector.device, frame, bbox, imgsz=args.zoom_imgsz, conf=0.15, n_pts=9,
+                            tta_flip=True,
+                        )
+                        if z_kpts_tta is not None:
+                            z_kpts = z_kpts_tta
                     det_kpts = det.get("keypoints") or {}
                     merged_kpts = np.full((9, 3), np.nan, dtype=np.float64)
                     n_real = 0
@@ -1001,7 +1126,7 @@ def _run_moving_ladder(
                         if np.isfinite(merged_kpts[k, 0]) and merged_kpts[k, 2] >= args.min_conf:
                             n_real += 1
 
-                    anat = mce._build_full_anatomy_from_det(det, W, H) if n_real >= 4 else None
+                    anat = None if args.pure_ai else (mce._build_full_anatomy_from_det(det, W, H) if n_real >= 4 else None)
                     for k, name in enumerate(LADDER_ENGINE_KEYS):
                         if np.isfinite(merged_kpts[k, 0]) and merged_kpts[k, 2] >= args.min_conf:
                             row_kpts[k] = merged_kpts[k]
@@ -1040,7 +1165,7 @@ def _run_moving_ladder(
     meta = {
         "kivagas": f"0,0,{W},{H}",
         "mod": "moving",
-        "motor": "MovingCamera + RoI Zoom",
+        "motor": "MovingCamera + RoI Zoom" + (" (High Accuracy)" if args.high_accuracy else ""),
         "pontok": ",".join(LADDER_POINTS),
     }
     arr = np.stack(kpts_list, axis=0) if kpts_list else np.zeros((0, 9, 3), dtype=np.float64)
@@ -1112,6 +1237,7 @@ def _run_hotpad(
                 active_indices = [i for i, sk in enumerate(skip_flags) if not sk]
                 batch_out = [np.full((n_pts, 3), np.nan, dtype=np.float64) for _ in batch_frames]
 
+                hp_imgsz = 448 if args.high_accuracy else 320
                 if active_indices:
                     crops, origins = [], []
                     for bi in active_indices:
@@ -1120,7 +1246,11 @@ def _run_hotpad(
                         )
                         crops.append(c_img)
                         origins.append(org)
-                    results = model.predict(crops, imgsz=320, conf=0.10, verbose=False, device=dev)
+                    results = model.predict(crops, imgsz=hp_imgsz, conf=0.10, verbose=False, device=dev)
+                    results_flip = (
+                        model.predict([cv2.flip(c, 1) for c in crops], imgsz=hp_imgsz, conf=0.10, verbose=False, device=dev)
+                        if args.tta else []
+                    )
 
                     missed_local = []
                     for off, res in enumerate(results):
@@ -1130,14 +1260,22 @@ def _run_hotpad(
                             missed_local.append(bi)
                             continue
                         ox, oy = origins[off]
+                        k1 = np.full((n_pts, 3), np.nan, dtype=np.float64)
                         for k in range(n_pts):
                             kc = float(row[k, 2])
                             if kc >= args.min_conf and row[k, 0] > 0 and row[k, 1] > 0:
-                                batch_out[bi][k] = [
+                                k1[k] = [
                                     float(np.clip(row[k, 0] + ox, 0.0, float(W - 1))),
                                     float(np.clip(row[k, 1] + oy, 0.0, float(H - 1))),
                                     kc,
                                 ]
+                        if args.tta and off < len(results_flip):
+                            rf = hpe._extract_best_yolo_row(results_flip[off])
+                            if rf is not None:
+                                k1 = _merge_flip_kpts(
+                                    k1, rf, crops[off].shape[1], batch_boxes[bi], offset=(ox, oy), flip_pairs=HOTPAD_FLIP_PAIRS
+                                )
+                        batch_out[bi] = k1
 
                     if missed_local:
                         fb_imgs, fb_orgs = [], []
@@ -1147,7 +1285,7 @@ def _run_hotpad(
                             )
                             fb_imgs.append(c_fb)
                             fb_orgs.append(org_fb)
-                        res_fb = model.predict(fb_imgs, imgsz=320, conf=0.15, verbose=False, device=dev)
+                        res_fb = model.predict(fb_imgs, imgsz=hp_imgsz, conf=0.15, verbose=False, device=dev)
                         for off, res in enumerate(res_fb):
                             bi = missed_local[off]
                             row = hpe._extract_best_yolo_row(res)
@@ -1175,7 +1313,7 @@ def _run_hotpad(
     meta = {
         "kivagas": f"{px},{py},{pw},{ph}",
         "mod": "hotpad",
-        "motor": "Hotpad YOLO-Pose",
+        "motor": "Hotpad YOLO-Pose" + (" (High Accuracy)" if args.high_accuracy else ""),
         "pontok": ",".join(HOTPAD_POINTS),
     }
     arr = np.stack(kpts_list, axis=0) if kpts_list else np.zeros((0, n_pts, 3), dtype=np.float64)
@@ -1211,7 +1349,15 @@ def main() -> None:
     ap.add_argument("--intervals", default="", help="JSON [[t0, t1], ...] intervals to track")
     ap.add_argument("--reg", default="", help="Path to *_ladder_registration.json for moving-camera mm output")
     ap.add_argument("--events", default="", help="Path to *_letra_hibak.csv for moving-camera gate alignment")
+    ap.add_argument("--high-accuracy", action="store_true", help="512px zoom, flip-TTA, pure-AI & spike filtering")
+    ap.add_argument("--tta", action="store_true", help="Horizontal-flip TTA on zoom crops")
+    ap.add_argument("--pure-ai", action="store_true", help="Disable heuristic silhouette/bbox limb fallbacks")
     args = ap.parse_args()
+    if args.high_accuracy:
+        args.zoom_imgsz = max(args.zoom_imgsz, 512)
+        args.min_conf = max(args.min_conf, 0.25)
+        args.tta = True
+        args.pure_ai = True
 
     cap = cv2.VideoCapture(args.video)
     if not cap.isOpened():
@@ -1238,7 +1384,10 @@ def main() -> None:
         cap.release()
 
     pts_names = meta["pontok"].split(",")
-    processed = _postprocess_tracks(raw_arr, smooth=not args.no_smooth) if len(raw_arr) else raw_arr
+    processed = (
+        _postprocess_tracks(raw_arr, smooth=not args.no_smooth, high_accuracy=bool(args.high_accuracy))
+        if len(raw_arr) else raw_arr
+    )
 
     tmp = args.out + ".tmp"
     with open(tmp, "w", newline="", encoding="utf-8") as fh:

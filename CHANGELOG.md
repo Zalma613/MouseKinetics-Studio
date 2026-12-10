@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.11
+- **Layout-changing UI styles (`styles.css`, `index.html`)**: Each visual theme preset now adapts the desktop structure as well — *Modern Studio* (classic left sidebar), *Profi Orvosi* (horizontal top navigation bar + multi-column forms), *Labor / Műszer* (compact 192 px high-density workbench with tabular metrics), and *Lágy / Klasszikus* (floating rounded sidebar + airy centered layout) — with wireframe previews in Settings
+- **Collapsible secondary & import panels (`index.html`, `app.js`)**: Clean fold-cards (`details.fold-card` / `sub-fold`) collapse secondary/advanced sections (Results import, Backup, Engine setup, Video drop/sources, Filename builder, Manual start, Batch pose, Pre-stats audit, and Settings sections) while auto-opening when attention is needed
+- **Pre-export OriginPro configurator (`index.html`, `app.js`, `export.py`, `run_export.py`)**: Prompts before OriginPro export to choose chart-ready table layouts (`line_err`, `bar_err`, `box_jitter`, `before_after`, `raw_wide`), summary/error metric (`SEM`, `SD`, `IQR`), statistical test (`auto`, `parametric`, `nonparametric`, `none`), descriptive/inferential summary CSVs (with BH `q_FDR` and significance stars), and an automated `origin_grafikonok.ogs` LabTalk script
+- **Rung Error Heatmap & Forepaw/Hindpaw breakdown (`rung_profile.py`, `app.py`, `app.js`, `run_export.py`)**: Per-rung fault density heatmap (`Letrafok_ID`), top hotspot rungs, stacked forepaw/hindpaw/general-paw percentage breakdown in Statistics, and OriginPro-ready CSV export
+- **High-accuracy pose tracking mode (`pose_track.py`, `pose.py`, `app.js`)**: Optional toggle for 512 px RoI-zoom, horizontal-flip TTA averaging, pure-AI keypoint output without silhouette heuristics, and per-keypoint spike & anatomical outlier filtering
+
 ## v1.8.10
 - **Pose-overlay frame & timestamp sync fix (`pose_track.py`, `app.js`)**: Eliminated skeleton lag behind the mouse when using "Runs only" (`chkPoseRunsOnly`) or keyframe-seeked H.264/HEVC/MTS videos by introducing a frame-exact `_SequentialVideoReader` (`grab()`/`read()` from frame 0 with monotonic PTS fallback), matching overlays by nearest `Ido_mp` timestamp (`poseFrameIndexFor`), and syncing playback redraws via `requestVideoFrameCallback` (`meta.mediaTime`)
 

@@ -17,14 +17,39 @@ OUT_DIR = "export"
 RUNNER = Path(__file__).with_name("run_export.py")
 PACKAGES = {"openpyxl": "openpyxl", "matplotlib": "matplotlib"}
 FORMATS = ("excel", "origin", "figures")
+ORIGIN_PLOTS = ("line_err", "bar_err", "box_jitter", "before_after", "raw_wide")
+ORIGIN_SUMMARY = ("mean_sem", "mean_sd", "median_iqr")
+ORIGIN_STATS = ("auto", "parametric", "nonparametric", "none")
+
+
+def clean_origin_settings(raw: Any) -> dict[str, Any]:
+    d = raw if isinstance(raw, dict) else {}
+    plots = list(dict.fromkeys(p for p in d.get("plots", []) if p in ORIGIN_PLOTS)) or ["line_err"]
+    summary = d.get("summary") if d.get("summary") in ORIGIN_SUMMARY else "mean_sem"
+    stat_test = d.get("stat_test") if d.get("stat_test") in ORIGIN_STATS else "auto"
+    return {
+        "plots": plots,
+        "summary": summary,
+        "stat_test": stat_test,
+        "include_individual": bool(d.get("include_individual", True)),
+        "include_stats_table": bool(d.get("include_stats_table", True)),
+        "include_script": bool(d.get("include_script", True)),
+    }
 
 
 def clean_settings(s: dict[str, Any]) -> dict[str, Any]:
     fmts = [f for f in s.get("formats", []) if f in FORMATS]
     figs = [f for f in s.get("figure_formats", []) if f in ("svg", "pdf", "png")] or ["svg", "pdf", "png"]
-    return {"formats": fmts, "figure_formats": figs, "use_review": bool(s.get("use_review", True)),
-            "width_mm": 180.0 if float(s.get("width_mm", 85)) > 120 else 85.0,
-            "font_pt": max(6.0, min(12.0, float(s.get("font_pt", 8))))}
+    out: dict[str, Any] = {
+        "formats": fmts,
+        "figure_formats": figs,
+        "use_review": bool(s.get("use_review", True)),
+        "width_mm": 180.0 if float(s.get("width_mm", 85)) > 120 else 85.0,
+        "font_pt": max(6.0, min(12.0, float(s.get("font_pt", 8)))),
+    }
+    if s.get("origin") is not None:
+        out["origin"] = clean_origin_settings(s.get("origin"))
+    return out
 
 
 def files(p: Project) -> dict[str, Any]:

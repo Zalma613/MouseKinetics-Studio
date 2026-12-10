@@ -2526,3 +2526,283 @@ class TestQualityCheck(unittest.TestCase):
         self.assertEqual(by_id2["groups"]["severity"], "ok")
         self.assertEqual(by_id2["review"]["severity"], "ok")
         self.assertEqual(by_id2["calibration"]["severity"], "ok")
+
+
+class TestOriginExport(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_orig_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
+        self.env.start()
+        self.client = TestClient(app_mod.app)
+        self.proj = self.tmp / "p"
+        self.client.post(
+            "/api/project/create",
+            json={
+                "folder": str(self.proj),
+                "name": "Origin Demo",
+                "code": "OR1",
+                "tests": ["letra"],
+                "sessions": [
+                    {"name": "Kiindulas", "date": "2027-01-10"},
+                    {"name": "Veg", "date": "2027-02-10"},
+                ],
+            },
+        )
+        self.client.put(
+            "/api/project/animals",
+            json={
+                "csv_text": (
+                    "Egyed_ID;Csoport\n"
+                    "A1;Ctrl\nA2;Ctrl\nA3;Ctrl\n"
+                    "A4;Treat\nA5;Treat\nA6;Treat\n"
+                )
+            },
+        )
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_origin_plot_and_stats_export(self) -> None:
+        import csv as _csv  # noqa: PLC0415
+
+        from mousekinetics.modules.export import export as ex_mod, run_export  # noqa: PLC0415
+
+        cleaned = ex_mod.clean_settings({
+            "formats": ["origin", "figures"],
+            "origin": {
+                "plots": ["line_err", "bar_err", "box_jitter", "before_after", "bogus"],
+                "summary": "mean_sd",
+                "stat_test": "auto",
+                "include_individual": True,
+                "include_stats_table": True,
+                "include_script": True,
+            },
+        })
+        self.assertEqual(cleaned["origin"]["plots"], ["line_err", "bar_err", "box_jitter", "before_after"])
+        self.assertEqual(cleaned["origin"]["summary"], "mean_sd")
+        self.assertNotIn("origin", ex_mod.clean_settings({"formats": ["origin"]}))
+
+        hdr = ("Egyed_ID;Video_Fajl;Futas_Sorszam;Irany;Belepesi_Ido_mp;Kilepesi_Ido_mp;"
+               "Teljes_Athaladasi_Ido_mp;Netto_Mozgasi_Ido_mp;Melynyulasok_Szama;Mancs_Labhiba_Db;"
+               "Orr_Lenezes_Db;Melynyulasok_Idopontjai_mp;Megallasok_OsszIdeje_mp;Atlagsebesseg_cm_mp")
+        data_by_sess = {
+            "Kiindulas": {"A1": 1.2, "A2": 1.4, "A3": 1.3, "A4": 1.3, "A5": 1.5, "A6": 1.4},
+            "Veg": {"A1": 1.1, "A2": 1.3, "A3": 1.2, "A4": 2.9, "A5": 3.2, "A6": 3.0},
+        }
+        for skey, amap in data_by_sess.items():
+            for aid, t_val in amap.items():
+                d = self.proj / "eredmenyek" / "letra" / skey / f"Egyed_{aid}_eredmenyek"
+                d.mkdir(parents=True)
+                faults = int(round(t_val * 2))
+                (d / f"egyed_{aid}_meresi_adatok.csv").write_text(
+                    f"{hdr}\n{aid};{aid}.mp4;1;FORWARD;0.0;{t_val:.2f};{t_val:.2f};{t_val * 0.9:.2f};0;{faults};1;;0.10;12.0\n",
+                    encoding="utf-8-sig",
+                )
+
+        job_file = self.tmp / "origin_job.json"
+        job_file.write_text(
+            json.dumps({
+                "project": str(self.proj),
+                "code": "OR1",
+                "sessions": [{"key": "Kiindulas", "name": "Kiindulas"}, {"key": "Veg", "name": "Veg"}],
+                **cleaned,
+            }),
+            encoding="utf-8",
+        )
+        with mock.patch.object(sys, "argv", ["run_export.py", str(job_file)]):
+            self.assertEqual(run_export.main(), 0)
+
+        orig = self.proj / "export" / "origin"
+        base = "letra_Teljes_Athaladasi_Ido_mp"
+        for fname in (
+            f"{base}.csv",
+            f"{base}_bar_err.csv",
+            f"{base}_box_jitter.csv",
+            f"{base}_before_after.csv",
+            f"{base}_raw.csv",
+            "_origin_leiro_statisztika.csv",
+            "_origin_statisztika.csv",
+            "_origin_mancs_bontas.csv",
+            "origin_grafikonok.ogs",
+        ):
+            self.assertTrue((orig / fname).is_file(), fname)
+
+        # line_err CSV has 3 header lines + 2 session rows with Mean, SD, N, p/q/Significance
+        with (orig / f"{base}.csv").open(encoding="utf-8") as fh:
+            rows = list(_csv.reader(fh))
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(rows[2][0], "X")
+        self.assertIn("Ctrl_SD", rows[0])
+        self.assertIn("p_between", rows[0])
+        self.assertIn("Significance", rows[0])
+
+        # _origin_statisztika.csv contains FDR q and significance stars
+        with (orig / "_origin_statisztika.csv").open(encoding="utf-8") as fh:
+            srows = list(_csv.reader(fh))
+        self.assertGreater(len(srows), 4)
+        self.assertIn("q_FDR", srows[0])
+        self.assertIn("Significance", srows[0])
+
+        # LabTalk script references CSVs & statistics sheet
+        ogs_txt = (orig / "origin_grafikonok.ogs").read_text(encoding="utf-8")
+        self.assertIn("[Main]", ogs_txt)
+        self.assertIn(f"{base}.csv", ogs_txt)
+        self.assertIn("_origin_statisztika.csv", ogs_txt)
+
+        # Export file endpoint serves .ogs cleanly
+        r_ogs = self.client.get("/api/export/file", params={"name": "origin/origin_grafikonok.ogs"})
+        self.assertEqual(r_ogs.status_code, 200)
+        self.assertIn("text/plain", r_ogs.headers.get("content-type", ""))
+
+
+class TestRungAndHighAcc(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_rh_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
+        self.env.start()
+        self.client = TestClient(app_mod.app)
+        self.proj = self.tmp / "p"
+        self.client.post(
+            "/api/project/create",
+            json={
+                "folder": str(self.proj),
+                "name": "Rung Heatmap Demo",
+                "code": "RH1",
+                "tests": ["letra"],
+                "sessions": [
+                    {"name": "Kiindulas", "date": "2027-01-10"},
+                    {"name": "Veg", "date": "2027-02-10"},
+                ],
+            },
+        )
+        self.client.put(
+            "/api/project/animals",
+            json={"csv_text": "Egyed_ID;Csoport\nA1;Ctrl\nA2;Treat\n"},
+        )
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_rung_heatmap_and_paw_breakdown(self) -> None:
+        import csv as _csv  # noqa: PLC0415
+
+        for skey, aid, events_rows, dec in [
+            (
+                "Kiindulas",
+                "A1",
+                [
+                    "1;1.00;START;;;;A1.mp4",
+                    "1;2.00;HIBA;FOREPAW;12;240;A1.mp4",
+                    "1;2.50;HIBA;PAW;12;240;A1.mp4",
+                    "1;3.00;HIBA;NOSE;12;240;A1.mp4",
+                    "1;4.00;CEL;;;;A1.mp4",
+                ],
+                {"decisions": {"1-2.50-PAW": "no"}, "added": [], "types": {}},
+            ),
+            (
+                "Veg",
+                "A2",
+                [
+                    "1;1.00;START;;;;A2.mp4",
+                    "1;2.00;HIBA;HINDPAW;12;240;A2.mp4",
+                    "1;2.40;HIBA;PAW;15;300;A2.mp4",
+                    "1;3.50;CEL;;;;A2.mp4",
+                ],
+                {"decisions": {}, "added": [], "types": {"1-2.40-PAW": "HINDPAW"}},
+            ),
+        ]:
+            d = self.proj / "eredmenyek" / "letra" / skey / f"Egyed_{aid}_eredmenyek"
+            d.mkdir(parents=True)
+            (d / f"{aid}_letra_hibak.csv").write_text(
+                "\n".join(["Futas;Video_Ido_mp;Esemeny;Tipus_Kod;Letrafok_ID;Pozicio_mm;Video_Fajl", *events_rows]),
+                encoding="utf-8",
+            )
+            (d / "atnezes.json").write_text(json.dumps(dec), encoding="utf-8")
+
+        rp = self.client.get("/api/stats/rung-profile", params={"use_review": True})
+        self.assertEqual(rp.status_code, 200)
+        d = rp.json()
+        self.assertTrue(d["ready"])
+        self.assertTrue(d["has_rungs"])
+        self.assertEqual(d["hotspots"][0]["rung"], 12)
+        self.assertEqual(d["hotspots"][0]["count"], 2)  # 1 FOREPAW (A1) + 1 HINDPAW (A2), rejected PAW excluded, NOSE excluded
+        self.assertEqual(d["totals"]["forepaw"], 1)
+        self.assertEqual(d["totals"]["hindpaw"], 2)
+        self.assertEqual(d["totals"]["nose"], 1)
+
+        by_gs = {(r["group"], r["session"]): r for r in d["paw_breakdown"]}
+        self.assertEqual(by_gs[("Ctrl", "Kiindulas")]["fore_pct"], 100.0)
+        self.assertEqual(by_gs[("Treat", "Veg")]["hind_pct"], 100.0)
+
+        # Raw (use_review=false) includes the rejected PAW on rung 12 and treats 2.40 as general PAW
+        rp_raw = self.client.get("/api/stats/rung-profile", params={"use_review": False}).json()
+        self.assertEqual(rp_raw["totals"]["general_paw"], 2)
+        self.assertEqual(rp_raw["hotspots"][0]["count"], 3)
+
+        csv_r = self.client.get("/api/stats/rung-profile.csv", params={"use_review": True})
+        self.assertEqual(csv_r.status_code, 200)
+        csv_rows = list(_csv.reader(csv_r.text.splitlines()))
+        self.assertGreater(len(csv_rows), 5)
+        self.assertEqual(csv_rows[0][0], "Rung_ID")
+        self.assertEqual(csv_rows[2][0], "X")
+
+    def test_high_accuracy_pose_helpers(self) -> None:
+        from mousekinetics.modules.review import pose, pose_track  # noqa: PLC0415
+
+        # 1. _merge_flip_kpts horizontal reflection + pair swap + confidence fusion
+        sub_w = 100
+        k1 = np.full((8, 3), np.nan, dtype=np.float64)
+        k2_flip = np.full((8, 3), np.nan, dtype=np.float64)
+        k1[0] = [20.0, 30.0, 0.8]
+        k2_flip[0] = [79.0, 30.0, 0.8]  # reflected back in 100px width -> 99 - 79 = 20.0
+        # Hotpad ear pair swap (1 <-> 2): k1 left ear at x=40, flipped right ear at x=59 -> unflipped 40.0
+        k1[1] = [40.0, 22.0, 0.6]
+        k2_flip[2] = [59.0, 24.0, 0.9]
+        merged = pose_track._merge_flip_kpts(k1, k2_flip, sub_w, (10, 10, 80, 60), flip_pairs=pose_track.HOTPAD_FLIP_PAIRS)
+        self.assertAlmostEqual(float(merged[0, 0]), 20.0, places=3)
+        self.assertAlmostEqual(float(merged[1, 1]), (0.6 * 22.0 + 0.9 * 24.0) / 1.5, places=3)
+
+        # 2. pure_ai disables silhouette anatomical fallback
+        anat = {"nose_pt": (50, 50), "fore_paw_pt": (45, 70)}
+        fk = np.full((9, 3), np.nan, dtype=np.float64)
+        fk[0] = [52.0, 51.0, 0.8]
+        res_hybrid = pose_track._hybrid_ladder_kpts(anat, fk, (20, 20, 80, 60), None, 0, 0, 200, 120, 0.18, pure_ai=False)
+        res_pure = pose_track._hybrid_ladder_kpts(anat, fk, (20, 20, 80, 60), None, 0, 0, 200, 120, 0.18, pure_ai=True)
+        self.assertTrue(np.isfinite(res_hybrid[3, 0]))
+        self.assertTrue(np.isnan(res_pure[3, 0]))
+
+        # 3. _postprocess_tracks high_accuracy filters 1-frame per-keypoint spikes & far anatomical outliers
+        arr = np.full((8, 9, 3), np.nan, dtype=np.float64)
+        for fi in range(8):
+            x = 60.0 + fi * 4.0
+            arr[fi, 0] = [x + 40.0, 50.0, 0.9]
+            arr[fi, 2] = [x + 20.0, 52.0, 0.9]
+            arr[fi, 3] = [x + 18.0, 72.0, 0.85]
+            arr[fi, 4] = [x, 50.0, 0.9]
+            arr[fi, 5] = [x - 20.0, 52.0, 0.9]
+            arr[fi, 6] = [x - 22.0, 72.0, 0.85]
+            arr[fi, 7] = [x - 40.0, 54.0, 0.9]  # body_scale ~ 80 px
+        arr[4, 3] = [x + 18.0, 175.0, 0.5]  # isolated single-paw 1-frame spike -> rejected & bridged
+        cleaned = pose_track._postprocess_tracks(arr, smooth=False, high_accuracy=True)
+        self.assertAlmostEqual(float(cleaned[4, 3, 1]), 72.0, delta=1.0)
+
+        # 4. PoseRunner._build_cmd includes --high-accuracy when enabled
+        eng_dir = self.tmp / "fake_eng"
+        (eng_dir / "assets").mkdir(parents=True)
+        (eng_dir / "assets" / "mouse_pose_ai.pt").write_bytes(b"w")
+        subj = self.proj / "eredmenyek" / "letra" / "Kiindulas" / "Egyed_A1_eredmenyek"
+        subj.mkdir(parents=True)
+        vid = self.tmp / "dummy.mp4"
+        vid.write_bytes(b"x")
+        _, cmd = pose.PoseRunner()._build_cmd("python", eng_dir, subj, vid, high_accuracy=True)
+        self.assertIn("--high-accuracy", cmd)
