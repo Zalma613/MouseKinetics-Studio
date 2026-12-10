@@ -4451,31 +4451,130 @@ document.addEventListener("DOMContentLoaded", () => {
   setTimeout(() => checkForUpdate(false), 1500);
 });
 
+function detectMobileInfo() {
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua));
+  const isAndroid = /Android/i.test(ua);
+  const isCoarseSmall = Boolean(
+    window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900,
+  );
+  const isMobile = isIOS || isAndroid || isCoarseSmall;
+  const isStandalone = Boolean(
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true,
+  );
+  return { isMobile, isIOS, isAndroid, isStandalone };
+}
+
 function initPwa() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
   let deferredPrompt = null;
-  const btn = $("btnPwaInstall");
+  const DISMISS_KEY = "mks-pwa-dismissed";
+  const banner = $("pwaInstallBanner");
+  const desc = $("pwaBannerDesc");
+  const btnBanner = $("btnPwaBannerInstall");
+  const btnDismiss = $("btnPwaBannerDismiss");
+  const btnSettings = $("btnPwaInstall");
+  const dlg = $("dlgPwaGuide");
+  const btnCloseDlg = $("btnClosePwaGuide");
+
+  const isDismissed = () => {
+    try {
+      const ts = Number(localStorage.getItem(DISMISS_KEY) || "0");
+      return ts > 0 && (Date.now() - ts) < 7 * 86400 * 1000;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  const renderGuide = (info) => {
+    const list = $("lstPwaSteps");
+    const note = $("pwaGuideNote");
+    if (!list) return;
+    list.innerHTML = "";
+    let steps;
+    let noteTxt = "";
+    if (info.isIOS) {
+      steps = [
+        "Koppints alul a Megosztás (↑) ikonra a Safari böngészőben.",
+        "Görgess lefelé, és válaszd a „Főképernyőhöz adás” opciót.",
+        "Koppints a „Hozzáadás” gombra — az ikon megjelenik a főképernyőn.",
+      ];
+      noteTxt = "Ha iPhone-on Chrome-ból nyitottad meg, nyisd meg a címet Safariban a főképernyőhöz adáshoz.";
+    } else if (info.isAndroid) {
+      steps = [
+        "Koppints a böngésző jobb felső sarkában a Menü (⋮) ikonra.",
+        "Válaszd a „Főképernyőhöz adás” vagy „Alkalmazás telepítése” lehetőséget.",
+        "Erősítsd meg a „Telepítés” / „Hozzáadás” gombbal.",
+      ];
+      noteTxt = "Helyi Wi-Fi (HTTP) címen a mobil böngészők a menüből engedik a főképernyőhöz adást.";
+    } else {
+      steps = [
+        "Nyisd meg a böngésző menüjét vagy a megosztás gombot.",
+        "Válaszd a „Főképernyőhöz adás” vagy „Alkalmazás telepítése” lehetőséget.",
+      ];
+    }
+    for (const txt of steps) list.appendChild(el("li", { textContent: txt }));
+    if (note) note.textContent = noteTxt;
+  };
+
+  const updateUI = () => {
+    const info = detectMobileInfo();
+    if (info.isStandalone) {
+      if (banner) banner.classList.add("hidden");
+      if (btnSettings) btnSettings.classList.add("hidden");
+      if ($("stPwaHint")) $("stPwaHint").textContent = "Alkalmazásként telepítve.";
+      return;
+    }
+    if (desc) {
+      if (deferredPrompt) desc.textContent = "Telepítsd a főképernyőre teljes képernyős alkalmazásként.";
+      else if (info.isIOS) desc.textContent = "Teljes képernyős app: Megosztás (↑) → Főképernyőhöz adás.";
+      else desc.textContent = "Teljes képernyős app: böngésző menü (⋮) → Főképernyőhöz adás.";
+    }
+    const canShow = Boolean(deferredPrompt) || info.isMobile;
+    if (banner) banner.classList.toggle("hidden", !canShow || isDismissed());
+    if (btnSettings) btnSettings.classList.toggle("hidden", !canShow);
+  };
+
+  const triggerInstall = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice.catch(() => null);
+      deferredPrompt = null;
+      updateUI();
+      return;
+    }
+    renderGuide(detectMobileInfo());
+    if (dlg && dlg.showModal) dlg.showModal();
+  };
+
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPrompt = e;
-    if (btn) btn.classList.remove("hidden");
+    updateUI();
   });
   window.addEventListener("appinstalled", () => {
     deferredPrompt = null;
-    if (btn) btn.classList.add("hidden");
+    if (banner) banner.classList.add("hidden");
+    if (btnSettings) btnSettings.classList.add("hidden");
     if ($("stPwaHint")) $("stPwaHint").textContent = "Alkalmazásként telepítve.";
   });
-  if (btn) {
-    btn.addEventListener("click", async () => {
-      if (!deferredPrompt) return;
-      deferredPrompt.prompt();
-      await deferredPrompt.userChoice.catch(() => {});
-      deferredPrompt = null;
-      btn.classList.add("hidden");
+  if (btnBanner) btnBanner.addEventListener("click", triggerInstall);
+  if (btnSettings) btnSettings.addEventListener("click", triggerInstall);
+  if (btnDismiss) {
+    btnDismiss.addEventListener("click", () => {
+      try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch (_) { /* storage unavailable */ }
+      if (banner) banner.classList.add("hidden");
     });
   }
+  if (btnCloseDlg && dlg) btnCloseDlg.addEventListener("click", () => dlg.close());
+  if (dlg) {
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+  }
+  updateUI();
 }
 
 /* ---------------------------------------------------------------- in-app updater */

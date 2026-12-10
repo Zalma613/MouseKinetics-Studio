@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.7
+- **Automatic phone Install prompt (`#pwaInstallBanner`, `#dlgPwaGuide`)**: Detects mobile phones & tablets (iOS & Android) when running in a mobile browser and offers a dismissible top **Install** banner (uses 1-tap native `beforeinstallprompt` when available, or opens an OS-tailored step-by-step "Add to Home Screen" guide over local Wi-Fi HTTP)
+
 ## v1.8.6
 - **Windows camera crash fix (`recorder.py`, `app.py`, `launcher.py`)**: Prevented native OpenCV crashes (`Failed to fetch` + app exit) during camera discovery and preview by removing mid-stream `CAP_PROP_FOURCC`/FPS mutations during discovery, isolating Windows enumeration in a hidden child process (`CREATE_NO_WINDOW`), opening Windows cameras with `CAP_DSHOW` first and automatic 30 fps fallback, enforcing single-thread `VideoCapture` open/read/release affinity inside `CameraSource`, preferring `mp4v` writer on Windows, and writing native crash traces to `~/.mousekinetics/crash.log` via `faulthandler`
 

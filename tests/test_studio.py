@@ -420,6 +420,9 @@ class TestApi(unittest.TestCase):
         self.assertEqual(r.json()["filename"], "EXP2_letra_Zaro_X1_p1.MOV")
         self.assertEqual(self.client.get("/api/templates/animals.csv").status_code, 200)
         self.assertEqual(self.client.get("/").status_code, 200)
+        home_html = self.client.get("/").text
+        self.assertIn("pwaInstallBanner", home_html)
+        self.assertIn("dlgPwaGuide", home_html)
         svg = self.client.get("/api/prep/card-preview.svg", params={"animal": "X1", "group": "X", "test": "letra", "session": "Zaro"})
         self.assertEqual(svg.headers["content-type"], "image/svg+xml")
         self.assertIn(">X1<", svg.text)

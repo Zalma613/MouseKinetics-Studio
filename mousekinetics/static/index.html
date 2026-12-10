@@ -90,6 +90,17 @@
     </aside>
 
     <main class="content">
+      <aside class="pwa-banner hidden" id="pwaInstallBanner" aria-label="Telepítés telefonra">
+        <img class="pwa-banner-icon" src="/brand/mousekinetics_icon_256.png" alt="" width="38" height="38" aria-hidden="true">
+        <div class="pwa-banner-text">
+          <strong>MouseKinetics Studio telepítése</strong>
+          <p id="pwaBannerDesc">Add hozzá a főképernyőhöz teljes képernyős alkalmazásként.</p>
+        </div>
+        <div class="pwa-banner-actions">
+          <button class="btn btn-primary" type="button" id="btnPwaBannerInstall">Telepítés</button>
+          <button class="btn btn-quiet pwa-banner-close" type="button" id="btnPwaBannerDismiss" aria-label="Elrejtés">×</button>
+        </div>
+      </aside>
       <!-- 0 Főmenü -->
       <section class="page" id="page-home" aria-labelledby="h-home">
         <header class="page-head home-hero">
@@ -1706,6 +1717,15 @@
       <dt><kbd>S</kbd></dt><dd>Kimaradt esemény felvétele az aktuális időnél</dd>
       <dt><kbd>?</kbd></dt><dd>Gyorsbillentyű-súgó megnyitása / bezárása</dd>
     </dl>
+  </dialog>
+  <dialog class="keys-dialog pwa-dialog" id="dlgPwaGuide" aria-labelledby="hPwaGuideDlg">
+    <div class="keys-dlg-head">
+      <h2 id="hPwaGuideDlg">Telepítés telefonra</h2>
+      <button class="btn btn-quiet" type="button" id="btnClosePwaGuide">Bezárás</button>
+    </div>
+    <p class="lead" id="pwaGuideLead">Az alkalmazás így teljes képernyőn, saját ikonnal nyílik meg a telefonodról.</p>
+    <ol class="pwa-steps" id="lstPwaSteps"></ol>
+    <p class="hint-line" id="pwaGuideNote"></p>
   </dialog>
   <script src="/static/i18n_en.js"></script>
   <script src="/static/i18n.js"></script>
