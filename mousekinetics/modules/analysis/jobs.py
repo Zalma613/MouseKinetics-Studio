@@ -23,7 +23,13 @@ from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem
 
 CALIBRATED_SCRIPT = Path(__file__).resolve().with_name("ladder_calibrated.py")
-KIND_LABELS = {"letra": "Létra, álló kamera", "letra-mozgo": "Létra, mozgó kamera", "hotpad": "Hotpad"}
+HOTPAD_BEEP_SCRIPT = Path(__file__).resolve().with_name("hotpad_beep.py")
+KIND_LABELS = {
+    "letra": "Létra, álló kamera",
+    "letra-mozgo": "Létra, mozgó kamera",
+    "hotpad": "Hotpad, videó (vizuális)",
+    "hotpad-hang": "Hotpad, csippanás (hang)",
+}
 
 
 @dataclass
@@ -93,6 +99,17 @@ def command(engine: Engine, job: Job, folder: Path, names: list[str]) -> list[st
         return [engine.python, str(engine.script("analyze_hotpad_batch.py")), "--videos", str(folder), "--out", str(job.out_dir),
                 "--cutoff", str(float(o.get("cutoff_s", 30.0))), "--score-cap", str(float(o.get("score_cap_s", 20.0))),
                 "--only", *names]
+    if job.kind == "hotpad-hang":
+        return [
+            engine.python, str(HOTPAD_BEEP_SCRIPT),
+            "--videos", str(folder), "--out", str(job.out_dir),
+            "--cutoff", str(float(o.get("cutoff_s", 30.0))),
+            "--score-cap", str(float(o.get("score_cap_s", 20.0))),
+            "--freq-min", str(float(o.get("beep_freq_min", 800.0))),
+            "--freq-max", str(float(o.get("beep_freq_max", 6000.0))),
+            "--min-snr", str(float(o.get("beep_min_snr", 12.0))),
+            "--only", *names,
+        ]
     raise ValueError(f"Ismeretlen elemzés: {job.kind}")
 
 

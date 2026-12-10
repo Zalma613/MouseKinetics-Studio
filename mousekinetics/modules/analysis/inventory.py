@@ -24,7 +24,7 @@ VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".mts", ".m2ts"}
 # test -> analysis kinds the engine has for it
 KINDS = {
     "letra": [("letra", "Létra, álló kamera"), ("letra-mozgo", "Létra, mozgó kamera")],
-    "hotpad": [("hotpad", "Hotpad")],
+    "hotpad": [("hotpad", "Hotpad, videó (vizuális)"), ("hotpad-hang", "Hotpad, csippanás (hang)")],
 }
 
 

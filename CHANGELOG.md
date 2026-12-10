@@ -2,6 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.12
+- **Hot plate audio-beep latency measurement (`hotpad_beep.py`, `jobs.py`, `app.py`, `app.js`)**: New `hotpad-hang` batch analysis mode and interactive Review beep scanner (`POST /api/review/hotpad/beeps`, `PUT /api/review/hotpad/beeps/apply`) using FFmpeg mono PCM extraction + NumPy STFT narrowband tone detection to pair Start/Stop instrument beeps, play back clips to verify by ear, and write standard `Hotpad_Osszesito.csv` results
+- **Operator-chosen Hot plate trial endpoint in Review (`hotpad_beep.py`, `review.py`, `app.py`, `app.js`)**: Let researchers choose the exact anomaly (or custom video timestamp / Cutoff) that marks discomfort and ends a Hot plate trial (`PUT /api/review/hotpad/endpoint`), immediately updating `atnezes.json`, per-subject summaries, and session `Hotpad_Osszesito.csv` for Statistics & Export
+- **Refined layout styles & independent color customization (`styles.css`, `index.html`, `app.js`)**: Decoupled structural layouts (`studio`, `clinical`, `lab`, `soft`) from 5 independent surface palettes (`graphite`, `slate`, `forest`, `warm`, `midnight`) and 8 accent color presets plus a custom hex color picker
+- **Phone Wi-Fi QR code fix (`app.py`, `app.js`)**: Fixed `/api/network/qr.svg` (`segno.save(..., kind="svg", omitsize=True)`) so the LAN access QR renders properly on the web Settings page and refreshes when opening the network panel
+
 ## v1.8.11
 - **Layout-changing UI styles (`styles.css`, `index.html`)**: Each visual theme preset now adapts the desktop structure as well — *Modern Studio* (classic left sidebar), *Profi Orvosi* (horizontal top navigation bar + multi-column forms), *Labor / Műszer* (compact 192 px high-density workbench with tabular metrics), and *Lágy / Klasszikus* (floating rounded sidebar + airy centered layout) — with wireframe previews in Settings
 - **Collapsible secondary & import panels (`index.html`, `app.js`)**: Clean fold-cards (`details.fold-card` / `sub-fold`) collapse secondary/advanced sections (Results import, Backup, Engine setup, Video drop/sources, Filename builder, Manual start, Batch pose, Pre-stats audit, and Settings sections) while auto-opening when attention is needed

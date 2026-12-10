@@ -49,6 +49,7 @@ from .core.project import (
 )
 from .modules.analysis import calib_link
 from .modules.analysis import engine as ana_engine
+from .modules.analysis import hotpad_beep
 from .modules.analysis import import_results as ana_imp_res
 from .modules.analysis import inventory as ana_inv
 from .modules.analysis import jobs as ana_jobs
@@ -219,11 +220,13 @@ def network_qr(request: Request) -> Response:
         import segno  # noqa: PLC0415
 
         buf = io.BytesIO()
-        segno.make(target, error="m", micro=False).svg(buf, scale=4, border=2, dark="#111111", light="#ffffff")
+        segno.make(target, error="m", micro=False).save(
+            buf, kind="svg", scale=4, border=2, dark="#111111", light="#ffffff", omitsize=True,
+        )
         svg = buf.getvalue().decode("utf-8")
     except Exception:  # noqa: BLE001
         pass
-    return Response(content=svg, media_type="image/svg+xml")
+    return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
 # ------------------------------------------------------------------------------------- project
@@ -1362,6 +1365,9 @@ class RunReq(BaseModel):
     gate_cm: float = Field(default=60.0, gt=0, le=500)
     cutoff_s: float = Field(default=30.0, gt=0, le=600)
     score_cap_s: float = Field(default=20.0, ge=0, le=600)
+    beep_freq_min: float = Field(default=800.0, ge=100, le=7500)
+    beep_freq_max: float = Field(default=6000.0, ge=200, le=7900)
+    beep_min_snr: float = Field(default=12.0, ge=4, le=40)
 
 
 @app.post("/api/analysis/run")
@@ -1383,7 +1389,15 @@ def analysis_run(req: RunReq) -> dict[str, Any]:
         groups.setdefault((item["test"], item["session"]), []).append(item)
     if not groups:
         raise HTTPException(status_code=400, detail="Válassz ki legalább egy videót")
-    opts = {"runs": req.runs, "gate_cm": req.gate_cm, "cutoff_s": req.cutoff_s, "score_cap_s": req.score_cap_s}
+    opts = {
+        "runs": req.runs,
+        "gate_cm": req.gate_cm,
+        "cutoff_s": req.cutoff_s,
+        "score_cap_s": req.score_cap_s,
+        "beep_freq_min": req.beep_freq_min,
+        "beep_freq_max": req.beep_freq_max,
+        "beep_min_snr": req.beep_min_snr,
+    }
     for (test, session), items in sorted(groups.items()):
         allowed = [k for k, _ in ana_inv.KINDS[test]]
         kind = req.kinds.get(test) or allowed[0]
@@ -1802,6 +1816,133 @@ def review_preview(req: FolderOnly) -> dict[str, Any]:
     _PREVIEWS[key] = "fut"
     threading.Thread(target=work, daemon=True).start()
     return _review_detail(p, req.folder)
+
+
+class HotpadBeepScanReq(BaseModel):
+    folder: str
+    freq_min: float = Field(default=800.0, ge=100, le=7500)
+    freq_max: float = Field(default=6000.0, ge=200, le=7900)
+    min_snr_db: float = Field(default=12.0, ge=4, le=40)
+    cutoff_s: float = Field(default=30.0, gt=0, le=600)
+
+
+class HotpadBeepApplyReq(BaseModel):
+    folder: str
+    t_start: float = Field(ge=0)
+    t_stop: float = Field(gt=0)
+    cutoff_s: float = Field(default=30.0, gt=0, le=600)
+
+
+@app.post("/api/review/hotpad/beeps")
+async def review_hotpad_beeps(req: HotpadBeepScanReq) -> dict[str, Any]:
+    p = _project()
+    try:
+        f = review.subject_folder(p, req.folder)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    if review.subject_kind(f) != "hotpad":
+        raise HTTPException(status_code=400, detail="A csippanás-keresés csak hotpad felvételhez érhető el")
+    ev = review.load_events(f)
+    video = review.find_video(f, ev["video_name"])
+    if video is None:
+        raise HTTPException(status_code=404, detail="A videó nem található")
+    try:
+        res = await asyncio.to_thread(
+            hotpad_beep.detect_video_beeps,
+            video, req.freq_min, req.freq_max, req.min_snr_db, req.cutoff_s,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    stem = hotpad_beep._safe_id(review.subject_stem(f))
+    (f / f"egyed_{stem}{hotpad_beep.BEEP_CACHE_SUFFIX}").write_text(
+        json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8",
+    )
+    return res
+
+
+@app.put("/api/review/hotpad/beeps/apply")
+def review_hotpad_beeps_apply(req: HotpadBeepApplyReq) -> dict[str, Any]:
+    p = _project()
+    try:
+        f = review.subject_folder(p, req.folder)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    if review.subject_kind(f) != "hotpad":
+        raise HTTPException(status_code=400, detail="A csippanás-idő csak hotpad felvételre menthető")
+    try:
+        applied = hotpad_beep.apply_beep_times_to_subject(f, req.t_start, req.t_stop, req.cutoff_s)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    review.save_hotpad_endpoint(
+        p,
+        req.folder,
+        {
+            "t_start": applied["t_start"],
+            "t_end": applied["t_stop"],
+            "raw_latency_s": applied["raw_latency_s"],
+            "latency_s": applied["latency_s"],
+            "cutoff_s": req.cutoff_s,
+            "censored": applied["censored"],
+            "source": applied["source"],
+            "event_id": "",
+            "event_code": "BEEP_STOP",
+            "event_label": "Vég csippanás",
+        },
+    )
+    audit.log(
+        p.folder,
+        "hotpad_csippanas",
+        {"animal": review.subject_stem(f), "session": f.parent.name, **applied},
+        key=str(f),
+    )
+    _BACKUP.touch()
+    return {**_review_detail(p, req.folder), "beep_applied": applied}
+
+
+class HotpadEndpointReq(BaseModel):
+    folder: str
+    t_start: float = Field(ge=0)
+    t_end: Optional[float] = Field(default=None, ge=0)
+    cutoff_s: float = Field(default=30.0, gt=0, le=600)
+    censored: bool = False
+    event_id: str = ""
+    event_code: str = ""
+    event_label: str = ""
+    reviewer: str = ""
+
+
+@app.put("/api/review/hotpad/endpoint")
+def review_hotpad_endpoint(req: HotpadEndpointReq) -> dict[str, Any]:
+    p = _project()
+    try:
+        f = review.subject_folder(p, req.folder)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    if review.subject_kind(f) != "hotpad":
+        raise HTTPException(status_code=400, detail="A mérés vége csak hotpad felvételre menthető")
+    try:
+        ep = hotpad_beep.apply_hotpad_endpoint_to_subject(
+            f,
+            req.t_start,
+            t_end=req.t_end,
+            cutoff_s=req.cutoff_s,
+            censored=req.censored,
+            event_id=req.event_id,
+            event_code=req.event_code,
+            event_label=req.event_label,
+        )
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    review.save_hotpad_endpoint(p, req.folder, ep, confirm_event_id=req.event_id, reviewer=req.reviewer)
+    audit.log(
+        p.folder,
+        "hotpad_vegpont",
+        {"animal": review.subject_stem(f), "session": f.parent.name, **ep},
+        who=req.reviewer,
+        key=str(f),
+    )
+    _BACKUP.touch()
+    return {**_review_detail(p, req.folder), "endpoint_applied": ep}
 
 
 # ------------------------------------------------------------------------------------- statistics

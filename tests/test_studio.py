@@ -369,6 +369,19 @@ class TestLauncher(unittest.TestCase):
         self.assertIsInstance(ip, str)
         self.assertFalse(ip.startswith("127."))
 
+    def test_network_qr_svg_endpoint(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        with mock.patch("mousekinetics.launcher.detect_lan_ip", return_value="192.168.1.42"):
+            res = TestClient(app_mod.app).get("/api/network/qr.svg")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("image/svg+xml", res.headers.get("content-type", ""))
+        self.assertEqual(res.headers.get("cache-control"), "no-store")
+        self.assertIn("viewBox=", res.text)
+        self.assertIn("<path", res.text)
+
 
 class TestApi(unittest.TestCase):
     def setUp(self) -> None:
@@ -2806,3 +2819,270 @@ class TestRungAndHighAcc(unittest.TestCase):
         vid.write_bytes(b"x")
         _, cmd = pose.PoseRunner()._build_cmd("python", eng_dir, subj, vid, high_accuracy=True)
         self.assertIn("--high-accuracy", cmd)
+
+
+def _write_synth_beep_wav(
+    path: Path,
+    duration_s: float = 14.0,
+    sr: int = 16000,
+    beeps: tuple[tuple[float, float, float], ...] = ((1.50, 0.18, 2500.0), (9.25, 0.18, 2500.0)),
+    with_distractors: bool = True,
+) -> None:
+    import wave  # noqa: PLC0415
+
+    rng = np.random.default_rng(42)
+    n = int(round(duration_s * sr))
+    sig = rng.normal(0.0, 0.005, size=n).astype(np.float64)
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    if with_distractors:
+        # Broadband click burst at t=4.0s (80 ms)
+        m_click = (t >= 4.0) & (t < 4.08)
+        sig[m_click] += rng.normal(0.0, 0.12, size=int(np.sum(m_click)))
+        # Swept frequency chirp 1000 -> 3500 Hz at t=6.0s (300 ms)
+        m_chirp = (t >= 6.0) & (t < 6.30)
+        tau = t[m_chirp] - 6.0
+        phase = 2.0 * np.pi * (1000.0 * tau + 0.5 * ((3500.0 - 1000.0) / 0.30) * tau * tau)
+        sig[m_chirp] += 0.25 * np.sin(phase)
+    for t0, dur, freq in beeps:
+        m = (t >= t0) & (t < (t0 + dur))
+        sig[m] += 0.45 * np.sin(2.0 * np.pi * freq * (t[m] - t0))
+    pcm = np.clip(np.round(sig * 32767.0), -32767, 32767).astype("<i2")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+
+class TestHotpadBeep(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_beep_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
+        self.env.start()
+        self.client = TestClient(app_mod.app)
+        self.proj = self.tmp / "p"
+        self.client.post(
+            "/api/project/create",
+            json={
+                "folder": str(self.proj),
+                "name": "Hotpad Beep Demo",
+                "code": "HPB",
+                "tests": ["hotpad"],
+                "sessions": [{"name": "Kiindulas", "date": "2027-01-15"}],
+            },
+        )
+        self.client.put(
+            "/api/project/animals",
+            json={"csv_text": "Egyed_ID;Csoport\nA1;Ctrl\nM01;Treat\n"},
+        )
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_detect_beeps_and_pair_accuracy(self) -> None:
+        from mousekinetics.modules.analysis import hotpad_beep  # noqa: PLC0415
+
+        wav = self.tmp / "synth_two_beeps.wav"
+        _write_synth_beep_wav(wav, duration_s=14.0, beeps=((1.50, 0.18, 2500.0), (9.25, 0.18, 2500.0)), with_distractors=True)
+        res = hotpad_beep.detect_video_beeps(wav, cutoff_s=30.0)
+        beeps = res["beeps"]
+        self.assertEqual(len(beeps), 2, beeps)
+        self.assertAlmostEqual(beeps[0]["t_start"], 1.50, delta=0.05)
+        self.assertAlmostEqual(beeps[1]["t_start"], 9.25, delta=0.05)
+        self.assertAlmostEqual(beeps[0]["freq_hz"], 2500.0, delta=40.0)
+        self.assertAlmostEqual(beeps[1]["freq_hz"], 2500.0, delta=40.0)
+
+        sug = res["suggestion"]
+        self.assertEqual(sug["status"], "pair")
+        self.assertFalse(sug["censored"])
+        self.assertAlmostEqual(sug["latency_s"], 7.75, delta=0.06)
+        self.assertGreater(len(res["envelope"]), 10)
+
+    def test_cutoff_censoring_and_single_beep(self) -> None:
+        from mousekinetics.modules.analysis import hotpad_beep  # noqa: PLC0415
+
+        beeps_far = [
+            {"t_start": 1.0, "t_end": 1.2, "duration_ms": 200.0, "freq_hz": 2400.0, "snr_db": 25.0},
+            {"t_start": 35.0, "t_end": 35.2, "duration_ms": 200.0, "freq_hz": 2400.0, "snr_db": 25.0},
+        ]
+        sug = hotpad_beep.pair_start_stop_beeps(beeps_far, cutoff_s=30.0)
+        self.assertEqual(sug["status"], "pair")
+        self.assertTrue(sug["censored"])
+        self.assertEqual(sug["latency_s"], 30.0)
+        self.assertEqual(sug["raw_latency_s"], 34.0)
+
+        sug_one = hotpad_beep.pair_start_stop_beeps(beeps_far[:1], cutoff_s=30.0)
+        self.assertEqual(sug_one["status"], "single")
+        self.assertIsNone(sug_one["latency_s"])
+
+    def test_batch_cli_and_jobs_command(self) -> None:
+        import csv as _csv  # noqa: PLC0415
+
+        from mousekinetics.modules.analysis import engine as ana_engine, hotpad_beep, jobs  # noqa: PLC0415
+
+        staged = self.tmp / "staged"
+        out = self.proj / "eredmenyek" / "hotpad" / "Kiindulas"
+        wav = staged / "M01.wav"
+        _write_synth_beep_wav(wav, duration_s=13.0, beeps=((1.50, 0.18, 2500.0), (9.25, 0.18, 2500.0)))
+
+        hotpad_beep.analyze_folder(staged, out, only=["M01.wav"], cutoff_s=30.0)
+        subj = out / "Egyed_M01_hotpad"
+        self.assertTrue((subj / "egyed_M01_hotpad_osszesito.csv").is_file())
+        self.assertTrue((subj / "egyed_M01_hotpad_esemenyek.csv").is_file())
+        self.assertTrue((subj / "egyed_M01_hang_csippanas.json").is_file())
+        master = out / "Hotpad_Osszesito.csv"
+        self.assertTrue(master.is_file())
+        with master.open(encoding="utf-8-sig", newline="") as fh:
+            rows = list(_csv.DictReader(fh, delimiter=";"))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["Allat_Ideje_Forras"], "HANG_CSIPPANAS")
+        self.assertAlmostEqual(float(rows[0]["Allat_Ideje_mp"]), 7.75, delta=0.06)
+
+        eng = ana_engine.Engine(self.tmp / "eng", sys.executable)
+        job = jobs.Job(1, "hotpad-hang", "hotpad", "Kiindulas", [], out, {
+            "cutoff_s": 25.0, "score_cap_s": 15.0, "beep_freq_min": 900.0, "beep_freq_max": 5000.0, "beep_min_snr": 14.0,
+        })
+        cmd = jobs.command(eng, job, staged, ["M01.wav"])
+        self.assertIn("hotpad_beep.py", cmd[1])
+        self.assertIn("--freq-min", cmd)
+        self.assertIn("--min-snr", cmd)
+
+    def test_review_beep_api_scan_and_apply(self) -> None:
+        import csv as _csv  # noqa: PLC0415
+
+        sess = self.proj / "eredmenyek" / "hotpad" / "Kiindulas"
+        subj = sess / "Egyed_A1_hotpad"
+        subj.mkdir(parents=True)
+        (subj / "egyed_A1_hotpad_osszesito.csv").write_text(
+            "Egyed_ID;Video_Fajl;Video_Hossz_mp;Kezdes_t0_mp;Veg_t_end_mp;Meresi_Idotartam_mp;Cutoff_Elerve;"
+            "Allat_Ideje_mp;Allat_Ideje_Forras\n"
+            "A1;A1.wav;14.00;0.40;11.00;10.60;Nem;10.60;VIDEO\n",
+            encoding="utf-8",
+        )
+        (subj / "egyed_A1_hotpad_esemenyek.csv").write_text(
+            "Egyed_ID;Video_Fajl;Esemeny_Sorszam;Tipus;Tipus_Kod;Kezdet_Rel_mp;Veg_Rel_mp;Idotartam_mp;"
+            "Csucs_Rel_mp;Kezdet_Video_mp;Veg_Video_mp;Megbizhatosag;Ervenyes\n"
+            "A1;A1.wav;1;Lábnyalogatás;LICKING;4.00;4.90;0.90;4.45;4.40;5.30;0.850;Igen\n",
+            encoding="utf-8",
+        )
+        _write_synth_beep_wav(
+            sess / "_bemenet" / "A1.wav",
+            duration_s=14.0,
+            beeps=((1.50, 0.18, 2500.0), (9.25, 0.18, 2500.0)),
+            with_distractors=True,
+        )
+
+        scan_r = self.client.post("/api/review/hotpad/beeps", json={"folder": str(subj), "cutoff_s": 30.0})
+        self.assertEqual(scan_r.status_code, 200, scan_r.text)
+        scan = scan_r.json()
+        self.assertEqual(len(scan["beeps"]), 2)
+        self.assertEqual(scan["suggestion"]["status"], "pair")
+
+        ap_r = self.client.put(
+            "/api/review/hotpad/beeps/apply",
+            json={"folder": str(subj), "t_start": 1.50, "t_stop": 9.25, "cutoff_s": 30.0},
+        )
+        self.assertEqual(ap_r.status_code, 200, ap_r.text)
+        detail = ap_r.json()
+        self.assertEqual(detail["beep_applied"]["source"], "HANG_CSIPPANAS")
+        self.assertAlmostEqual(detail["beep_applied"]["latency_s"], 7.75, places=2)
+        self.assertEqual(detail["hotpad_summary"]["source"], "HANG_CSIPPANAS")
+        self.assertAlmostEqual(detail["hotpad_summary"]["animal_time_s"], 7.75, places=2)
+
+        # Verify visual LICKING event was preserved alongside BEEP_START and BEEP_STOP.
+        codes = {e["code"] for e in detail["events"]}
+        self.assertEqual(codes, {"LICKING", "BEEP_START", "BEEP_STOP"})
+
+        # Verify session master CSV was rebuilt with beep latency for Statistics/Export.
+        with (sess / "Hotpad_Osszesito.csv").open(encoding="utf-8-sig", newline="") as fh:
+            rows = list(_csv.DictReader(fh, delimiter=";"))
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(float(rows[0]["Allat_Ideje_mp"]), 7.75, places=2)
+        self.assertEqual(rows[0]["Allat_Ideje_Forras"], "HANG_CSIPPANAS")
+
+    def test_review_hotpad_endpoint_selection_and_cutoff(self) -> None:
+        import csv as _csv  # noqa: PLC0415
+
+        sess = self.proj / "eredmenyek" / "hotpad" / "Kiindulas"
+        subj = sess / "Egyed_A1_hotpad"
+        subj.mkdir(parents=True)
+        (subj / "egyed_A1_hotpad_osszesito.csv").write_text(
+            "Egyed_ID;Video_Fajl;Video_Hossz_mp;Kezdes_t0_mp;Veg_t_end_mp;Meresi_Idotartam_mp;Cutoff_Elerve;"
+            "Elso_Nociceptiv_Rel_mp;Elso_Nociceptiv_Tipus;Allat_Ideje_mp;Allat_Ideje_Forras\n"
+            "A1;A1.mp4;20.00;1.00;15.00;14.00;Nem;2.20;Ágaskodás;2.20;ELSO_ANOMALIA\n",
+            encoding="utf-8",
+        )
+        (subj / "egyed_A1_hotpad_esemenyek.csv").write_text(
+            "Egyed_ID;Video_Fajl;Esemeny_Sorszam;Tipus;Tipus_Kod;Kezdet_Rel_mp;Veg_Rel_mp;Idotartam_mp;"
+            "Csucs_Rel_mp;Kezdet_Video_mp;Veg_Video_mp;Megbizhatosag;Ervenyes\n"
+            "A1;A1.mp4;1;Ágaskodás;REARING;2.20;3.10;0.90;2.60;3.20;4.10;0.800;Igen\n"
+            "A1;A1.mp4;2;Lábnyalogatás;LICKING;7.40;8.60;1.20;7.90;8.40;9.60;0.920;Igen\n",
+            encoding="utf-8",
+        )
+
+        # Operator chooses the 2nd anomaly (LICKING at 8.40 s) as true discomfort endpoint.
+        ep_ev_id = "1-8.40-LICKING"
+        r1 = self.client.put(
+            "/api/review/hotpad/endpoint",
+            json={
+                "folder": str(subj),
+                "t_start": 1.00,
+                "t_end": 8.40,
+                "cutoff_s": 30.0,
+                "censored": False,
+                "event_id": ep_ev_id,
+                "event_code": "LICKING",
+                "event_label": "Lábnyalogatás",
+                "reviewer": "TZ",
+            },
+        )
+        self.assertEqual(r1.status_code, 200, r1.text)
+        d1 = r1.json()
+        self.assertAlmostEqual(d1["endpoint_applied"]["latency_s"], 7.40, places=2)
+        self.assertEqual(d1["endpoint_applied"]["source"], "ATNEZES_VEGPONT")
+        self.assertEqual(d1["decisions"].get(ep_ev_id), "ok")
+        self.assertEqual(d1["hotpad_endpoint"]["event_id"], ep_ev_id)
+        self.assertEqual(d1["hotpad_summary"]["nociceptive_type"], "Lábnyalogatás")
+
+        with (sess / "Hotpad_Osszesito.csv").open(encoding="utf-8-sig", newline="") as fh:
+            rows = list(_csv.DictReader(fh, delimiter=";"))
+        self.assertAlmostEqual(float(rows[0]["Allat_Ideje_mp"]), 7.40, places=2)
+        self.assertEqual(rows[0]["Allat_Ideje_Forras"], "ATNEZES_VEGPONT")
+        self.assertEqual(rows[0]["Elso_Nociceptiv_Tipus"], "Lábnyalogatás")
+
+        # Normal decision save must preserve hotpad_endpoint in atnezes.json.
+        r_save = self.client.put(
+            "/api/review/subject",
+            json={
+                "folder": str(subj),
+                "decisions": {"1-3.20-REARING": "no", ep_ev_id: "ok"},
+                "added": [],
+                "types": {},
+                "reviewer": "TZ",
+            },
+        )
+        self.assertEqual(r_save.status_code, 200, r_save.text)
+        self.assertEqual(r_save.json()["hotpad_endpoint"]["event_id"], ep_ev_id)
+
+        # Operator marks animal as reaching Cutoff (censored).
+        r2 = self.client.put(
+            "/api/review/hotpad/endpoint",
+            json={"folder": str(subj), "t_start": 1.00, "cutoff_s": 30.0, "censored": True, "reviewer": "TZ"},
+        )
+        self.assertEqual(r2.status_code, 200, r2.text)
+        d2 = r2.json()
+        self.assertTrue(d2["endpoint_applied"]["censored"])
+        self.assertAlmostEqual(d2["hotpad_summary"]["animal_time_s"], 30.0, places=2)
+        self.assertEqual(d2["hotpad_summary"]["source"], "ATNEZES_CUTOFF")
+        with (sess / "Hotpad_Osszesito.csv").open(encoding="utf-8-sig", newline="") as fh:
+            rows2 = list(_csv.DictReader(fh, delimiter=";"))
+        self.assertEqual(rows2[0]["Cutoff_Elerve"], "Igen")
+        self.assertAlmostEqual(float(rows2[0]["Allat_Ideje_mp"]), 30.0, places=2)
+
+

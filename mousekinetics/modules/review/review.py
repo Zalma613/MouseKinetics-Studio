@@ -33,10 +33,11 @@ _DIP_RE = re.compile(r"([0-9]+(?:[.,][0-9]+)?)s\[([A-Za-z_]+)\]")
 CODE_LABELS = {
     "PAW": "Mancs (lábhiba)", "FOREPAW": "Mellső láb (lábhiba)", "HINDPAW": "Hátsó láb (lábhiba)", "NOSE": "Orr lenézés",
     "TAIL": "Farok", "SLIP": "Megcsúszás", "DEEP": "Mély lelépés", "REARING": "Ágaskodás", "LICKING": "Lábnyalogatás",
-    "JUMP": "Ugrás / rángás", "KÉZI": "Kézzel hozzáadva",
+    "JUMP": "Ugrás / rángás", "BEEP_START": "Kezdő csippanás", "BEEP_STOP": "Vég csippanás",
+    "KÉZI": "Kézzel hozzáadva",
 }
 LADDER_CODES = ["PAW", "FOREPAW", "HINDPAW", "SLIP", "DEEP", "NOSE", "TAIL", "KÉZI"]
-HOTPAD_CODES = ["LICKING", "REARING", "JUMP", "KÉZI"]
+HOTPAD_CODES = ["LICKING", "REARING", "JUMP", "BEEP_START", "BEEP_STOP", "KÉZI"]
 
 
 def _num(v: Any) -> Optional[float]:
@@ -81,6 +82,7 @@ def load_events(folder: Path) -> dict[str, Any]:
     events: list[dict[str, Any]] = []
     video_name = ""
     if subject_kind(folder) == "hotpad":
+        hotpad_summary: Optional[dict[str, Any]] = None
         summ = _one(folder, "_hotpad_osszesito.csv")
         if summ:
             rows = _read_csv(summ)
@@ -90,6 +92,15 @@ def load_events(folder: Path) -> dict[str, Any]:
                 t0, t1 = _num(r.get("Kezdes_t0_mp")), _num(r.get("Veg_t_end_mp"))
                 if t0 is not None and t1 is not None:
                     runs.append({"run": 1, "start": t0, "end": t1, "label": "Mérés a lapon"})
+                hotpad_summary = {
+                    "t0": t0,
+                    "t_end": t1,
+                    "animal_time_s": _num(r.get("Allat_Ideje_mp")),
+                    "source": r.get("Allat_Ideje_Forras") or "",
+                    "nociceptive_type": r.get("Elso_Nociceptiv_Tipus") or "",
+                    "cutoff_reached": (r.get("Cutoff_Elerve") or "").strip().lower() == "igen",
+                    "warning": r.get("Figyelmeztetes") or "",
+                }
         ev = _one(folder, "_hotpad_esemenyek.csv")
         if ev:
             for r in _read_csv(ev):
@@ -101,7 +112,7 @@ def load_events(folder: Path) -> dict[str, Any]:
                 events.append({"id": event_id(1, t, code), "run": 1, "t": t, "end": _num(r.get("Veg_Video_mp")), "code": code,
                                "label": r.get("Tipus") or CODE_LABELS.get(code, code), "conf": _num(r.get("Megbizhatosag")),
                                "rung": None, "pos_mm": None})
-        return {"kind": "hotpad", "video_name": video_name, "runs": runs, "events": events}
+        return {"kind": "hotpad", "video_name": video_name, "runs": runs, "events": events, "hotpad_summary": hotpad_summary}
 
     hib = _one(folder, "_letra_hibak.csv")
     if hib:
@@ -141,7 +152,7 @@ def load_events(folder: Path) -> dict[str, Any]:
                                "label": CODE_LABELS.get(code, code), "conf": None, "rung": None, "pos_mm": None})
     runs.sort(key=lambda x: x["run"])
     events.sort(key=lambda e: e["t"])
-    return {"kind": "letra", "video_name": video_name, "runs": runs, "events": events}
+    return {"kind": "letra", "video_name": video_name, "runs": runs, "events": events, "hotpad_summary": None}
 
 
 def load_decisions(folder: Path) -> dict[str, Any]:
@@ -152,6 +163,7 @@ def load_decisions(folder: Path) -> dict[str, Any]:
     d.setdefault("decisions", {})
     d.setdefault("added", [])
     d.setdefault("types", {})
+    d.setdefault("hotpad_endpoint", None)
     return d
 
 
@@ -239,6 +251,14 @@ def subject_detail(p: Project, folder: str) -> dict[str, Any]:
             e["orig_code"] = e["code"]
             e["code"] = ov
             e["label"] = CODE_LABELS[ov]
+    beep_cache: Optional[dict[str, Any]] = None
+    if ev["kind"] == "hotpad":
+        bc = _one(f, "_hang_csippanas.json")
+        if bc:
+            try:
+                beep_cache = json.loads(bc.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                beep_cache = None
     codes = HOTPAD_CODES if ev["kind"] == "hotpad" else LADDER_CODES
     return {"folder": str(f), "animal": subject_stem(f), "test": f.parent.parent.name, "session": f.parent.name, **ev,
             "decisions": dec["decisions"], "added": dec["added"], "types": types,
@@ -246,7 +266,7 @@ def subject_detail(p: Project, folder: str) -> dict[str, Any]:
             "reviewer": dec.get("reviewer", ""),
             "updated": dec.get("updated", ""), "summary": summarize(ev, dec),
             "video": str(video) if video else None, "video_playable": playable, "preview_ready": preview.is_file(),
-            "ladder": ladder}
+            "ladder": ladder, "beep_cache": beep_cache, "hotpad_endpoint": dec.get("hotpad_endpoint")}
 
 
 def save_decisions(
@@ -274,9 +294,34 @@ def save_decisions(
         adds.append({"t": round(t, 3), "run": int(_num(a.get("run")) or 0), "code": str(a.get("code") or "KÉZI")[:20],
                      "note": str(a.get("note") or "")[:200]})
     adds.sort(key=lambda x: x["t"])
+    prev = load_decisions(f)
     data = {"decisions": clean, "added": adds, "types": clean_types, "reviewer": reviewer[:80],
+            "hotpad_endpoint": prev.get("hotpad_endpoint"),
             "updated": dt.datetime.now().isoformat(timespec="seconds")}
     (f / REVIEW_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_session_summary(f.parent)
+    return subject_detail(p, str(f))
+
+
+def save_hotpad_endpoint(
+    p: Project,
+    folder: str,
+    endpoint: dict[str, Any],
+    confirm_event_id: str = "",
+    reviewer: str = "",
+) -> dict[str, Any]:
+    """Persist the chosen Hotpad endpoint in ``atnezes.json`` and refresh session summary."""
+    f = subject_folder(p, folder)
+    ev = load_events(f)
+    known = {e["id"] for e in ev["events"]}
+    dec = load_decisions(f)
+    dec["hotpad_endpoint"] = endpoint
+    if confirm_event_id and confirm_event_id in known:
+        dec["decisions"][confirm_event_id] = "ok"
+    if reviewer:
+        dec["reviewer"] = reviewer[:80]
+    dec["updated"] = dt.datetime.now().isoformat(timespec="seconds")
+    (f / REVIEW_FILE).write_text(json.dumps(dec, ensure_ascii=False, indent=2), encoding="utf-8")
     write_session_summary(f.parent)
     return subject_detail(p, str(f))
 

@@ -141,6 +141,22 @@ function updateGates() {
 }
 
 /* ---------------------------------------------------------------- theme */
+function _hexToAccentVars(hex, theme) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+  if (!m) return null;
+  const r = parseInt(m[1].slice(0, 2), 16);
+  const g = parseInt(m[1].slice(2, 4), 16);
+  const b = parseInt(m[1].slice(4, 6), 16);
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const mix = (c, target, amt) => Math.round(c + (target - c) * amt);
+  const target = theme === "light" ? 0 : 255;
+  const sr = mix(r, target, 0.22);
+  const sg = mix(g, target, 0.22);
+  const sb = mix(b, target, 0.22);
+  const strong = `#${[sr, sg, sb].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  return { accent: hex, strong, ink: lum > 0.6 ? "#091014" : "#ffffff" };
+}
+
 function applyTheme(choice) {
   const sys = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   const theme = choice === "light" || choice === "dark" ? choice : sys;
@@ -148,8 +164,16 @@ function applyTheme(choice) {
   document.documentElement.dataset.themeChoice = choice;
   $("imgLogo").src = `/brand/mousekinetics_logo_${theme === "light" ? "light" : "dark"}.svg`;
   if ($("imgMobileLogo")) $("imgMobileLogo").src = `/brand/mousekinetics_logo_${theme === "light" ? "light" : "dark"}.svg`;
+  if (document.documentElement.dataset.accent === "custom") {
+    let hex = "#5bc0be";
+    try { hex = localStorage.getItem("mks-accent-hex") || hex; } catch (_) { /* ignore */ }
+    applyAccent("custom", hex);
+  }
   const meta = $("metaThemeColor");
-  if (meta) meta.setAttribute("content", theme === "light" ? "#f4f4f5" : "#121214");
+  if (meta) {
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    meta.setAttribute("content", bg || (theme === "light" ? "#f1f3f6" : "#121214"));
+  }
   for (const b of document.querySelectorAll("[data-theme-choice]")) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
 }
 
@@ -161,9 +185,51 @@ function applySkin(choice) {
   }
 }
 
+function applyPalette(choice) {
+  const pal = ["graphite", "slate", "forest", "warm", "midnight"].includes(choice) ? choice : "graphite";
+  document.documentElement.dataset.palette = pal;
+  for (const b of document.querySelectorAll("[data-palette-choice]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.paletteChoice === pal));
+  }
+  const meta = $("metaThemeColor");
+  if (meta) {
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    if (bg) meta.setAttribute("content", bg);
+  }
+}
+
+function applyAccent(choice, customHex) {
+  const presets = ["teal", "blue", "emerald", "indigo", "violet", "amber", "rose", "cyan"];
+  const root = document.documentElement;
+  if (choice === "custom") {
+    const hex = customHex || ($("inpAccentHex") && $("inpAccentHex").value) || "#5bc0be";
+    const vars = _hexToAccentVars(hex, root.dataset.theme || "dark");
+    root.dataset.accent = "custom";
+    if (vars) {
+      root.style.setProperty("--accent", vars.accent);
+      root.style.setProperty("--accent-strong", vars.strong);
+      root.style.setProperty("--accent-ink", vars.ink);
+    }
+    if ($("inpAccentHex")) $("inpAccentHex").value = hex;
+  } else {
+    const acc = presets.includes(choice) ? choice : "teal";
+    root.dataset.accent = acc;
+    root.style.removeProperty("--accent");
+    root.style.removeProperty("--accent-strong");
+    root.style.removeProperty("--accent-ink");
+  }
+  for (const b of document.querySelectorAll("[data-accent-choice]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.accentChoice === root.dataset.accent));
+  }
+}
+
 function initTheme() {
+  let savedHex = "#5bc0be";
+  try { savedHex = localStorage.getItem("mks-accent-hex") || savedHex; } catch (_) { /* ignore */ }
   applyTheme(document.documentElement.dataset.themeChoice || "system");
   applySkin(document.documentElement.dataset.skin || "studio");
+  applyPalette(document.documentElement.dataset.palette || "graphite");
+  applyAccent(document.documentElement.dataset.accent || "teal", savedHex);
   for (const b of document.querySelectorAll("[data-theme-choice]")) {
     b.addEventListener("click", () => {
       try {
@@ -178,6 +244,43 @@ function initTheme() {
       const sk = b.dataset.skinChoice || "studio";
       try { localStorage.setItem("mks-skin", sk); } catch (_) { /* storage unavailable */ }
       applySkin(sk);
+    });
+  }
+  for (const b of document.querySelectorAll("[data-palette-choice]")) {
+    b.addEventListener("click", () => {
+      const pal = b.dataset.paletteChoice || "graphite";
+      try { localStorage.setItem("mks-palette", pal); } catch (_) { /* storage unavailable */ }
+      applyPalette(pal);
+    });
+  }
+  for (const b of document.querySelectorAll("[data-accent-choice]")) {
+    b.addEventListener("click", () => {
+      const acc = b.dataset.accentChoice || "teal";
+      try { localStorage.setItem("mks-accent", acc); } catch (_) { /* storage unavailable */ }
+      applyAccent(acc);
+    });
+  }
+  if ($("inpAccentHex")) {
+    $("inpAccentHex").addEventListener("input", () => {
+      const hex = $("inpAccentHex").value;
+      try {
+        localStorage.setItem("mks-accent", "custom");
+        localStorage.setItem("mks-accent-hex", hex);
+      } catch (_) { /* storage unavailable */ }
+      applyAccent("custom", hex);
+    });
+  }
+  if ($("btnResetAppearance")) {
+    $("btnResetAppearance").addEventListener("click", () => {
+      try {
+        localStorage.removeItem("mks-skin");
+        localStorage.removeItem("mks-palette");
+        localStorage.removeItem("mks-accent");
+        localStorage.removeItem("mks-accent-hex");
+      } catch (_) { /* storage unavailable */ }
+      applySkin("studio");
+      applyPalette("graphite");
+      applyAccent("teal");
     });
   }
   if (window.matchMedia) {
@@ -1633,6 +1736,10 @@ function renderVideos(r) {
   fillSelect($("selVidTest"), [{ value: "", label: "Mind" }, ...tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }))]);
   fillSelect($("selVidSession"), [{ value: "", label: "Mind" }, ...sessions.map((k) => ({ value: k, label: sessionLabel(k) }))]);
   fillSelect($("selKindLetra"), (r.kinds.letra || []).map((k) => ({ value: k.value, label: k.label })));
+  if ($("selKindHotpad")) {
+    fillSelect($("selKindHotpad"), (r.kinds.hotpad || []).map((k) => ({ value: k.value, label: k.label })));
+    if ($("foldBeepOpts")) $("foldBeepOpts").classList.toggle("hidden", $("selKindHotpad").value !== "hotpad-hang");
+  }
   renderVideoTable();
   if ($("foldVideoImport") && (!r.items || !r.items.length)) $("foldVideoImport").open = true;
 }
@@ -1929,9 +2036,15 @@ function bindAnalysis() {
   $("btnRun").addEventListener("click", async () => {
     const body = {
       paths: an.items.filter((i) => an.selected.has(i.path)).map((i) => i.path),
-      kinds: { letra: $("selKindLetra").value || "letra" },
+      kinds: {
+        letra: $("selKindLetra").value || "letra",
+        hotpad: ($("selKindHotpad") && $("selKindHotpad").value) || "hotpad",
+      },
       runs: Number($("inpRuns").value) || 3, gate_cm: Number($("inpGateCm").value) || 60,
       cutoff_s: Number($("inpCutoff").value) || 30, score_cap_s: Number($("inpScoreCap").value),
+      beep_freq_min: Number($("inpBeepFreqMin") && $("inpBeepFreqMin").value) || 800,
+      beep_freq_max: Number($("inpBeepFreqMax") && $("inpBeepFreqMax").value) || 6000,
+      beep_min_snr: Number($("inpBeepMinSnr") && $("inpBeepMinSnr").value) || 12,
     };
     try {
       const r = await (await api("/api/analysis/run", { method: "POST", body: JSON.stringify(body) })).json();
@@ -1947,6 +2060,12 @@ function bindAnalysis() {
     }
   });
 
+  const selKindHotpad = $("selKindHotpad");
+  if (selKindHotpad && $("foldBeepOpts")) {
+    selKindHotpad.addEventListener("change", () => {
+      $("foldBeepOpts").classList.toggle("hidden", selKindHotpad.value !== "hotpad-hang");
+    });
+  }
   const syncImpResBtn = () => {
     if ($("btnImpResRun")) $("btnImpResRun").disabled = !$("inpImpResFolder").value.trim();
   };
@@ -2116,6 +2235,8 @@ async function openReview(folder) {
     setReviewVideo(d);
     renderReview();
     renderReviewSubjects();
+    renderHotpadEndpointPanel();
+    renderHotpadBeepPanel();
     loadPose(d.folder);
     $("secReview").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {
@@ -2194,8 +2315,12 @@ function renderReview() {
     return sel;
   };
   evs.forEach((e, i) => {
+    const isHp = d.kind === "hotpad";
+    const ep = d.hotpad_endpoint || null;
+    const isEp = isHp && ep && ((ep.event_id && ep.event_id === e.id) || (!ep.event_id && ep.t_end !== null && Math.abs(Number(ep.t_end) - e.t) < 0.05 && ep.source !== "HANG_CSIPPANAS" && !ep.censored));
     const tr = el("tr");
     if (i === rv.idx) tr.className = "current";
+    if (isEp) tr.classList.add("is-endpoint");
     tr.appendChild(el("td", { textContent: String(e.run) }));
     tr.appendChild(el("td", { className: "mono", textContent: fmtT(e.t) }));
     const tdType = el("td");
@@ -2223,6 +2348,20 @@ function renderReview() {
       });
       grp.appendChild(b);
     }
+    if (isHp) {
+      const epBtn = el("button", {
+        type: "button",
+        className: "btn-endpoint",
+        textContent: isEp ? "★ Mérés vége" : "Végpont",
+        title: "Ez az esemény legyen a hotpad mérés vége (mikor már rossz az állatnak)",
+      });
+      epBtn.setAttribute("aria-pressed", String(Boolean(isEp)));
+      epBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        saveHotpadEndpoint({ t_end: e.t, event_id: e.id, event_code: e.code, event_label: e.label, censored: false });
+      });
+      grp.appendChild(epBtn);
+    }
     td.appendChild(grp);
     tr.appendChild(td);
     tr.addEventListener("click", () => gotoEvent(i));
@@ -2240,6 +2379,22 @@ function renderReview() {
       a.code = newCode;
       saveReview();
     });
+    li.append(sp, selAdd);
+    if (d.kind === "hotpad") {
+      const ep = d.hotpad_endpoint || null;
+      const isEp = Boolean(ep && !ep.censored && ep.t_end !== null && Math.abs(Number(ep.t_end) - a.t) < 0.05 && !ep.event_id);
+      const hitLbl = (opts.find((o) => o.code === (a.code || "KÉZI")) || {}).label || a.code || "Kézi végpont";
+      const epBtn = el("button", {
+        type: "button",
+        className: "btn btn-quiet btn-xs btn-endpoint",
+        textContent: isEp ? "★ Végpont" : "Végpont",
+      });
+      epBtn.setAttribute("aria-pressed", String(isEp));
+      epBtn.addEventListener("click", () => {
+        saveHotpadEndpoint({ t_end: a.t, event_id: "", event_code: a.code || "KÉZI", event_label: hitLbl, censored: false });
+      });
+      li.appendChild(epBtn);
+    }
     const del = el("button", { type: "button", className: "icon-btn", textContent: "×" });
     del.setAttribute("aria-label", "Hozzáadott esemény törlése");
     del.addEventListener("click", () => {
@@ -2247,7 +2402,7 @@ function renderReview() {
       renderReview();
       saveReview();
     });
-    li.append(sp, selAdd, del);
+    li.append(del);
     ul.appendChild(li);
   });
   renderTimeline();
@@ -2275,6 +2430,16 @@ function renderTimeline() {
     t.style.left = pct(a.t);
     tl.appendChild(t);
   }
+  if (rv.cur.kind === "hotpad") {
+    const ep = rv.cur.hotpad_endpoint;
+    const hs = rv.cur.hotpad_summary || {};
+    const tEnd = ep && ep.t_end !== undefined && ep.t_end !== null ? Number(ep.t_end) : hs.t_end;
+    if (tEnd !== null && tEnd !== undefined && Number.isFinite(Number(tEnd))) {
+      const m = el("div", { className: "tick endpoint", title: `Mérés vége · ${fmtT(Number(tEnd))}` });
+      m.style.left = pct(Number(tEnd));
+      tl.appendChild(m);
+    }
+  }
   updatePlayhead();
 }
 
@@ -2286,6 +2451,267 @@ function updatePlayhead() {
 }
 
 // A simple 2D ladder: rungs along its length, slips pinned where the analysis placed them (moving camera or markers).
+function updateBeepDelta() {
+  const s = Number($("inpBeepStart").value);
+  const e = Number($("inpBeepStop").value);
+  const cut = Number($("inpRevBeepCutoff").value) || 30;
+  const ok = Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s && $("inpBeepStart").value !== "" && $("inpBeepStop").value !== "";
+  $("btnBeepApply").disabled = !ok || !(rv.cur && rv.cur.kind === "hotpad");
+  if (!ok) {
+    $("outBeepDelta").textContent = "—";
+    return;
+  }
+  const raw = e - s;
+  const eff = Math.min(raw, cut);
+  $("outBeepDelta").textContent = raw >= cut ? `${eff.toFixed(2)} s (cutoff: ${cut.toFixed(0)} s)` : `${eff.toFixed(2)} s`;
+}
+
+function jumpAndListenBeep(t) {
+  const v = $("vidReview");
+  if (!rv.src) return;
+  v.playbackRate = 1;
+  seekReview(Math.max(0, t - 0.35), t + 0.75);
+}
+
+function drawBeepWave(scan) {
+  const c = $("cnvBeepWave");
+  if (!c) return;
+  const env = scan && Array.isArray(scan.envelope) ? scan.envelope : [];
+  if (!env.length) {
+    c.classList.add("hidden");
+    return;
+  }
+  c.classList.remove("hidden");
+  const w = Math.max(300, c.clientWidth || 600);
+  const h = 54;
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+
+  const dur = Math.max(scan.duration_s || reviewSpan() || 1, 1);
+  const t0 = Number($("inpBeepStart").value);
+  const t1 = Number($("inpBeepStop").value);
+  if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0) {
+    const x0 = Math.max(0, (t0 / dur) * w);
+    const x1 = Math.min(w, (t1 / dur) * w);
+    ctx.fillStyle = "rgba(34, 197, 94, 0.14)";
+    ctx.fillRect(x0, 0, Math.max(2, x1 - x0), h);
+  }
+
+  const cs = getComputedStyle(document.documentElement);
+  const dimCol = cs.getPropertyValue("--line-strong").trim() || "#64748b";
+  const barW = Math.max(1.5, w / env.length);
+  env.forEach((v, idx) => {
+    const bh = Math.max(2, v * (h - 14));
+    ctx.fillStyle = v >= 0.45 ? "#f59e0b" : dimCol;
+    ctx.fillRect((idx / env.length) * w, h - bh - 4, Math.max(1, barW - 1), bh);
+  });
+
+  for (const b of scan.beeps || []) {
+    const x = Math.max(2, Math.min(w - 2, (b.t_start / dur) * w));
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, 2);
+    ctx.lineTo(x, h - 2);
+    ctx.stroke();
+  }
+}
+
+function renderHotpadEndpointPanel() {
+  const panel = $("hotpadEndpointPanel");
+  if (!panel) return;
+  const isHp = Boolean(rv.cur && rv.cur.kind === "hotpad");
+  panel.classList.toggle("hidden", !isHp);
+  if (!isHp) return;
+
+  const hs = rv.cur.hotpad_summary || {};
+  const ep = rv.cur.hotpad_endpoint || null;
+  const t0 = ep && ep.t_start !== undefined ? ep.t_start : hs.t0;
+  if (t0 !== null && t0 !== undefined && Number.isFinite(Number(t0))) $("inpHpStart").value = Number(t0).toFixed(2);
+  else $("inpHpStart").value = "0.00";
+  if (ep && ep.cutoff_s) $("inpHpCutoff").value = Number(ep.cutoff_s);
+
+  const badge = $("hpEpBadge");
+  const lat = hs.animal_time_s;
+  const rx = (ep && ep.censored) || hs.cutoff_reached
+    ? "Cutoff"
+    : ((ep && ep.event_label) || hs.nociceptive_type || hs.source || "automatikus");
+  if (lat !== null && lat !== undefined) {
+    badge.textContent = `${Number(lat).toFixed(2)} s · ${rx}`;
+    badge.className = "beep-summary-pill ok";
+  } else {
+    badge.textContent = "Még nincs végpont választva";
+    badge.className = "beep-summary-pill";
+  }
+}
+
+async function saveHotpadEndpoint({ t_end = null, censored = false, event_id = "", event_code = "", event_label = "" }) {
+  if (!rv.cur || rv.cur.kind !== "hotpad") return;
+  const tStart = Number($("inpHpStart").value);
+  const cutoffS = Number($("inpHpCutoff").value) || 30;
+  if (!Number.isFinite(tStart) || tStart < 0) {
+    setStatus("stHpEndpoint", "Adj meg érvényes kezdőidőt (t0).", "error");
+    return;
+  }
+  try {
+    const d = await (await api("/api/review/hotpad/endpoint", {
+      method: "PUT",
+      body: JSON.stringify({
+        folder: rv.cur.folder,
+        t_start: tStart,
+        t_end,
+        cutoff_s: cutoffS,
+        censored,
+        event_id,
+        event_code,
+        event_label,
+        reviewer: $("inpReviewer") ? $("inpReviewer").value.trim() : "",
+      }),
+    })).json();
+    rv.cur = d;
+    rv.decisions = { ...d.decisions };
+    rv.added = d.added.map((a) => ({ ...a }));
+    rv.types = { ...(d.types || {}) };
+    rv.codeOptions = d.code_options || [];
+    renderReview();
+    renderReviewSubjects();
+    renderHotpadEndpointPanel();
+    renderHotpadBeepPanel();
+    const ap = d.endpoint_applied || {};
+    const msg = ap.censored
+      ? `Végpont mentve: ${Number(ap.latency_s || cutoffS).toFixed(2)} s (Cutoff elérve).`
+      : `Végpont mentve: ${Number(ap.latency_s || 0).toFixed(2)} s (${ap.event_label || "kézi időpont"}).`;
+    setStatus("stHpEndpoint", msg, "ok");
+  } catch (err) {
+    setStatus("stHpEndpoint", err.message, "error");
+  }
+}
+
+function bindHotpadEndpoint() {
+  if (!$("btnHpEndNow")) return;
+  $("btnHpEndNow").addEventListener("click", () => {
+    const t = Number(($("vidReview").currentTime || 0).toFixed(2));
+    saveHotpadEndpoint({ t_end: t, censored: false, event_label: "Kézi végpont" });
+  });
+  $("btnHpCutoff").addEventListener("click", () => {
+    saveHotpadEndpoint({ t_end: null, censored: true, event_label: "Cutoff" });
+  });
+  $("btnHpStartNow").addEventListener("click", () => {
+    const curT = Number(($("vidReview").currentTime || 0).toFixed(2));
+    $("inpHpStart").value = curT.toFixed(2);
+    const ep = rv.cur && rv.cur.hotpad_endpoint;
+    const hs = rv.cur && rv.cur.hotpad_summary;
+    const existingEnd = (ep && ep.t_end !== undefined && ep.t_end !== null) ? Number(ep.t_end) : (hs && hs.t_end !== null ? Number(hs.t_end) : null);
+    if (ep && ep.censored) {
+      saveHotpadEndpoint({ t_end: null, censored: true, event_label: "Cutoff" });
+    } else if (existingEnd !== null && Number.isFinite(existingEnd) && existingEnd > curT) {
+      saveHotpadEndpoint({
+        t_end: existingEnd,
+        censored: false,
+        event_id: (ep && ep.event_id) || "",
+        event_code: (ep && ep.event_code) || "",
+        event_label: (ep && ep.event_label) || "Kézi végpont",
+      });
+    } else {
+      setStatus("stHpEndpoint", `Kezdés (t0) beállítva: ${curT.toFixed(2)} s — válaszd ki a végpontot.`);
+    }
+  });
+}
+
+function renderHotpadBeepPanel() {
+  const fold = $("hotpadBeepFold");
+  const panel = $("hotpadBeepPanel");
+  if (!panel) return;
+  const isHp = Boolean(rv.cur && rv.cur.kind === "hotpad");
+  if (fold) fold.classList.toggle("hidden", !isHp);
+  panel.classList.toggle("hidden", !isHp);
+  if (!isHp) return;
+
+  const hs = rv.cur.hotpad_summary || {};
+  if (fold) {
+    fold.open = Boolean(rv.cur.beep_cache || hs.source === "HANG_CSIPPANAS");
+  }
+  const pill = $("beepCurrentSummary");
+  if (hs.animal_time_s !== null && hs.animal_time_s !== undefined) {
+    const srcLbl = hs.source === "HANG_CSIPPANAS" ? "hang csippanás" : (hs.source || "videó");
+    pill.textContent = `${Number(hs.animal_time_s).toFixed(2)} s (${srcLbl})`;
+    pill.className = "beep-summary-pill ok";
+  } else {
+    pill.textContent = hs.warning || "Nincs még mért idő";
+    pill.className = "beep-summary-pill";
+  }
+
+  const scan = rv.cur.beep_cache || null;
+  const sug = (scan && scan.suggestion) || {};
+  if (hs.t0 !== null && hs.t0 !== undefined) $("inpBeepStart").value = Number(hs.t0).toFixed(2);
+  else if (sug.t_start !== null && sug.t_start !== undefined) $("inpBeepStart").value = Number(sug.t_start).toFixed(2);
+  else $("inpBeepStart").value = "";
+
+  if (hs.t_end !== null && hs.t_end !== undefined) $("inpBeepStop").value = Number(hs.t_end).toFixed(2);
+  else if (sug.t_stop !== null && sug.t_stop !== undefined) $("inpBeepStop").value = Number(sug.t_stop).toFixed(2);
+  else $("inpBeepStop").value = "";
+
+  $("btnBeepScan").disabled = !rv.cur.video;
+  const chips = $("beepChips");
+  chips.innerHTML = "";
+  if (scan && Array.isArray(scan.beeps)) {
+    if (!scan.beeps.length) {
+      setStatus("stBeep", sug.note || "Nem található csippanás. Állítsd a küszöböt alacsonyabbra, vagy add meg kézzel az időket.", "error");
+    } else {
+      setStatus("stBeep", sug.note || `${scan.beeps.length} csippanás felismerve.`, "ok");
+    }
+    const curS = Number($("inpBeepStart").value);
+    const curE = Number($("inpBeepStop").value);
+    scan.beeps.forEach((b, idx) => {
+      const chip = el("div", { className: "beep-chip" });
+      if (Number.isFinite(curS) && Math.abs(curS - b.t_start) < 0.08) chip.classList.add("selected-start");
+      if (Number.isFinite(curE) && Math.abs(curE - b.t_start) < 0.08) chip.classList.add("selected-stop");
+      const playBtn = el("button", { type: "button", className: "beep-chip-play", title: "Ugrás ide és lejátszás hanggal" });
+      playBtn.append(
+        el("strong", { textContent: `#${idx + 1} · ${b.t_start.toFixed(2)} s` }),
+        el("span", { className: "beep-chip-meta", textContent: `${Math.round(b.freq_hz)} Hz · ${Math.round(b.snr_db)} dB` }),
+      );
+      playBtn.addEventListener("click", () => jumpAndListenBeep(b.t_start));
+      const bStart = el("button", { type: "button", className: "btn btn-quiet btn-xs", textContent: "Kezdés" });
+      bStart.addEventListener("click", () => {
+        $("inpBeepStart").value = b.t_start.toFixed(2);
+        updateBeepDelta();
+        renderHotpadBeepChipsSelection();
+        drawBeepWave(scan);
+      });
+      const bStop = el("button", { type: "button", className: "btn btn-quiet btn-xs", textContent: "Vég" });
+      bStop.addEventListener("click", () => {
+        $("inpBeepStop").value = b.t_start.toFixed(2);
+        updateBeepDelta();
+        renderHotpadBeepChipsSelection();
+        drawBeepWave(scan);
+      });
+      chip.append(playBtn, bStart, bStop);
+      chips.appendChild(chip);
+    });
+  } else {
+    setStatus("stBeep", "");
+  }
+  drawBeepWave(scan);
+  updateBeepDelta();
+}
+
+function renderHotpadBeepChipsSelection() {
+  const scan = rv.cur && rv.cur.beep_cache;
+  if (!scan || !Array.isArray(scan.beeps)) return;
+  const curS = Number($("inpBeepStart").value);
+  const curE = Number($("inpBeepStop").value);
+  const nodes = $("beepChips").querySelectorAll(".beep-chip");
+  scan.beeps.forEach((b, idx) => {
+    const ch = nodes[idx];
+    if (!ch) return;
+    ch.classList.toggle("selected-start", Number.isFinite(curS) && Math.abs(curS - b.t_start) < 0.08);
+    ch.classList.toggle("selected-stop", Number.isFinite(curE) && Math.abs(curE - b.t_start) < 0.08);
+  });
+}
+
 function renderLadderStrip() {
   const svg = $("revLadder");
   const lad = rv.cur.ladder;
@@ -3388,8 +3814,99 @@ function bindPose() {
   });
 }
 
+function bindHotpadBeep() {
+  if (!$("btnBeepScan")) return;
+  $("btnBeepScan").addEventListener("click", async () => {
+    if (!rv.cur || rv.cur.kind !== "hotpad") return;
+    setStatus("stBeep", "Hangsáv elemzése (csippanások keresése)…");
+    $("btnBeepScan").disabled = true;
+    try {
+      const scan = await (await api("/api/review/hotpad/beeps", {
+        method: "POST",
+        body: JSON.stringify({
+          folder: rv.cur.folder,
+          freq_min: Number($("inpRevBeepFmin").value) || 800,
+          freq_max: Number($("inpRevBeepFmax").value) || 6000,
+          min_snr_db: Number($("inpRevBeepSnr").value) || 12,
+          cutoff_s: Number($("inpRevBeepCutoff").value) || 30,
+        }),
+      })).json();
+      rv.cur.beep_cache = scan;
+      renderHotpadBeepPanel();
+      if (scan.suggestion) {
+        if (scan.suggestion.t_start !== null && scan.suggestion.t_start !== undefined) {
+          $("inpBeepStart").value = Number(scan.suggestion.t_start).toFixed(2);
+        }
+        if (scan.suggestion.t_stop !== null && scan.suggestion.t_stop !== undefined) {
+          $("inpBeepStop").value = Number(scan.suggestion.t_stop).toFixed(2);
+        }
+        renderHotpadBeepChipsSelection();
+        drawBeepWave(scan);
+        updateBeepDelta();
+      }
+    } catch (err) {
+      setStatus("stBeep", err.message, "error");
+    } finally {
+      $("btnBeepScan").disabled = !(rv.cur && rv.cur.video);
+    }
+  });
+  $("btnBeepStartNow").addEventListener("click", () => {
+    $("inpBeepStart").value = ($("vidReview").currentTime || 0).toFixed(2);
+    updateBeepDelta();
+    renderHotpadBeepChipsSelection();
+    drawBeepWave(rv.cur && rv.cur.beep_cache);
+  });
+  $("btnBeepStopNow").addEventListener("click", () => {
+    $("inpBeepStop").value = ($("vidReview").currentTime || 0).toFixed(2);
+    updateBeepDelta();
+    renderHotpadBeepChipsSelection();
+    drawBeepWave(rv.cur && rv.cur.beep_cache);
+  });
+  for (const id of ["inpBeepStart", "inpBeepStop", "inpRevBeepCutoff"]) {
+    $(id).addEventListener("input", () => {
+      updateBeepDelta();
+      renderHotpadBeepChipsSelection();
+      drawBeepWave(rv.cur && rv.cur.beep_cache);
+    });
+  }
+  $("cnvBeepWave").addEventListener("click", (e) => {
+    const scan = rv.cur && rv.cur.beep_cache;
+    if (!scan || !scan.duration_s) return;
+    const rect = $("cnvBeepWave").getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    jumpAndListenBeep(frac * scan.duration_s);
+  });
+  $("btnBeepApply").addEventListener("click", async () => {
+    if (!rv.cur || rv.cur.kind !== "hotpad") return;
+    const tStart = Number($("inpBeepStart").value);
+    const tStop = Number($("inpBeepStop").value);
+    const cut = Number($("inpRevBeepCutoff").value) || 30;
+    try {
+      const d = await (await api("/api/review/hotpad/beeps/apply", {
+        method: "PUT",
+        body: JSON.stringify({ folder: rv.cur.folder, t_start: tStart, t_stop: tStop, cutoff_s: cut }),
+      })).json();
+      rv.cur = d;
+      rv.decisions = { ...d.decisions };
+      rv.added = d.added.map((a) => ({ ...a }));
+      rv.types = { ...(d.types || {}) };
+      rv.codeOptions = d.code_options || [];
+      renderReview();
+      renderReviewSubjects();
+      renderHotpadEndpointPanel();
+      renderHotpadBeepPanel();
+      const ap = d.beep_applied || {};
+      setStatus("stBeep", `Mentve: ${Number(ap.latency_s || 0).toFixed(2)} s (hang csippanás).`, "ok");
+    } catch (err) {
+      setStatus("stBeep", err.message, "error");
+    }
+  });
+}
+
 function bindReview() {
   bindPose();
+  bindHotpadEndpoint();
+  bindHotpadBeep();
   for (const id of ["selRevTest", "selRevSession", "selRevState"]) $(id).addEventListener("change", renderReviewSubjects);
   try { $("inpReviewer").value = localStorage.getItem("mks-reviewer") || ""; } catch (_) { /* storage unavailable */ }
   $("inpReviewer").addEventListener("input", saveReview);
@@ -4911,6 +5428,11 @@ function bind() {
   if ($("btnSavePoseHotpad")) $("btnSavePoseHotpad").addEventListener("click", () => savePoseModel("hotpad", $("inpPoseModelHotpad").value.trim()));
   if ($("btnResetPoseHotpad")) $("btnResetPoseHotpad").addEventListener("click", () => savePoseModel("hotpad", ""));
   if ($("btnRefreshPoseModels")) $("btnRefreshPoseModels").addEventListener("click", loadPoseModels);
+  if ($("secNetSettings")) {
+    $("secNetSettings").addEventListener("toggle", () => {
+      if ($("secNetSettings").open) loadNetworkInfo();
+    });
+  }
   if ($("btnCopyNetUrl")) {
     $("btnCopyNetUrl").addEventListener("click", async () => {
       const val = $("inpNetUrl").value;
