@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.10
+- **Pose-overlay frame & timestamp sync fix (`pose_track.py`, `app.js`)**: Eliminated skeleton lag behind the mouse when using "Runs only" (`chkPoseRunsOnly`) or keyframe-seeked H.264/HEVC/MTS videos by introducing a frame-exact `_SequentialVideoReader` (`grab()`/`read()` from frame 0 with monotonic PTS fallback), matching overlays by nearest `Ido_mp` timestamp (`poseFrameIndexFor`), and syncing playback redraws via `requestVideoFrameCallback` (`meta.mediaTime`)
+
 ## v1.8.9
 - Fix `ReferenceError: renderResults is not defined` after importing existing MouseAnalyzer results on the Analysis page (`app.js`)
 

@@ -1274,6 +1274,41 @@ print("progress 20/20", flush=True)
         out_long = pose_track._postprocess_tracks(arr_long, smooth=False)
         self.assertTrue(np.isnan(out_long[5, 0, 0]))
 
+        # sequential frame reader: skipping gaps must advance decoder so active frames match exact indices
+        import cv2  # noqa: PLC0415
+
+        seq_vid = self.tmp / "seq_sync.avi"
+        wr = cv2.VideoWriter(str(seq_vid), cv2.VideoWriter_fourcc(*"MJPG"), 20.0, (64, 64))
+        self.assertTrue(wr.isOpened())
+        for f in range(40):
+            wr.write(np.full((64, 64, 3), f * 5, dtype=np.uint8))
+        wr.release()
+
+        reader = pose_track._SequentialVideoReader(str(seq_vid), 20.0)
+        try:
+            reader.skip_to(5)
+            fids: list[int] = []
+            ftimes: list[float] = []
+            vals: list[float | None] = []
+            for seg_a, seg_b in [(5, 7), (12, 15), (25, 32)]:
+                for s_fi, s_t in reader.skip_to(seg_a):
+                    fids.append(s_fi)
+                    ftimes.append(s_t)
+                    vals.append(None)
+                while reader.pos <= seg_b:
+                    ok, fi, t_sec, fr = reader.read_frame()
+                    self.assertTrue(ok)
+                    fids.append(fi)
+                    ftimes.append(t_sec)
+                    vals.append(float(np.mean(fr)))
+        finally:
+            reader.release()
+        self.assertEqual(fids, list(range(5, 33)))
+        self.assertTrue(all(ftimes[j] < ftimes[j + 1] for j in range(len(ftimes) - 1)))
+        for fi, val in zip(fids, vals, strict=True):
+            if val is not None:
+                self.assertAlmostEqual(val, fi * 5.0, delta=6.0)
+
     def test_kinematics_batch_ai_and_training(self) -> None:
         import json as _json  # noqa: PLC0415
 

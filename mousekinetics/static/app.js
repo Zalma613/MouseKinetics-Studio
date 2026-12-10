@@ -2465,7 +2465,7 @@ function onReviewKey(e) {
 }
 
 /* ---------------------------------------------------------------- body position (pose) */
-const ps = { data: null, models: null, folder: "", drag: null, trace: false, poll: null, batchPoll: null, trainPoll: null, raf: 0 };
+const ps = { data: null, models: null, folder: "", drag: null, trace: false, poll: null, batchPoll: null, trainPoll: null, raf: 0, rvfc: 0 };
 const POSE_COLORS = ["#ff6b6b", "#ffa94d", "#ffd43b", "#69db7c", "#38d9a9", "#4dabf7", "#9775fa", "#f783ac", "#adb5bd"];
 
 function cssVar(name, fallback) {
@@ -2474,10 +2474,7 @@ function cssVar(name, fallback) {
 }
 
 function poseFrameIndex(t) {
-  const p = ps.data && ps.data.pose;
-  if (!p || !p.frames.length) return -1;
-  const i = Math.round(t * p.fps) - p.first_frame;
-  return i < 0 || i >= p.frames.length ? -1 : i;
+  return poseFrameIndexFor(ps.data, t);
 }
 
 function posePointsFor(poseData, i) {
@@ -2497,9 +2494,29 @@ function posePoints(i) {
 
 function poseFrameIndexFor(poseData, t) {
   const p = poseData && poseData.pose;
-  if (!p || !p.frames.length) return -1;
-  const i = Math.round(t * p.fps) - p.first_frame;
-  return i < 0 || i >= p.frames.length ? -1 : i;
+  const frames = p && p.frames;
+  if (!frames || !frames.length) return -1;
+  const n = frames.length;
+  const fps = p.fps || 30;
+  const t0 = frames[0][0];
+  const t1 = frames[n - 1][0];
+  if (Number.isFinite(t0) && Number.isFinite(t1) && t0 <= t1) {
+    const dt = 1.5 / fps;
+    if (t < t0 - dt || t > t1 + dt) return -1;
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (frames[mid][0] < t) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && Math.abs(frames[lo - 1][0] - t) <= Math.abs(frames[lo][0] - t)) {
+      return lo - 1;
+    }
+    return lo;
+  }
+  const i = Math.round(t * fps) - p.first_frame;
+  return i < 0 || i >= n ? -1 : i;
 }
 
 function videoRectFor(v, poseData) {
@@ -2556,7 +2573,7 @@ function drawSkeleton(ctx, pts, map, opts = {}) {
   drawSkeletonFor(ctx, pts, ps.data.bones, map, opts);
 }
 
-function drawPoseOverlay() {
+function drawPoseOverlay(mediaTime) {
   const cv = $("cnvPose");
   const ctx = cv.getContext("2d");
   const r = videoRect();
@@ -2568,7 +2585,8 @@ function drawPoseOverlay() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, r.W, r.H);
   if (!ps.data || !ps.data.pose || !$("chkPoseShow").checked) return;
-  const i = poseFrameIndex($("vidReview").currentTime || 0);
+  const t = typeof mediaTime === "number" && Number.isFinite(mediaTime) ? mediaTime : ($("vidReview").currentTime || 0);
+  const i = poseFrameIndex(t);
   if (i < 0) return;
   const pts = posePoints(i);
   if (ps.drag) pts[ps.drag.k] = { x: ps.drag.x, y: ps.drag.y, c: -1 };
@@ -2616,7 +2634,7 @@ function currentRun(t) {
   return runs.find((r) => t >= r.start - 0.5 && t <= r.end + 0.5) || null;
 }
 
-function drawReplay() {
+function drawReplay(mediaTime) {
   const cv = $("cnvReplay");
   if (!ps.data || !ps.data.pose || cv.classList.contains("hidden")) return;
   const ctx = cv.getContext("2d");
@@ -2639,7 +2657,7 @@ function drawReplay() {
     return res ? [ox + (res[0] - F.x0) * s, oy + (res[1] - F.y0) * s] : null;
   };
   const mapMM = (a, b) => [ox + (a - F.x0) * s, oy + (b - F.y0) * s];
-  const t = $("vidReview").currentTime || 0;
+  const t = typeof mediaTime === "number" && Number.isFinite(mediaTime) ? mediaTime : ($("vidReview").currentTime || 0);
   const cal = ps.data.calibration;
   ctx.font = "12px system-ui, sans-serif";
   const isHotpad = ps.data.mode === "hotpad";
@@ -2804,8 +2822,9 @@ function drawDepthChartFor(cv, poseData, curT, span) {
   ctx.fillText("Paw depth (green: forepaw, purple: hindpaw)", padL + 4, 12);
 }
 
-function drawDepthChart() {
-  drawDepthChartFor($("cnvDepth"), ps.data, $("vidReview").currentTime || 0, reviewSpan());
+function drawDepthChart(mediaTime) {
+  const t = typeof mediaTime === "number" && Number.isFinite(mediaTime) ? mediaTime : ($("vidReview").currentTime || 0);
+  drawDepthChartFor($("cnvDepth"), ps.data, t, reviewSpan());
 }
 
 function renderPoseSuspects() {
@@ -2879,15 +2898,32 @@ function renderPoseMetrics() {
   dl.classList.toggle("hidden", !any);
 }
 
-function drawPose() {
-  drawPoseOverlay();
-  drawReplay();
-  drawDepthChart();
+function drawPose(mediaTime) {
+  drawPoseOverlay(mediaTime);
+  drawReplay(mediaTime);
+  drawDepthChart(mediaTime);
 }
 
-function poseLoop() {
-  drawPose();
-  if (!$("vidReview").paused) ps.raf = requestAnimationFrame(poseLoop);
+function stopPoseLoop() {
+  const v = $("vidReview");
+  if (ps.raf) { cancelAnimationFrame(ps.raf); ps.raf = 0; }
+  if (ps.rvfc && v && typeof v.cancelVideoFrameCallback === "function") {
+    v.cancelVideoFrameCallback(ps.rvfc);
+    ps.rvfc = 0;
+  }
+}
+
+function poseLoop(_now, meta) {
+  const v = $("vidReview");
+  const t = meta && Number.isFinite(meta.mediaTime) ? meta.mediaTime : undefined;
+  drawPose(t);
+  if (!v.paused) {
+    if (typeof v.requestVideoFrameCallback === "function") {
+      ps.rvfc = v.requestVideoFrameCallback(poseLoop);
+    } else {
+      ps.raf = requestAnimationFrame(poseLoop);
+    }
+  }
 }
 
 function renderPoseState() {
@@ -3162,7 +3198,15 @@ async function saveFix(i, k, xy) {
 function bindPose() {
   const cv = $("cnvPose");
   const v = $("vidReview");
-  v.addEventListener("play", () => { cancelAnimationFrame(ps.raf); ps.raf = requestAnimationFrame(poseLoop); });
+  v.addEventListener("play", () => {
+    stopPoseLoop();
+    if (typeof v.requestVideoFrameCallback === "function") {
+      ps.rvfc = v.requestVideoFrameCallback(poseLoop);
+    } else {
+      ps.raf = requestAnimationFrame(poseLoop);
+    }
+  });
+  v.addEventListener("pause", stopPoseLoop);
   for (const ev of ["seeked", "timeupdate", "loadeddata"]) v.addEventListener(ev, () => { if (v.paused) drawPose(); });
   window.addEventListener("resize", drawPose);
   $("chkPoseShow").addEventListener("change", drawPose);
