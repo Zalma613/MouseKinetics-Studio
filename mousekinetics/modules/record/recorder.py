@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import json
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -42,27 +45,147 @@ class FrameSource(Protocol):
     def fps(self) -> float: ...
 
 
+def _open_capture(index: int, prefer_dshow: bool = True) -> tuple[Any, int]:
+    """Open a camera index preferring DirectShow on Windows to avoid MSMF native crashes."""
+    if sys.platform == "win32":
+        dshow = getattr(cv2, "CAP_DSHOW", None)
+        if prefer_dshow and dshow is not None:
+            cap = cv2.VideoCapture(index, dshow)
+            if cap.isOpened():
+                return cap, int(dshow)
+            cap.release()
+        cap = cv2.VideoCapture(index)
+        return cap, int(getattr(cv2, "CAP_MSMF", getattr(cv2, "CAP_ANY", 0)))
+    return cv2.VideoCapture(index), int(getattr(cv2, "CAP_ANY", 0))
+
+
 class CameraSource:
+    """Thread-affine OpenCV camera reader: opens, reads, and releases VideoCapture on one thread."""
+
     def __init__(self, index: int, width: int = 1920, height: int = 1080, fps: float = 60.0) -> None:
-        self.cap = cv2.VideoCapture(index)
-        if not self.cap.isOpened():
-            raise RuntimeError(f"a(z) {index + 1}. kamera nem nyitható meg; macOS-en engedélyezd a kamerát a Rendszerbeállítások > Adatvédelem > Kamera alatt annak az alkalmazásnak, amelyből a programot indítottad")
-        if float(fps) >= 60.0:
-            # High-speed USB webcams usually require MJPG for 60 / 120 fps capture
-            self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-        self.cap.set(cv2.CAP_PROP_FPS, fps)
+        self._index = int(index)
+        self._req_w = int(width)
+        self._req_h = int(height)
         self.requested_fps = float(fps)
-        self.width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH) or width)
-        self.height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or height)
-        self._fps = float(self.cap.get(cv2.CAP_PROP_FPS) or fps) or fps
+        self.width = int(width)
+        self.height = int(height)
+        self._fps = float(fps)
+
+        self._lock = threading.Lock()
+        self._ready_evt = threading.Event()
+        self._frame_evt = threading.Event()
+        self._stop_evt = threading.Event()
+        self._latest: Optional[np.ndarray] = None
+        self._open_error: Optional[str] = None
+
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        if not self._ready_evt.wait(timeout=15.0):
+            self._stop_evt.set()
+            raise RuntimeError(f"a(z) {self._index + 1}. kamera nem válaszolt időben")
+        if self._open_error:
+            raise RuntimeError(self._open_error)
+
+    def _configure_cap(self, cap: Any, backend: int, fps: float, use_mjpg: bool) -> None:
+        try:
+            if use_mjpg and (sys.platform != "win32" or backend == getattr(cv2, "CAP_DSHOW", -1)):
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._req_w)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._req_h)
+            cap.set(cv2.CAP_PROP_FPS, float(fps))
+        except Exception:  # noqa: BLE001
+            pass
+
+    @staticmethod
+    def _warmup_read(cap: Any, attempts: int = 5) -> Optional[np.ndarray]:
+        for _ in range(attempts):
+            try:
+                ok, frame = cap.read()
+                if ok and frame is not None:
+                    return frame
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(0.03)
+        return None
+
+    def _run(self) -> None:
+        cap, backend = _open_capture(self._index, prefer_dshow=True)
+        if not cap.isOpened():
+            try:
+                cap.release()
+            except Exception:  # noqa: BLE001
+                pass
+            self._open_error = (
+                f"a(z) {self._index + 1}. kamera nem nyitható meg; macOS-en engedélyezd a kamerát "
+                "a Rendszerbeállítások > Adatvédelem > Kamera alatt annak az alkalmazásnak, amelyből a programot indítottad"
+            )
+            self._ready_evt.set()
+            return
+
+        try:
+            tried_high = self.requested_fps >= 60.0
+            self._configure_cap(cap, backend, self.requested_fps, use_mjpg=tried_high)
+            warm = self._warmup_read(cap, attempts=6)
+
+            if warm is None and tried_high:
+                try:
+                    cap.release()
+                except Exception:  # noqa: BLE001
+                    pass
+                cap, backend = _open_capture(self._index, prefer_dshow=True)
+                if not cap.isOpened():
+                    self._open_error = f"a(z) {self._index + 1}. kamera nem adott képet"
+                    self._ready_evt.set()
+                    return
+                self._configure_cap(cap, backend, 30.0, use_mjpg=False)
+                warm = self._warmup_read(cap, attempts=5)
+
+            cw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+            ch = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            cfps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+            if warm is not None:
+                ch = ch or int(warm.shape[0])
+                cw = cw or int(warm.shape[1])
+                with self._lock:
+                    self._latest = warm
+                    self._frame_evt.set()
+            self.width = cw or self._req_w
+            self.height = ch or self._req_h
+            self._fps = cfps if 1.0 <= cfps <= 240.0 else (self.requested_fps if self.requested_fps > 0 else 30.0)
+            self._ready_evt.set()
+
+            while not self._stop_evt.is_set():
+                try:
+                    ok, frame = cap.read()
+                except Exception:  # noqa: BLE001
+                    time.sleep(0.02)
+                    continue
+                if ok and frame is not None:
+                    with self._lock:
+                        self._latest = frame
+                        self._frame_evt.set()
+                else:
+                    time.sleep(0.01)
+        finally:
+            try:
+                cap.release()
+            except Exception:  # noqa: BLE001
+                pass
 
     def read(self) -> tuple[bool, Optional[np.ndarray]]:
-        return self.cap.read()
+        if self._stop_evt.is_set():
+            return False, None
+        self._frame_evt.wait(timeout=0.2)
+        with self._lock:
+            frame = self._latest
+            self._latest = None
+            self._frame_evt.clear()
+        return (frame is not None), frame
 
     def release(self) -> None:
-        self.cap.release()
+        self._stop_evt.set()
+        self._frame_evt.set()
+        self._thread.join(timeout=4.0)
 
     @property
     def fps(self) -> float:
@@ -78,50 +201,100 @@ def _thumb_data_url(frame: np.ndarray, width: int = 360) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode() if ok else ""
 
 
-def list_cameras(max_index: int = 6) -> list[dict[str, Any]]:
-    """Probe camera indexes, with a still picture of each so the user sees which camera is which.
-
-    Opening a camera may show the OS permission prompt the first time."""
-    out = []
-    for i in range(max_index):
-        cap = cv2.VideoCapture(i)
+def _probe_camera_index(i: int) -> Optional[dict[str, Any]]:
+    """Safely probe a single camera index without mid-stream FOURCC/resolution mutations."""
+    cap, _ = _open_capture(i, prefer_dshow=True)
+    try:
+        if not cap.isOpened():
+            return None
+        frame = None
+        for _ in range(5):  # let auto-exposure settle briefly
+            ok, f = cap.read()
+            if ok and f is not None:
+                frame = f
+        if frame is None:
+            return None
+        cur_fps = round(float(cap.get(cv2.CAP_PROP_FPS) or 0.0), 1)
+        max_fps = max(cur_fps, 60.0 if cur_fps >= 55.0 else cur_fps)
+        return {
+            "index": i,
+            "label": f"Kamera {i + 1}",
+            "width": int(frame.shape[1]),
+            "height": int(frame.shape[0]),
+            "fps": cur_fps,
+            "max_fps": round(max_fps, 1),
+            "thumb": _thumb_data_url(frame),
+        }
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
         try:
-            if not cap.isOpened():
-                continue
-            frame = None
-            for _ in range(8):  # the first frames of many cameras are dark while exposure settles
-                ok, f = cap.read()
-                if ok and f is not None:
-                    frame = f
-            if frame is None:
-                continue
-            cur_fps = round(float(cap.get(cv2.CAP_PROP_FPS) or 0.0), 1)
-            max_fps = max(cur_fps, 60.0 if cur_fps >= 55.0 else cur_fps)
-            # Probe high-speed capability briefly at 720p MJPG
-            try:
-                ow = float(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or frame.shape[1])
-                oh = float(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or frame.shape[0])
-                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-                for cand in (60.0, 120.0):
-                    cap.set(cv2.CAP_PROP_FPS, cand)
-                    got = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
-                    if got >= cand * 0.9:
-                        max_fps = max(max_fps, round(got, 1))
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, ow)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, oh)
-            except Exception:  # noqa: BLE001
-                pass
-            out.append({
-                "index": i, "label": f"Kamera {i + 1}",
-                "width": int(frame.shape[1]), "height": int(frame.shape[0]),
-                "fps": cur_fps, "max_fps": round(max_fps, 1),
-                "thumb": _thumb_data_url(frame),
-            })
-        finally:
             cap.release()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _list_cameras_in_process(max_index: int = 6, emit_jsonl: bool = False) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    misses_after_hit = 0
+    for i in range(max_index):
+        info = _probe_camera_index(i)
+        if info is None:
+            if out:
+                misses_after_hit += 1
+                if misses_after_hit >= 2:
+                    break
+            continue
+        misses_after_hit = 0
+        out.append(info)
+        if emit_jsonl:
+            print(json.dumps(info, ensure_ascii=False), flush=True)
     return out
+
+
+def _list_cameras_subprocess(max_index: int = 6, runner: Any = None) -> list[dict[str, Any]]:
+    """Isolate Windows OpenCV camera enumeration in a hidden child process so bad drivers cannot kill the app."""
+    kwargs: dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": 20,
+    }
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        if hasattr(subprocess, "STARTUPINFO"):
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 1)
+            si.wShowWindow = 0
+            kwargs["startupinfo"] = si
+    run_fn = runner or subprocess.run
+    try:
+        proc = run_fn(
+            [sys.executable, "-m", "mousekinetics.modules.record.recorder", "--probe-cameras", str(int(max_index))],
+            **kwargs,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    out: list[dict[str, Any]] = []
+    for line in str(getattr(proc, "stdout", "") or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict) and "index" in item:
+            out.append(item)
+    return out
+
+
+def list_cameras(max_index: int = 6) -> list[dict[str, Any]]:
+    """Probe camera indexes, with a still picture of each so the user sees which camera is which."""
+    if sys.platform == "win32":
+        return _list_cameras_subprocess(max_index)
+    return _list_cameras_in_process(max_index)
 
 
 @dataclass
@@ -249,7 +422,10 @@ class Recorder:
     # ------------------------------------------------------------------ loops
     def _capture_loop(self) -> None:
         while not self._stop_evt.is_set():
-            ok, frame = self.source.read() if self.source else (False, None)
+            try:
+                ok, frame = self.source.read() if self.source else (False, None)
+            except Exception:  # noqa: BLE001
+                ok, frame = False, None
             if not ok or frame is None:
                 time.sleep(0.01)
                 continue
@@ -269,9 +445,13 @@ class Recorder:
                                 self.fps = round(measured, 2)
                 a = self.active
                 if a is not None:
-                    a.writer.write(frame)
-                    a.rec.frames += 1
-                    a.rec.seconds = now - a.t0
+                    try:
+                        a.writer.write(frame)
+                        a.rec.frames += 1
+                        a.rec.seconds = now - a.t0
+                    except Exception:  # noqa: BLE001
+                        self._finish("írási hiba")
+                        continue
                     if a.rec.seconds >= self.settings.max_seconds:
                         self._finish("elérte a maximális hosszt")
 
@@ -393,7 +573,8 @@ class Recorder:
             trial += 1
 
     def _open_writer(self, path: Path, size: tuple[int, int]) -> Any:
-        for fourcc in ("avc1", "mp4v"):
+        codecs = ("mp4v", "avc1") if sys.platform == "win32" else ("avc1", "mp4v")
+        for fourcc in codecs:
             w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), self.fps, size)
             if w.isOpened():
                 return w
@@ -576,3 +757,13 @@ class SyntheticSource:
 
     def release(self) -> None:
         pass
+
+
+if __name__ == "__main__":
+    import argparse  # noqa: PLC0415
+
+    ap = argparse.ArgumentParser(description="Probe camera indexes safely")
+    ap.add_argument("--probe-cameras", type=int, default=0)
+    ns = ap.parse_args()
+    if ns.probe_cameras > 0:
+        _list_cameras_in_process(ns.probe_cameras, emit_jsonl=True)

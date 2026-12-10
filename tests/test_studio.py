@@ -717,6 +717,108 @@ class TestRecording(unittest.TestCase):
             self.assertTrue(la_def._ensure_model())
             self.assertEqual(loaded[-1], default_w)
 
+    def test_camera_probe_and_single_thread_source(self) -> None:
+        import threading  # noqa: PLC0415
+        import types  # noqa: PLC0415
+        from typing import Any, Optional  # noqa: PLC0415
+
+        from mousekinetics.modules.record import recorder as rec  # noqa: PLC0415
+
+        # 1) _probe_camera_index must NOT call cap.set (no mid-stream FOURCC/FPS mutations)
+        set_calls: list[tuple[int, float]] = []
+
+        class _FakeProbeCap:
+            def isOpened(self) -> bool:
+                return True
+
+            def read(self) -> tuple[bool, np.ndarray]:
+                return True, np.full((240, 320, 3), 120, np.uint8)
+
+            def set(self, prop: int, val: float) -> bool:
+                set_calls.append((prop, val))
+                return True
+
+            def get(self, prop: int) -> float:
+                if prop == cv2.CAP_PROP_FPS:
+                    return 30.0
+                return 0.0
+
+            def release(self) -> None:
+                pass
+
+        with mock.patch.object(rec, "_open_capture", return_value=(_FakeProbeCap(), 0)):
+            info = rec._probe_camera_index(0)
+        self.assertIsNotNone(info)
+        self.assertEqual(set_calls, [])
+        self.assertEqual((info["width"], info["height"], info["fps"]), (320, 240, 30.0))
+
+        # 2) Subprocess isolation keeps cameras printed before a later driver segfaults (-1073741819)
+        fake_proc = types.SimpleNamespace(
+            returncode=-1073741819,
+            stdout='[WARN:0] ignore\n{"index": 0, "label": "Kamera 1", "width": 640, "height": 480, "fps": 30.0, "max_fps": 30.0, "thumb": ""}\n',
+        )
+        with mock.patch("sys.platform", "win32"), mock.patch.object(rec.subprocess, "run", return_value=fake_proc):
+            cams = rec.list_cameras(4)
+        self.assertEqual(len(cams), 1)
+        self.assertEqual(cams[0]["index"], 0)
+
+        # 3) CameraSource enforces open/read/release on the same thread + 30 fps fallback on stalled 60 fps MJPG
+        events: list[tuple[str, int, int]] = []  # (action, attempt, thread_id)
+        attempt = {"n": 0}
+
+        class _FakeSrcCap:
+            def __init__(self, idx: int) -> None:
+                self.idx = idx
+                self.mjpg = False
+                events.append(("open", self.idx, threading.get_ident()))
+
+            def isOpened(self) -> bool:
+                return True
+
+            def set(self, prop: int, val: float) -> bool:
+                if prop == cv2.CAP_PROP_FOURCC:
+                    self.mjpg = True
+                return True
+
+            def read(self) -> tuple[bool, Optional[np.ndarray]]:
+                events.append(("read", self.idx, threading.get_ident()))
+                if self.mjpg:
+                    return False, None  # stall in 60fps MJPG mode to trigger 30fps fallback
+                return True, np.full((120, 160, 3), 80, np.uint8)
+
+            def get(self, prop: int) -> float:
+                if prop == cv2.CAP_PROP_FRAME_WIDTH:
+                    return 160.0
+                if prop == cv2.CAP_PROP_FRAME_HEIGHT:
+                    return 120.0
+                if prop == cv2.CAP_PROP_FPS:
+                    return 30.0
+                return 0.0
+
+            def release(self) -> None:
+                events.append(("release", self.idx, threading.get_ident()))
+
+        backends_used: list[int] = []
+
+        def fake_vc(*args: Any) -> _FakeSrcCap:
+            attempt["n"] += 1
+            if len(args) > 1:
+                backends_used.append(int(args[1]))
+            return _FakeSrcCap(attempt["n"])
+
+        with mock.patch("sys.platform", "win32"), mock.patch.object(rec.cv2, "VideoCapture", side_effect=fake_vc):
+            src = rec.CameraSource(0, 1280, 720, 60.0)
+            ok, frm = src.read()
+            self.assertTrue(ok)
+            self.assertIsNotNone(frm)
+            src.release()
+
+        self.assertEqual(backends_used[0], getattr(cv2, "CAP_DSHOW", backends_used[0]))
+        self.assertGreaterEqual(attempt["n"], 2)  # fallback reopened cleanly
+        tids = {tid for _, _, tid in events}
+        self.assertEqual(len(tids), 1)  # all open, read, release happened on ONE thread!
+        self.assertNotIn(threading.get_ident(), tids)  # isolated capture thread, never caller thread
+
 
 FAKE_BATCH = """import argparse, os, sys, time
 ap = argparse.ArgumentParser()

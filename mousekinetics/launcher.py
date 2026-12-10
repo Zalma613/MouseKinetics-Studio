@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import faulthandler
 import json
 import socket
 import sys
@@ -120,12 +121,24 @@ def _choose_font_family(available: Iterable[str], preferred: Iterable[str], fall
     return fallback
 
 
+_CRASH_LOG_FH: object | None = None
+
+
 def _setup_windowed_stdio() -> None:
-    """A windowed bundle has no console: send output to a log file."""
+    """A windowed bundle has no console: send output and native crash traces to log files."""
+    global _CRASH_LOG_FH
     if sys.stdout is None or sys.stderr is None:
         log = open(Path(tempfile.gettempdir()) / "mousekinetics_studio.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
+    try:
+        crash_path = user_settings.settings_file().parent / "crash.log"
+        crash_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(crash_path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        _CRASH_LOG_FH = fh
+        faulthandler.enable(file=fh, all_threads=True)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def free_port(preferred: int = 8010, tries: int = 20) -> int:

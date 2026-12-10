@@ -908,7 +908,10 @@ def record_cameras() -> dict[str, Any]:
     r = _REC["recorder"]
     if r is not None and r.source is not None:
         raise HTTPException(status_code=409, detail="Előbb állítsd le a futó kamerát")
-    cams = rec.list_cameras()
+    try:
+        cams = rec.list_cameras()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"Kamera keresési hiba: {exc}") from exc
     return {"cameras": cams}
 
 
@@ -978,7 +981,7 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
     r.watching = req.watch
     try:
         r.start(_make_source(req.index, req.width, req.height, req.fps))
-    except RuntimeError as exc:
+    except Exception as exc:  # noqa: BLE001
         raise _bad(exc) from exc
     _REC["recorder"] = r
     return _rec_payload(r)
