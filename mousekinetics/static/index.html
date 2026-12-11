@@ -1277,6 +1277,7 @@
                     <button type="button" data-speed="2">2×</button>
                   </div>
                   <output id="outRevTime">0,00 s</output>
+                  <button class="btn btn-quiet pose-toggle-btn hidden" type="button" id="btnPoseToggle" aria-pressed="true" title="Póz elrejtése / mutatása (P)">Póz: Be</button>
                   <span class="save-pill" id="revSaveBadge" aria-live="polite"></span>
                   <button class="btn btn-quiet" type="button" id="btnRevKeys" title="Billentyűparancsok (?)">?</button>
                 </div>
@@ -1356,6 +1357,12 @@
                     <label><input type="checkbox" id="chkPoseRunsOnly" checked> Csak a futásoknál</label>
                     <label title="512 px zoom, tükrözéses TTA, tisztán AI mód (sziluett-pótlás nélkül) és pontonkénti kiugrás-szűrés"><input type="checkbox" id="chkPoseHighAcc"> Nagy pontosságú mód</label>
                     <label><input type="checkbox" id="chkPoseShow" checked> Rárajzolás a videóra</label>
+                    <label><input type="checkbox" id="chkPoseOutline" checked> Egér körvonal a rekonstrukción</label>
+                    <label>Méret: <select id="selPoseSize" style="width: auto">
+                      <option value="sm" selected>Kicsi</option>
+                      <option value="md">Közepes</option>
+                      <option value="lg">Nagy</option>
+                    </select></label>
                     <label><input type="checkbox" id="chkPoseEdit"> Javítás egérrel</label>
                     <label class="hidden" id="lblPosePoint">Hiányzó pont: <select id="selPosePoint"></select></label>
                     <span class="pose-model-pill hidden" id="poseModelBadge"></span>
@@ -1397,7 +1404,7 @@
                     </div>
                   </details>
                 </div>
-                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · [ ]: gyanús pont · , .: képkocka · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · ?: súgó</p>
+                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · [ ]: gyanús pont · , .: képkocka · P: póz ki/be · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · ?: súgó</p>
               </div>
               <div class="review-side">
             <div class="table-wrap">
@@ -1505,6 +1512,106 @@
             </div>
           </div>
         </details>
+
+        <div class="section wide" id="secStatExplorer">
+          <div>
+            <h2>Azonnali összehasonlítás és változás (p-értékek)</h2>
+            <p class="lead">Minden elérhető mutató (létra, hotpad, póz és napló) egyben, az előtte→utána változással (Δ, %) és Origin-szintű szignifikancia-próbákkal. Kattints egy sorra a grafikonhoz.</p>
+            <div class="explorer-bar">
+              <label>Csoportosítás
+                <select id="selExpGroupCol"></select>
+              </label>
+              <label>Előtte (alap)
+                <select id="selExpBase"></select>
+              </label>
+              <label>Utána (cél)
+                <select id="selExpComp"></select>
+              </label>
+              <label>Statisztikai próba
+                <select id="selExpStatTest">
+                  <option value="auto" selected>Automatikus (Shapiro)</option>
+                  <option value="parametric">Paraméteres (t / ANOVA)</option>
+                  <option value="nonparametric">Nem-paraméteres (MW / Wilcoxon / KW)</option>
+                </select>
+              </label>
+              <label>Nézet
+                <select id="selExpView">
+                  <option value="change" selected>Változás és p-értékek</option>
+                  <option value="sessions">Összes alkalom átlaga</option>
+                </select>
+              </label>
+              <button class="btn btn-quiet" type="button" id="btnExpRefresh">Frissítés</button>
+              <a class="btn" id="lnkExpCsv" href="/api/stats/explore.csv" download>Összesítő CSV</a>
+            </div>
+            <p class="empty hidden" id="expEmpty">Még nincs összehasonlítható mérési adat ebben a projektben.</p>
+            <div class="table-wrap" style="margin-top: var(--s3)">
+              <table class="grid-table clickable" id="tblExpAll">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="section wide hidden" id="secChartBuilder">
+          <div>
+            <h2>Interaktív grafikonkészítő</h2>
+            <p class="lead">Készíts publikációs grafikont bármelyik mutatóból a kiválasztott alkalmakkal, csoportokkal, hibatartományokkal és szignifikancia-jelöléssel.</p>
+            <div class="chart-controls">
+              <div class="field">
+                <label for="selChartMeasure">Mutató (Y tengely)</label>
+                <select id="selChartMeasure"></select>
+              </div>
+              <div class="field">
+                <label for="selChartType">Grafikon típusa</label>
+                <select id="selChartType">
+                  <option value="box">Box-plot (medián, IQR, egyedi pontok)</option>
+                  <option value="bar">Oszlopdiagram (hiba-oszlopokkal)</option>
+                  <option value="line">Vonaldiagram (idősor)</option>
+                  <option value="before_after">Előtte–Utána (párosított vonalak)</option>
+                  <option value="delta">Változás (Δ = Utána − Előtte)</option>
+                  <option value="scatter">Korreláció (X vs Y pontdiagram)</option>
+                </select>
+              </div>
+              <div class="field hidden" id="fldChartMeasureX">
+                <label for="selChartMeasureX">Második mutató (X tengely)</label>
+                <select id="selChartMeasureX"></select>
+              </div>
+              <div class="field">
+                <label for="selChartErr">Összegzés / hibasáv</label>
+                <select id="selChartErr">
+                  <option value="mean_sem" selected>Átlag ± SEM</option>
+                  <option value="mean_sd">Átlag ± SD</option>
+                  <option value="median_iqr">Medián ± IQR</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="inpChartTitle">Egyedi cím (nem kötelező)</label>
+                <input type="text" id="inpChartTitle" placeholder="automatikus angol felirat exportnál" autocomplete="off">
+              </div>
+            </div>
+            <div class="chart-checks">
+              <div class="chart-check-group">
+                <span class="field-lbl">Mérési alkalmak</span>
+                <div class="qc-chips" id="chartSessions"></div>
+              </div>
+              <div class="chart-check-group">
+                <span class="field-lbl">Csoportok</span>
+                <div class="qc-chips" id="chartGroups"></div>
+              </div>
+              <div class="chart-check-group">
+                <label><input type="checkbox" id="chkChartPoints" checked> Egyedi állatok pontjai</label>
+                <label><input type="checkbox" id="chkChartSig" checked> p-érték / szignifikancia jelölés</label>
+              </div>
+            </div>
+            <div class="chart-stage" id="chartSvgHost"></div>
+            <p class="hint-line" id="chartStatNote"></p>
+            <div class="actions">
+              <button class="btn" type="button" id="btnChartSvg">Grafikon mentése (SVG)</button>
+              <button class="btn btn-primary" type="button" id="btnChartPng">Grafikon mentése (PNG)</button>
+            </div>
+          </div>
+        </div>
 
         <div class="section wide">
           <div>

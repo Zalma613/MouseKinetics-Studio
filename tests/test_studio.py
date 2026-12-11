@@ -3086,3 +3086,148 @@ class TestHotpadBeep(unittest.TestCase):
         self.assertAlmostEqual(float(rows2[0]["Allat_Ideje_mp"]), 30.0, places=2)
 
 
+class TestContourAndExplorer(unittest.TestCase):
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_exp_"))
+        self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
+        self.env.start()
+        self.client = TestClient(app_mod.app)
+        self.proj = self.tmp / "p"
+        self.client.post(
+            "/api/project/create",
+            json={
+                "folder": str(self.proj),
+                "name": "Explorer Demo",
+                "code": "EX1",
+                "tests": ["letra", "hotpad"],
+                "sessions": [
+                    {"name": "Kiindulas", "date": "2027-01-10"},
+                    {"name": "Veg", "date": "2027-02-10"},
+                ],
+            },
+        )
+        self.client.put(
+            "/api/project/animals",
+            json={
+                "csv_text": (
+                    "Egyed_ID;Csoport\n"
+                    "A1;Ctrl\nA2;Ctrl\nA3;Ctrl\nA4;Ctrl\n"
+                    "B1;Treat\nB2;Treat\nB3;Treat\nB4;Treat\n"
+                )
+            },
+        )
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_contour_extraction_and_pose_state(self) -> None:
+        from mousekinetics.modules.review import pose, pose_track  # noqa: PLC0415
+
+        mask = np.zeros((100, 140), dtype=np.uint8)
+        cv2.ellipse(mask, (70, 50), (36, 16), 0, 0, 360, 255, -1)
+        poly = pose_track._extract_mask_contour(mask, ox=10.0, oy=20.0, max_pts=24)
+        self.assertIsNotNone(poly)
+        assert poly is not None
+        self.assertGreaterEqual(len(poly), 4)
+        self.assertLessEqual(len(poly), 24)
+        xs = [p[0] for p in poly]
+        ys = [p[1] for p in poly]
+        self.assertGreaterEqual(min(xs), 40.0)
+        self.assertGreaterEqual(min(ys), 50.0)
+
+        # BBox contour extraction fallback on a dark mouse over light background
+        gray = np.full((120, 160), 220, dtype=np.uint8)
+        cv2.ellipse(gray, (80, 60), (34, 15), 0, 0, 360, 25, -1)
+        b_poly = pose_track._extract_bbox_contour(gray, (42, 42, 76, 36), max_pts=24)
+        self.assertIsNotNone(b_poly)
+
+        subj = self.proj / "eredmenyek" / "letra" / "Kiindulas" / "Egyed_A1_eredmenyek"
+        subj.mkdir(parents=True)
+        pts_hdr = ";".join(f"{name}_{k}" for name in pose.POINTS for k in ("x", "y", "c"))
+        csv_lines = [
+            f"Kepkocka;Ido_mp;{pts_hdr}",
+            f"#;fps=30.0;meret=160x120;mod=static;pontok={','.join(pose.POINTS)}",
+            "0;0.00;" + ";".join(["80.0;60.0;0.9"] * len(pose.POINTS)),
+            "1;0.03;" + ";".join(["82.0;60.0;0.9"] * len(pose.POINTS)),
+        ]
+        (subj / "testhelyzet.csv").write_text("\n".join(csv_lines), encoding="utf-8")
+        pose_track._write_contour_sidecar(str(subj / "testhelyzet.csv"), 0, [b_poly, None])
+
+        st = pose.state(subj)
+        self.assertIsNotNone(st["contours"])
+        self.assertEqual(len(st["contours"]), 2)
+        self.assertIsNotNone(st["contours"][0])
+        self.assertIsNone(st["contours"][1])
+
+    def test_stats_explorer_all_data_change_and_pvalues(self) -> None:
+        import csv as _csv  # noqa: PLC0415
+
+        ctrl = ["A1", "A2", "A3", "A4"]
+        treat = ["B1", "B2", "B3", "B4"]
+        # Seed Ladder, Hotpad, and Journal across Kiindulas -> Veg
+        for s_idx, (sess, dt_str) in enumerate([("Kiindulas", "2027-01-10"), ("Veg", "2027-02-10")]):
+            hp_rows = ["Egyed_ID;Video_Fajl;Kezdes_t0_mp;Veg_t_end_mp;Allat_Ideje_mp;Allat_Ideje_Forras"]
+            for i, aid in enumerate(ctrl + treat):
+                is_treat = aid in treat
+                ld = self.proj / "eredmenyek" / "letra" / sess / f"Egyed_{aid}_eredmenyek"
+                ld.mkdir(parents=True)
+                faults = (4.0 + i * 0.2) if s_idx == 0 else ((4.2 + i * 0.2) if not is_treat else (1.1 + i * 0.15))
+                speed = 18.0 + i * 0.3 if (s_idx == 0 or not is_treat) else (24.0 + i * 0.4)
+                dur = 3.2 + (i % 4) * 0.15 + (0.05 if not is_treat else -0.4 * s_idx)
+                (ld / f"egyed_{aid}_meresi_adatok.csv").write_text(
+                    "Egyed_ID;Futas_Sorszam;Teljes_Athaladasi_Ido_mp;Netto_Mozgasi_Ido_mp;"
+                    "Megallasok_OsszIdeje_mp;Mancs_Labhiba_Db;Orr_Lenezes_Db;Atlagsebesseg_cm_mp\n"
+                    f"{aid};1;{dur:.2f};{dur - 0.3:.2f};0.3;{faults:.2f};1.0;{speed:.2f}\n",
+                    encoding="utf-8",
+                )
+                lat = (8.0 + i * 0.4) if (s_idx == 0 or not is_treat) else (16.5 + i * 0.5)
+                hp_rows.append(f"{aid};{aid}.mp4;1.0;{1.0 + lat:.2f};{lat:.2f};VIDEO")
+            hd = self.proj / "eredmenyek" / "hotpad" / sess
+            hd.mkdir(parents=True)
+            (hd / "Hotpad_Osszesito.csv").write_text("\n".join(hp_rows), encoding="utf-8")
+
+            # Journal body weights
+            jr_r = self.client.put(
+                "/api/journal/day",
+                json={
+                    "date": dt_str,
+                    "values": {aid: {"testsuly": f"{24.0 + i * 0.4 + s_idx * (0.2 if aid in ctrl else 3.2):.2f}"}
+                               for i, aid in enumerate(ctrl + treat)},
+                    "recorder": "TZ",
+                },
+            )
+            self.assertEqual(jr_r.status_code, 200, jr_r.text)
+
+        r = self.client.get(
+            "/api/stats/explore",
+            params={"use_review": 1, "group_col": "Csoport", "stat_test": "parametric"},
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        d = r.json()
+        self.assertTrue(d["ready"])
+        self.assertEqual(d["baseline"], "Kiindulas")
+        self.assertEqual(d["compare"], "Veg")
+        by_id = {m["id"]: m for m in d["measures"]}
+        self.assertIn("Mancs_Labhiba_Db", by_id)
+        self.assertIn("Allat_Ideje_mp", by_id)
+        self.assertIn("naplo_testsuly", by_id)
+
+        hp_m = by_id["Allat_Ideje_mp"]
+        self.assertLess(hp_m["change_tests"]["Treat"]["p_value"], 0.01)
+        self.assertLess(hp_m["delta_between_test"]["p_value"], 0.01)
+        self.assertLess(hp_m["between_tests"]["Veg"]["p_value"], 0.01)
+
+        csv_r = self.client.get("/api/stats/explore.csv", params={"stat_test": "parametric"})
+        self.assertEqual(csv_r.status_code, 200)
+        rows = list(_csv.DictReader(csv_r.text.lstrip("\ufeff").splitlines(), delimiter=";"))
+        self.assertGreaterEqual(len(rows), 6)
+        self.assertIn("Change_p", rows[0])
+        self.assertIn("Between_Delta_p", rows[0])
+
+
+

@@ -2,6 +2,15 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.13
+- **Review pose visibility toggle, smaller dots, and mouse contour silhouette (`pose_track.py`, `pose.py`, `index.html`, `app.js`)**:
+  - Added a quick `Pose: On / Off` (`P` shortcut) toggle button directly in the Review player bar
+  - Reduced default pose dot & skeleton sizes (`Small` / `Medium` / `Large` selector) so underlying paw/rung details remain clear
+  - Added faint mouse body outline contours in the 2D reconstruction (`#chkPoseOutline`), backed by real MouseAnalyzer segmentation contours saved in `testhelyzet_kontur.json` with smooth anatomical keypoint-envelope fallback
+- **Instant all-data comparison, change/delta p-values, and Interactive Chart Builder (`explorer.py`, `app.py`, `index.html`, `styles.css`, `app.js`)**:
+  - Added `/api/stats/explore` and `/api/stats/explore.csv` aggregating Ladder, Hot plate, Pose kinematics, and Journal measurements with Baseline→Compare changes ($\Delta$, %), within-group paired `p`-values, between-group `p`-values, and between-group $\Delta$ `p`-values + BH `q_FDR`
+  - Added an interactive SVG Chart Builder in Statistics supporting Box-plot, Bar chart, Line time-course, Before–After paired lines, Change ($\Delta$), and Correlation Scatter plots with significance brackets and SVG/PNG download
+
 ## v1.8.12
 - **Hot plate audio-beep latency measurement (`hotpad_beep.py`, `jobs.py`, `app.py`, `app.js`)**: New `hotpad-hang` batch analysis mode and interactive Review beep scanner (`POST /api/review/hotpad/beeps`, `PUT /api/review/hotpad/beeps/apply`) using FFmpeg mono PCM extraction + NumPy STFT narrowband tone detection to pair Start/Stop instrument beeps, play back clips to verify by ear, and write standard `Hotpad_Osszesito.csv` results
 - **Operator-chosen Hot plate trial endpoint in Review (`hotpad_beep.py`, `review.py`, `app.py`, `app.js`)**: Let researchers choose the exact anomaly (or custom video timestamp / Cutoff) that marks discomfort and ends a Hot plate trial (`PUT /api/review/hotpad/endpoint`), immediately updating `atnezes.json`, per-subject summaries, and session `Hotpad_Osszesito.csv` for Statistics & Export

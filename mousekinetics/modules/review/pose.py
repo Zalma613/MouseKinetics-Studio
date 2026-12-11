@@ -30,6 +30,7 @@ from .review import _one, load_events, subject_kind
 POSE_FILE = "testhelyzet.csv"
 FIX_FILE = "testhelyzet_javitas.json"
 MM_FILE = "testhelyzet_mm.json"
+CONTOUR_FILE = "testhelyzet_kontur.json"
 MODELS_SUBDIR = "models"
 SCRIPT = Path(__file__).resolve().with_name("pose_track.py")
 
@@ -363,15 +364,39 @@ def calibration(folder: Path) -> Optional[dict[str, Any]]:
     return None
 
 
+def read_contours(folder: Path, first_frame: int, n_frames: int) -> Optional[list[Optional[list[list[float]]]]]:
+    """Read mouse contour polygons saved in ``testhelyzet_kontur.json`` aligned with pose frames."""
+    cf = folder / CONTOUR_FILE
+    if not cf.is_file() or n_frames <= 0:
+        return None
+    try:
+        d = json.loads(cf.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    raw = d.get("contours")
+    if not isinstance(raw, list) or not raw:
+        return None
+    c_first = int(d.get("first_frame") or first_frame)
+    out: list[Optional[list[list[float]]]] = [None] * n_frames
+    offset = int(first_frame) - c_first
+    for i in range(n_frames):
+        j = i + offset
+        if 0 <= j < len(raw) and isinstance(raw[j], list) and len(raw[j]) >= 4:
+            out[i] = raw[j]
+    return out if any(x is not None for x in out) else None
+
+
 def state(folder: Path) -> dict[str, Any]:
     pose_data = read_pose(folder)
     mode = (pose_data or {}).get("mode") or detect_mode(folder)
     pts, labels, bones = schema_for(mode)
     cal = None if mode == "hotpad" else calibration(folder)
+    contours: Optional[list[Optional[list[list[float]]]]] = None
     analysis = None
     if pose_data and pose_data.get("frames"):
         ev = load_events(folder)
         analysis = kinematics.summarize_subject(folder, pose_data, cal, ev)
+        contours = read_contours(folder, int(pose_data.get("first_frame") or 0), len(pose_data["frames"]))
     proj = project_root_of(folder)
     kind = "hotpad" if mode == "hotpad" else "ladder"
     custom_model = bool(proj and (proj / "tanitas" / kind / "best.pt").is_file())
@@ -381,6 +406,7 @@ def state(folder: Path) -> dict[str, Any]:
         "labels": labels,
         "bones": bones,
         "pose": pose_data,
+        "contours": contours,
         "calibration": cal,
         "analysis": analysis,
         "custom_model": custom_model,

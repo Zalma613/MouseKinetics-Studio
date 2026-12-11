@@ -101,6 +101,96 @@ def _parse_calib_params(raw: str) -> dict[str, int]:
         return {}
 
 
+def _resample_contour(cnt: np.ndarray, max_pts: int = 24) -> list[list[float]]:
+    """Simplify or uniformly resample a closed OpenCV contour to at most ``max_pts`` vertices."""
+    pts = np.asarray(cnt, dtype=np.float64).reshape(-1, 2)
+    if len(pts) < 4:
+        return []
+    perim = float(cv2.arcLength(pts.astype(np.float32), True))
+    if perim > 1.0:
+        approx = cv2.approxPolyDP(pts.astype(np.float32), max(1.2, 0.008 * perim), True).reshape(-1, 2)
+        if len(approx) >= 6:
+            pts = approx.astype(np.float64)
+    if len(pts) > max_pts:
+        idx = np.linspace(0, len(pts) - 1, num=max_pts, dtype=int)
+        pts = pts[idx]
+    if len(pts) < 4:
+        return []
+    return [[round(float(x), 1), round(float(y), 1)] for x, y in pts]
+
+
+def _extract_mask_contour(
+    mask: Optional[np.ndarray], ox: float = 0.0, oy: float = 0.0, max_pts: int = 24, min_area: float = 180.0
+) -> Optional[list[list[float]]]:
+    """Extract the largest foreground mouse contour from a binary mask, shifted by ``(ox, oy)``."""
+    if mask is None or mask.size == 0:
+        return None
+    bin_mask = (mask > 0).astype(np.uint8) * 255
+    found = cv2.findContours(bin_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cnts = found[0] if len(found) == 2 else found[1]
+    if not cnts:
+        return None
+    best = max(cnts, key=cv2.contourArea)
+    if float(cv2.contourArea(best)) < min_area:
+        return None
+    pts = _resample_contour(best, max_pts=max_pts)
+    if not pts:
+        return None
+    if ox or oy:
+        return [[round(p[0] + float(ox), 1), round(p[1] + float(oy), 1)] for p in pts]
+    return pts
+
+
+def _extract_bbox_contour(
+    frame_or_gray: np.ndarray,
+    bbox: Optional[tuple[int, int, int, int]],
+    bg_bgr: Optional[np.ndarray] = None,
+    max_pts: int = 24,
+) -> Optional[list[list[float]]]:
+    """Extract a mouse contour inside ``bbox`` via background diff (hotpad) or inverted Otsu (ladder)."""
+    if frame_or_gray is None or bbox is None or len(bbox) < 4:
+        return None
+    H, W = frame_or_gray.shape[:2]
+    bx, by, bw, bh = (int(round(v)) for v in bbox[:4])
+    if bw < 8 or bh < 8:
+        return None
+    pad = max(6, int(round(0.08 * max(bw, bh))))
+    x0 = max(0, bx - pad)
+    y0 = max(0, by - pad)
+    x1 = min(W, bx + bw + pad)
+    y1 = min(H, by + bh + pad)
+    if (x1 - x0) < 8 or (y1 - y0) < 8:
+        return None
+    roi = frame_or_gray[y0:y1, x0:x1]
+    if bg_bgr is not None and bg_bgr.shape[:2] == frame_or_gray.shape[:2]:
+        diff = cv2.absdiff(roi, bg_bgr[y0:y1, x0:x1])
+        diff_g = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY) if diff.ndim == 3 else diff
+        diff_g = cv2.GaussianBlur(diff_g, (5, 5), 0)
+        _, mask = cv2.threshold(diff_g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    else:
+        g = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if roi.ndim == 3 else roi
+        g = cv2.GaussianBlur(g, (5, 5), 0)
+        _, mask = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    k = np.ones((3, 3), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k, iterations=1)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k, iterations=1)
+    return _extract_mask_contour(mask, ox=float(x0), oy=float(y0), max_pts=max_pts)
+
+
+def _write_contour_sidecar(
+    out_csv: str, first_frame: int, contours: list[Optional[list[list[float]]]]
+) -> None:
+    """Write ``testhelyzet_kontur.json`` next to ``out_csv`` if any contour was captured."""
+    if not contours or not any(c is not None for c in contours):
+        return
+    cpath = os.path.join(os.path.dirname(os.path.abspath(out_csv)), "testhelyzet_kontur.json")
+    tmp = cpath + ".tmp"
+    payload = {"first_frame": int(first_frame), "contours": contours}
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, separators=(",", ":"))
+    os.replace(tmp, cpath)
+
+
 def _parse_intervals(raw: str, fps: float, first: int, last: int) -> list[tuple[int, int]]:
     """Parses JSON [[t0, t1], ...] into sorted, merged frame intervals inside [first, last]."""
     if not raw:
@@ -883,6 +973,7 @@ def _run_static_ladder(
     frame_ids: list[int] = []
     frame_times: list[float] = []
     kpts_list: list[np.ndarray] = []
+    contours_list: list[Optional[list[list[float]]]] = []
 
     reader = _SequentialVideoReader(args.video, fps)
     try:
@@ -892,6 +983,7 @@ def _run_static_ladder(
                 frame_ids.append(s_fi)
                 frame_times.append(s_t)
                 kpts_list.append(np.full((9, 3), np.nan, dtype=np.float64))
+                contours_list.append(None)
             if reader.pos < seg_a:
                 break
             last_bbox_local = None
@@ -920,6 +1012,7 @@ def _run_static_ladder(
                 human_occluded = upper_fg_pixels > max(58000, int(v_rw * torso_top_chk * 0.18))
 
                 row_kpts = np.full((9, 3), np.nan, dtype=np.float64)
+                row_contour: Optional[list[list[float]]] = None
                 if human_occluded:
                     miss_count += 1
                     if miss_count > 6:
@@ -978,6 +1071,7 @@ def _run_static_ladder(
                                 anat, f_kpts, bbox, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf,
                                 pure_ai=bool(args.pure_ai),
                             )
+                            row_contour = _extract_mask_contour(final_mask, ox=float(v_rx), oy=float(v_ry))
                         elif f_box is not None and f_kpts is not None and f_conf >= (0.25 if args.pure_ai else 0.35) and _passes_mouse_appearance(crop, f_box):
                             row_kpts = _hybrid_ladder_kpts(
                                 None, f_kpts, f_box, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf,
@@ -999,11 +1093,15 @@ def _run_static_ladder(
                 frame_ids.append(idx)
                 frame_times.append(_t_sec)
                 kpts_list.append(row_kpts)
+                contours_list.append(row_contour)
                 done_active += 1
                 if done_active % 16 == 0:
                     print(f"progress {done_active}/{total}", flush=True)
     finally:
         reader.release()
+
+    if frame_ids:
+        _write_contour_sidecar(args.out, frame_ids[0], contours_list)
 
     meta = {
         "kivagas": f"{v_rx},{v_ry},{v_rw},{v_rh}",
@@ -1038,6 +1136,7 @@ def _run_moving_ladder(
     frame_ids: list[int] = []
     frame_times: list[float] = []
     kpts_list: list[np.ndarray] = []
+    contours_list: list[Optional[list[list[float]]]] = []
     seg_records: list[Optional[tuple[int, float, float, Optional[float]]]] = []
 
     reader = _SequentialVideoReader(args.video, fps)
@@ -1048,6 +1147,7 @@ def _run_moving_ladder(
                 frame_ids.append(s_fi)
                 frame_times.append(s_t)
                 kpts_list.append(np.full((9, 3), np.nan, dtype=np.float64))
+                contours_list.append(None)
                 seg_records.append(None)
             if reader.pos < seg_a:
                 break
@@ -1098,8 +1198,14 @@ def _run_moving_ladder(
                             }
 
                 mx_px: Optional[float] = None
+                row_contour: Optional[list[list[float]]] = None
                 if det is not None:
                     bbox = det["bbox"]
+                    row_contour = (
+                        _extract_mask_contour(det.get("mask"))
+                        if det.get("mask") is not None
+                        else _extract_bbox_contour(gray, bbox)
+                    )
                     z_kpts = det.get("_zoom_kpts")
                     if z_kpts is None and yolo_model is not None:
                         z_box, z_conf, z_kpts = _run_zoom_pose(
@@ -1153,6 +1259,7 @@ def _run_moving_ladder(
                 frame_ids.append(idx)
                 frame_times.append(sec)
                 kpts_list.append(row_kpts)
+                contours_list.append(row_contour)
                 done_active += 1
                 if done_active % 16 == 0:
                     print(f"progress {done_active}/{total}", flush=True)
@@ -1161,6 +1268,8 @@ def _run_moving_ladder(
 
     if odo is not None and frame_ids:
         _write_moving_mm_sidecar(args.out, args.reg, args.events, frame_ids, fps, W, seg_records, engine_dir)
+    if frame_ids:
+        _write_contour_sidecar(args.out, frame_ids[0], contours_list)
 
     meta = {
         "kivagas": f"0,0,{W},{H}",
@@ -1200,6 +1309,7 @@ def _run_hotpad(
     frame_ids: list[int] = []
     frame_times: list[float] = []
     kpts_list: list[np.ndarray] = []
+    contours_list: list[Optional[list[list[float]]]] = []
 
     bsize = max(1, int(args.batch))
     last_box: Optional[tuple[int, int, int, int]] = None
@@ -1212,6 +1322,7 @@ def _run_hotpad(
                 frame_ids.append(s_fi)
                 frame_times.append(s_t)
                 kpts_list.append(np.full((n_pts, 3), np.nan, dtype=np.float64))
+                contours_list.append(None)
             if reader.pos < seg_a:
                 break
             while reader.pos <= seg_b:
@@ -1236,11 +1347,13 @@ def _run_hotpad(
 
                 active_indices = [i for i, sk in enumerate(skip_flags) if not sk]
                 batch_out = [np.full((n_pts, 3), np.nan, dtype=np.float64) for _ in batch_frames]
+                batch_contours: list[Optional[list[list[float]]]] = [None for _ in batch_frames]
 
                 hp_imgsz = 448 if args.high_accuracy else 320
                 if active_indices:
                     crops, origins = [], []
                     for bi in active_indices:
+                        batch_contours[bi] = _extract_bbox_contour(batch_frames[bi], batch_boxes[bi], bg_bgr=bg_bgr)
                         c_img, org = hpe.compute_hotpad_pose_crop(
                             batch_frames[bi], batch_boxes[bi], pad_scale=2.2, min_side=240
                         )
@@ -1304,10 +1417,14 @@ def _run_hotpad(
                 frame_ids.extend(batch_ids)
                 frame_times.extend(batch_times)
                 kpts_list.extend(batch_out)
+                contours_list.extend(batch_contours)
                 done_active += len(batch_frames)
                 print(f"progress {done_active}/{total}", flush=True)
     finally:
         reader.release()
+
+    if frame_ids:
+        _write_contour_sidecar(args.out, frame_ids[0], contours_list)
 
     px, py, pw, ph = plate_bbox
     meta = {

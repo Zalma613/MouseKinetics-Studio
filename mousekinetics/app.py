@@ -61,6 +61,7 @@ from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
 from .modules.review import pose_ai, pose_train, review
+from .modules.stats import explorer as st_exp
 from .modules.stats import quality_check as st_qc
 from .modules.stats import rung_profile as st_rung
 from .modules.stats import stats as st_mod
@@ -1986,6 +1987,48 @@ def stats_rung_profile_csv(use_review: bool = True) -> Response:
         csv_txt.encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="letrafok_hoterkep.csv"'},
+    )
+
+
+@app.get("/api/stats/explore")
+def stats_explore(
+    use_review: bool = True,
+    group_col: str = "Csoport",
+    stat_test: str = "auto",
+    baseline: str = "",
+    compare: str = "",
+) -> dict[str, Any]:
+    return st_exp.explore(
+        _project(),
+        use_review=use_review,
+        group_col=group_col,
+        stat_test=stat_test if stat_test in ("auto", "parametric", "nonparametric") else "auto",
+        baseline=baseline,
+        compare=compare,
+    )
+
+
+@app.get("/api/stats/explore.csv")
+def stats_explore_csv(
+    use_review: bool = True,
+    group_col: str = "Csoport",
+    stat_test: str = "auto",
+    baseline: str = "",
+    compare: str = "",
+) -> Response:
+    data = st_exp.explore(
+        _project(),
+        use_review=use_review,
+        group_col=group_col,
+        stat_test=stat_test if stat_test in ("auto", "parametric", "nonparametric") else "auto",
+        baseline=baseline,
+        compare=compare,
+    )
+    csv_txt = "\ufeff" + st_exp.explore_csv(data)
+    return Response(
+        csv_txt.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="osszehasonlitas_valtozas.csv"'},
     )
 
 
