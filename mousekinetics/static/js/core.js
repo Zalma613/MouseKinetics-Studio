@@ -118,6 +118,74 @@ function confirmDialog(message, { ok = "Folytatás", cancel = "Mégse" } = {}) {
   });
 }
 
+// toast: a short message in the corner (e.g. an analysis finished while you were on another page), optional action
+function toast(text, { kind = "", action = "", onAction = null, timeout = 7000 } = {}) {
+  let host = $("toastHost");
+  if (!host) {
+    host = el("div", { id: "toastHost", className: "toast-host" });
+    host.setAttribute("role", "status");
+    host.setAttribute("aria-live", "polite");
+    document.body.appendChild(host);
+  }
+  const t = el("div", { className: `toast ${kind}` });
+  if (kind === "ok") t.insertAdjacentHTML("afterbegin", CHECK_SVG);
+  t.appendChild(el("span", { className: "toast-text", textContent: text }));
+  const close = () => {
+    if (t.classList.contains("out")) return;
+    t.classList.add("out");
+    setTimeout(() => t.remove(), 160);
+  };
+  if (action && onAction) {
+    const b = el("button", { type: "button", className: "btn btn-quiet btn-xs", textContent: action });
+    b.addEventListener("click", () => { onAction(); close(); });
+    t.appendChild(b);
+  }
+  const x = el("button", { type: "button", className: "toast-x", textContent: "×" });
+  x.setAttribute("aria-label", "Bezárás");
+  x.addEventListener("click", close);
+  t.appendChild(x);
+  host.appendChild(t);
+  let timer = setTimeout(close, timeout);
+  t.addEventListener("mouseenter", () => clearTimeout(timer));
+  t.addEventListener("mouseleave", () => { timer = setTimeout(close, 2500); });
+  return close;
+}
+
+// tables that load from the server: grey placeholder rows while the first load runs, then the real rows fade in
+function showSkeleton(table, rows = 4) {
+  const body = table && table.tBodies[0];
+  if (!body || body.rows.length) return;
+  const cols = table.tHead ? table.tHead.rows[0].cells.length : 4;
+  const wrap = table.closest(".table-wrap");
+  if (wrap) wrap.classList.remove("hidden");
+  for (let r = 0; r < rows; r++) {
+    const tr = el("tr", { className: "skeleton-row" });
+    tr.setAttribute("aria-hidden", "true");
+    for (let c = 0; c < cols; c++) {
+      const td = el("td");
+      const bar = el("span", { className: "skel" });
+      bar.style.width = `${40 + ((r * 7 + c * 13) % 5) * 12}%`;
+      td.appendChild(bar);
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
+  table.dataset.skeleton = "1";
+}
+
+function revealRows(table) {
+  if (!table || table.dataset.skeleton !== "1") return;
+  delete table.dataset.skeleton;
+  const body = table.tBodies[0];
+  for (const tr of body.querySelectorAll(".skeleton-row")) tr.remove();
+  const wrap = table.closest(".table-wrap");
+  if (wrap && !body.rows.length) wrap.classList.add("hidden");
+  [...body.rows].slice(0, 14).forEach((tr, i) => {
+    tr.classList.add("reveal");
+    tr.style.animationDelay = `${i * 28}ms`;
+  });
+}
+
 // a counter: only the digits that changed pop in, one after the other
 function setCount(node, value) {
   if (!node) return;
@@ -230,6 +298,9 @@ function updateGates() {
     else if (step === "felvetel" && rc.status && rc.status.state === "preview") st.textContent = "Előnézet";
     else if (step === "kalibracio" && cal.saved.length) st.textContent = `${cal.saved.length} mentett kalibráció`;
     else st.textContent = STEP_INFO[step].ready;
+    // a running step's state text shimmers softly
+    st.classList.toggle("shimmer", !why && ((step === "felvetel" && rc.status && rc.status.state === "recording")
+      || (step === "elemzes" && typeof an !== "undefined" && an.jobs.some((j) => j.state === "fut" || j.state === "sorban"))));
   }
   for (const card of document.querySelectorAll("#homeDashboard .home-card[data-goto]")) {
     const why = lockReason(card.dataset.goto);
@@ -278,3 +349,14 @@ function bindPackageInstall(btnId, statusId, onDone) {
     }
   });
 }
+
+// details: the content opens softly when a person opens it (not when a re-render recreates an open one)
+document.addEventListener("click", (e) => {
+  const sum = e.target.closest && e.target.closest("summary");
+  const det = sum && sum.parentElement;
+  if (!det || det.tagName !== "DETAILS" || det.open) return;
+  requestAnimationFrame(() => {
+    if (!det.open) return;
+    for (const c of det.children) if (c.tagName !== "SUMMARY") replayAnim(c, "panel-in");
+  });
+});

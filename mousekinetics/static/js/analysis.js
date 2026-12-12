@@ -69,11 +69,13 @@ function renderEngine(r) {
 }
 
 async function loadVideos() {
+  showSkeleton($("tblVideos"));
   try {
     renderVideos(await (await api("/api/analysis/videos")).json());
   } catch (err) {
     setStatus("stVideos", err.message, "error");
   }
+  revealRows($("tblVideos"));
 }
 
 function renderSources() {
@@ -264,7 +266,9 @@ function renderJobs(r) {
     void ol.offsetWidth; // start the transition from the previous value
     for (const [fill, frac] of bars) fill.style.transform = `scaleX(${frac})`;
   }
-  document.querySelector('.step[data-page="elemzes"] .step-state').textContent = r.busy ? "Elemzés fut" : STEP_INFO.elemzes.ready;
+  const stEl = document.querySelector('.step[data-page="elemzes"] .step-state');
+  stEl.textContent = r.busy ? "Elemzés fut" : STEP_INFO.elemzes.ready;
+  stEl.classList.toggle("shimmer", Boolean(r.busy));
 }
 
 async function pollJobs() {
@@ -291,6 +295,8 @@ function notifyJobsDone(jobs) {
   const ok = last.state === "kész";
   const text = ok ? "Az elemzés elkészült." : "Az elemzés hibával leállt.";
   if (document.hidden) document.title = `${ok ? "✓" : "⚠"} ${document.title.replace(/^[✓⚠] /, "")}`;
+  const onPage = !$("page-elemzes").classList.contains("hidden");
+  toast(text, { kind: ok ? "ok" : "error", action: onPage ? "" : "Megnézem", onAction: () => showPage("elemzes") });
   try {
     if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification("MouseKinetics Studio", { body: text });
   } catch (_) { /* notifications unavailable */ }
