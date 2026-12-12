@@ -149,3 +149,57 @@ class RerunDiffTests(unittest.TestCase):
             self.assertEqual(diff, [{"animal": "A1", "before": 3, "after": 3, "removed": 1, "added": 1}])
             self.assertIn("+1 új", rerun_diff.summary_lines(diff)[0])
             self.assertEqual(rerun_diff.compare(before, before), [])
+
+
+class EventConfidenceTests(unittest.TestCase):
+    def test_paw_confidence_around_events(self):
+        from unittest import mock
+
+        from mousekinetics.modules.review import event_confidence as ec
+
+        def frame(t, c3, c6):  # 9 points: x, y, conf each; only the paws (3 and 6) matter
+            f = [t] + [1.0, 1.0, 0.9] * 9
+            for k, c in ((3, c3), (6, c6)):
+                f[1 + 3 * k: 4 + 3 * k] = [None, None, None] if c is None else [1.0, 1.0, c]
+            return f
+
+        frames = [frame(0.0, 0.9, 0.9), frame(0.1, 0.9, 0.9), frame(1.0, None, 0.5), frame(1.05, -1.0, 0.5), frame(3.0, 0.9, 0.9)]
+        events = [{"id": "a", "t": 0.05}, {"id": "b", "t": 1.02}, {"id": "c", "t": 2.0}]
+        with mock.patch.object(ec.pose, "read_pose", return_value={"frames": frames}):
+            out = ec.for_events(Path("."), events)
+        self.assertAlmostEqual(out["a"], 0.9)
+        self.assertAlmostEqual(out["b"], (0.0 + 0.5 + 1.0 + 0.5) / 4)
+        self.assertNotIn("c", out)
+        with mock.patch.object(ec.pose, "read_pose", return_value=None):
+            self.assertEqual(ec.for_events(Path("."), events), {})
+
+
+class ResumeTests(unittest.TestCase):
+    def test_marker_and_remaining_videos(self):
+        import os
+        import time
+
+        from mousekinetics.modules.analysis import resume
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vids = []
+            for n in ("A1", "A2", "A3"):
+                v = root / f"{n}.mp4"
+                v.write_bytes(b"x")
+                vids.append({"path": str(v), "animal": n, "trial": 1})
+            out = root / "eredmenyek" / "letra" / "A"
+            out.mkdir(parents=True)
+            resume.write_marker(out, "letra", "letra", "A", {"runs": 3}, vids)
+            for i, n in enumerate(("A1", "A2")):  # A1 finished, A2 is the newest folder (maybe cut off)
+                d = out / f"Egyed_{n}_eredmenyek"
+                d.mkdir()
+                (d / "x_letra_hibak.csv").write_text("a\n", encoding="utf-8")
+                os.utime(d, (time.time() + i, time.time() + i))
+            runs = resume.interrupted(root, set())
+            self.assertEqual(len(runs), 1)
+            self.assertEqual([v["animal"] for v in runs[0]["videos"]], ["A2", "A3"])
+            self.assertEqual(runs[0]["done"], 1)
+            self.assertEqual(resume.interrupted(root, {out}), [])  # a job is working on it
+            resume.clear_marker(out)
+            self.assertEqual(resume.interrupted(root, set()), [])

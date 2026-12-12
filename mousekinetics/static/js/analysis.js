@@ -312,7 +312,37 @@ function loadAnalysis() {
   loadEngine();
   loadVideos();
   loadResults();
+  loadInterrupted();
   pollJobs();
+}
+
+/* Runs that were cut short (app closed, crash, power cut): offer to continue with the videos still missing. */
+async function loadInterrupted() {
+  const box = $("secInterrupted");
+  if (!box) return;
+  try {
+    const { runs } = await (await api("/api/analysis/interrupted")).json();
+    box.classList.toggle("hidden", !runs.length);
+    const ul = $("lstInterrupted");
+    ul.innerHTML = "";
+    for (const r of runs) {
+      const li = el("li");
+      li.appendChild(el("span", { textContent: `${TEST_LABELS[r.test] || r.test} · ${sessionLabel(r.session)}: ${r.done}/${r.total} videó kész, ${r.left} hátra. ` }));
+      const b = el("button", { type: "button", className: "btn btn-primary", textContent: r.left ? "Folytatás" : "Lezárás" });
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          renderJobs(await (await api("/api/analysis/resume", { method: "POST", body: JSON.stringify({ out_dir: r.out_dir }) })).json());
+          pollJobs();
+        } catch (err) {
+          setStatus("stRun", err.message, "error");
+        }
+        loadInterrupted();
+      });
+      li.appendChild(b);
+      ul.appendChild(li);
+    }
+  } catch (_) { /* optional */ }
 }
 
 async function importVideoFiles(fileList) {
