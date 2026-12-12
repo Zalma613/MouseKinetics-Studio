@@ -192,8 +192,10 @@ function renderRec(st) {
   $("secRecHistory").classList.toggle("hidden", !hist.length);
   const body = $("tblRecHistory").tBodies[0];
   body.innerHTML = "";
+  const freshRows = freshKeys(body, hist.map((h) => h.file));
   for (const h of hist) {
     const tr = el("tr");
+    if (freshRows.has(h.file)) playFx(tr, "row-new", freshRows.get(h.file));
     for (const v of [h.file.split(/[\\/]/).pop(), h.animal, h.session, fmtDuration(h.seconds), h.trigger, h.stop_reason]) tr.appendChild(el("td", { textContent: v }));
     tr.appendChild(el("td", { className: h.quality ? "state-unknown" : "", textContent: h.quality || "rendben" }));
     body.appendChild(tr);
