@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.9.0
+- **Interface polish after a UI-glossary review (`styles.css`, `compare.js`, `i18n_en.js`)**: the engine summary on Analysis no longer wraps into the box below; empty Journal cells look like input fields; the phone top bar drops the home icon that duplicated the Home tab; long stat tiles wrap instead of being cut off; the "Before–After" button explains why it is inactive; the "Back" and "Home" buttons read as secondary buttons
+
 ## v1.8.20
 - **Resume an interrupted analysis (`resume.py`, `jobs.py`, `app.py`, `analysis.js`)**: a running job leaves a marker in its results folder, removed when it finishes; after a crash, a power cut or closing the app, the Analysis page offers to continue with only the videos still missing (the newest result folder is redone, as it may have been cut off)
 - **Confidence for ladder events (`event_confidence.py`, `review.py`, `review.js`)**: the ladder engine reports none, so the studio derives one from the body-position track: the mean confidence of the paw points around the event (not found = 0, corrected by hand = 1, bridged across a gap = its low bridge value); it shows as "conf. N %" next to the event and makes the `B` key (least certain open event) work for the ladder too, once the body position is computed

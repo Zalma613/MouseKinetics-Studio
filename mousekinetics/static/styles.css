@@ -1380,9 +1380,9 @@ h1[tabindex="-1"]:focus {
 
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: var(--s3) var(--s5);
-  margin: var(--s4) 0 0;
+  margin: var(--s4) 0 var(--s4);
 }
 
 .facts div {
@@ -1397,6 +1397,7 @@ h1[tabindex="-1"]:focus {
 
 .facts dd {
   margin: 0;
+  overflow-wrap: anywhere;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -4913,4 +4914,37 @@ a:focus-visible,
 @media (pointer: coarse) {
   .decide button { min-width: 48px; min-height: 44px; padding: 6px 10px; }
   .matrix-cell-btn { min-height: 44px; }
+}
+
+/* Glossary review: empty journal cells read as fields (form field states) */
+#tblJrDay td input:not(:disabled) {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+#tblJrDay td input:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+
+#tblJrDay td input:focus {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+/* Back button in the page footer reads as a secondary button */
+.btn-quiet[data-goto] {
+  border-color: var(--line);
+}
+
+/* Stat tiles: long values wrap instead of being cut off */
+.stat-pill .stat-val {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+@media (max-width: 860px) {
+  .mobile-bar .mobile-icon-btn[data-goto="home"] {
+    visibility: hidden;
+  }
 }
