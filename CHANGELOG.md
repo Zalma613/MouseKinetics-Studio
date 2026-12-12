@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## Unreleased
+- **Project page without an open project (`index.html`, `styles.css`, `nav.js`)**: the suggested projects no longer stick out of the card past its right edge; they fill the card's full width as a grid under the open form, long names and paths wrap inside their card, and each has a clear *Open* button
+- **Backup copies are no longer suggested as projects (`project.py`)**: folders of the automatic backup (`MouseKinetics mentés`, marked by `_mentes.json`) are skipped, so the same project is not listed twice and the backup is not opened by mistake as the working copy
+
 ## v1.8.16
 - **Subtle microanimations for feedback (`styles.css`, `static/js/*`)**: buttons and cards respond to presses and hover, status lines confirm success with a drawn check and errors with one short shake, changed home counters and finished steps are highlighted, state buttons fade to their new label; only transform / opacity animate, and `prefers-reduced-motion` turns every animation off
 - **Interface code split into per-page scripts (`static/js/`)**: the former single `app.js` is now one script per page with the same behaviour, which makes later changes safer

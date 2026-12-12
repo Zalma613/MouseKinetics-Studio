@@ -2422,14 +2422,21 @@ textarea.methods {
   margin-top: var(--s3);
 }
 
-.suggested-list.compact {
-  grid-template-columns: 1fr;
+/* Project page without an open project: the suggestions get the full width of the card under the open form */
+.proj-suggested {
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+
+.proj-suggested .side-h {
+  margin-top: 0;
 }
 
 .suggested-card {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
+  min-width: 0;
   padding: var(--s3) var(--s4);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -2438,12 +2445,24 @@ textarea.methods {
 
 .suggested-card-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--s2);
 }
 
+.suggested-card-top strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.suggested-card .btn {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
 .suggested-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: var(--fs-xs);
   font-weight: 600;
   padding: 2px 8px;
@@ -2460,7 +2479,7 @@ textarea.methods {
 .suggested-path {
   font-size: var(--fs-xs);
   color: var(--text-dim);
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .suggested-meta {

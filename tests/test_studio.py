@@ -2136,8 +2136,13 @@ class TestDiscoveryMatrixImport(unittest.TestCase):
         (repo / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
         (repo / "allatok.csv").write_text("Egyed_ID;Csoport;Bevon\nZ;Z;igen\n", encoding="utf-8")
 
+        mirror = root / "Backups" / "RDY1_Ready-Exp"  # a backup copy is not offered as a project to open
+        proj_mod.create_project(mirror, "Ready Exp", "RDY1", ["letra"], [{"name": "Day 1", "date": "2027-01-01"}])
+        (mirror / "_mentes.json").write_text("{}", encoding="utf-8")
+
         found = proj_mod.discover_projects(roots=[root], max_depth=2, time_budget_s=2.0)
         by_path = {f["folder"]: f for f in found}
+        self.assertNotIn(str(mirror.resolve()), by_path)
         self.assertIn(str(ready.resolve()), by_path)
         self.assertEqual(by_path[str(ready.resolve())]["kind"], "project")
         self.assertIn(str(cand.resolve()), by_path)
