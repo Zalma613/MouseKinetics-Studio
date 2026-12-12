@@ -255,6 +255,9 @@ function renderReview() {
     });
     tdType.appendChild(sel);
     if (e.rung) tdType.appendChild(el("span", { className: "hint", textContent: ` · ${e.rung}. fok` }));
+    if (e.conf_source === "pose" && e.conf !== null && e.conf !== undefined) {
+      tdType.appendChild(el("span", { className: "hint", textContent: ` · biz. ${Math.round(e.conf * 100)} %`, title: "A testhelyzet-követés megbízhatósága az esemény körül (a mancspontok átlaga)" }));
+    }
     tr.appendChild(tdType);
     const td = el("td");
     const grp = el("div", { className: "decide" });

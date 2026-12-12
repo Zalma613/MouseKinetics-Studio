@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from . import frame_timing, rerun_diff
+from . import frame_timing, rerun_diff, resume
 from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem
 
@@ -189,6 +189,10 @@ class JobRunner:
                 self._thread.start()
         return job
 
+    def active_dirs(self) -> set[Path]:
+        with self.lock:
+            return {j.out_dir for j in self.jobs if j.state in ("sorban", "fut")}
+
     def cancel(self, job_id: Optional[int] = None) -> None:
         with self.lock:
             for j in self.jobs:
@@ -302,6 +306,10 @@ class JobRunner:
             return
         self._audit(job, "elemzes_indul", job.record)
         job.out_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            resume.write_marker(job.out_dir, job.kind, job.test, job.session, job.options, job.videos)
+        except OSError:
+            pass  # only the "resume" help is lost
         log_path = job.out_dir / f"_futas_{stamp}.log"
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
         rc = 0
@@ -345,6 +353,7 @@ class JobRunner:
             changes = self._changes(job)
             if changes:
                 extra += f". Az előző futáshoz képest {len(changes)} állatnál változtak az események (lásd a naplót)"
+            resume.clear_marker(job.out_dir)
             self._end(job, "kész", f"Kész: {len(names)} videó{extra}. Eredmények: {job.out_dir.name}")
         else:
             self._end(job, "hiba", f"Az elemző hibával állt le (kód {rc}). A részletek a naplóban: {log_path.name}")
