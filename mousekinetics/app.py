@@ -135,9 +135,27 @@ def _bad(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=msg[:1].upper() + msg[1:])
 
 
+_ASSET_REF = re.compile(r'((?:href|src)="/static/[^"?]+\.(?:css|js))"')
+
+
+@app.middleware("http")
+async def _revalidate_ui_files(request: Request, call_next):
+    """The browser must ask again for every UI file after an update.
+
+    Without a Cache-Control header browsers keep static files by a guess; after an update
+    they could mix the new page with an old stylesheet or script, so panels slide over each
+    other and the new settings (e.g. the layout skins) do nothing."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/") and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+def index() -> Response:
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    html = _ASSET_REF.sub(lambda m: f'{m.group(1)}?v={__version__}"', html)  # a new version means new file URLs
+    return Response(content=html, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/favicon.ico")

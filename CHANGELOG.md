@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## Unreleased
+- **Fix: after an update the browser could mix new and old UI files (`app.py`)**: the page now loads its stylesheet and scripts with the version in the URL and every UI file is revalidated (`Cache-Control: no-cache`), so panels no longer slide over each other and new settings such as the layout skins take effect right after an update
+- **Layout fixes (`styles.css`, `index.html`)**: the *Clinical* skin's top bar wraps the steps onto their own row instead of hiding them behind an invisible scrollbar; the API key field in Settings is styled like the other fields; spacing under *Find cameras* in Recording; the note under the Statistics data table sits below the table instead of inside its border; page headers with an opened guide keep their buttons beside the title
+
 ## v1.8.15
 - **Blind review mode (`review.py`, `audit.py`, `app.py`, `index.html`, `app.js`)**: a *Blind review* switch in Review hides the animal IDs and sessions, lists the recordings under random codes in random order, disables the Before–After comparison, and stores `blind: true` in `atnezes.json` and the audit log; the methods paragraph (HU / EN) states that the review was blind
 - **Undo and paw-specific manual events in Review (`app.js`, `index.html`)**: `Ctrl/⌘+Z` undoes the last decision, type change, added or deleted event (per animal, up to 100 steps); `F` / `H` add a missed forepaw / hindpaw fault at the current time (ladder), next to `S` for a generic one

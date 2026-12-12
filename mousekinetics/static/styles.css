@@ -627,6 +627,7 @@ code {
 
 input[type="text"],
 input[type="number"],
+input[type="password"],
 select,
 textarea {
   width: 100%;
@@ -958,6 +959,10 @@ input[type="date"] {
   max-width: 70ch;
   font-size: var(--fs-sm);
   color: var(--text-dim);
+}
+
+.table-wrap + .hint-line {
+  margin-top: var(--s3);
 }
 
 .table-wrap.narrow {
@@ -1448,6 +1453,11 @@ h1[tabindex="-1"]:focus {
 }
 
 /* ------------------------------------------------------------------ recording */
+/* an opened guide makes the title block tall: keep the buttons up beside the title */
+.page-head:has(.note-fold) {
+  align-items: flex-start;
+}
+
 .page-head p.note {
   margin-top: var(--s3);
   padding-left: var(--s3);
@@ -3946,14 +3956,25 @@ details.sub-fold[open] > summary::after {
     flex-direction: row;
     align-items: center;
     gap: 6px;
+    flex-wrap: wrap;
     padding: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
+    overflow: visible;
   }
 
-  :root[data-skin="clinical"] .rail-scroll::-webkit-scrollbar {
-    display: none;
+  /* the steps get their own row under the logo instead of hiding behind an invisible scrollbar;
+     on a narrow window the records group moves to a third row as a whole */
+  :root[data-skin="clinical"] .rail {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  :root[data-skin="clinical"] .rail-scroll {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  :root[data-skin="clinical"] .rail-foot {
+    margin-left: auto;
   }
 
   :root[data-skin="clinical"] .rail-scroll nav {
@@ -3979,8 +4000,9 @@ details.sub-fold[open] > summary::after {
   }
 
   :root[data-skin="clinical"] .rail-extra {
-    margin-left: 6px;
-    padding-left: 10px;
+    margin: 0 0 0 6px;
+    padding: 0 0 0 10px;
+    border-top: 0;
     border-left: 1px solid var(--line);
   }
 
