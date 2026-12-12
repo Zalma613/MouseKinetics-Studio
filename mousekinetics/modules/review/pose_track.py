@@ -10,8 +10,9 @@ Runs under the analysis engine's Python (never imports ``mousekinetics``) so it 
 - **Hotpad top-view** (``hotpad_engine``): empty-plate background, plate ROI, hand/mouse presence scan,
   mouse-centered crop + full-plate fallback with ``hotpad_pose_ai.pt`` (8 top-view keypoints).
 
-Post-processing across all modes rejects isolated single-frame spikes/teleports, bridges short gaps (<= 5 frames)
-linearly at low confidence, and applies gentle Savitzky-Golay smoothing (window=5, polyorder=2) unless disabled.
+Post-processing across all modes rejects isolated single-frame spikes/teleports, bridges short gaps (<= 83 ms,
+5 frames at 60 fps) linearly at low confidence, and applies gentle Savitzky-Golay smoothing (83 ms window, polyorder=2)
+unless disabled; both are set in time, so recordings of any frame rate are treated alike.
 """
 
 from __future__ import annotations
@@ -740,8 +741,19 @@ def _hybrid_ladder_kpts(
     return out
 
 
-def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True, high_accuracy: bool = False) -> np.ndarray:
-    """Rejects isolated 1-frame spikes/teleports, bridges short gaps (<= 5 frames), and gently smooths."""
+# Gap bridging and smoothing are set in time, not in frames (5 frames at 60 fps), so they do the same at any fps.
+MAX_GAP_S = 5.0 / 60.0
+SMOOTH_WINDOW_S = 5.0 / 60.0
+INTERP_CONF = 0.24  # confidence of a bridged (estimated) point; kinematics.py does not count it as measured
+
+
+def _frames_for(seconds: float, fps: float, minimum: int) -> int:
+    return max(minimum, int(round(seconds * (fps if fps and fps > 0 else 60.0))))
+
+
+def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True, high_accuracy: bool = False,
+                        fps: float = 60.0) -> np.ndarray:
+    """Rejects isolated 1-frame spikes/teleports, bridges short gaps (<= MAX_GAP_S), and gently smooths."""
     n_frames, n_pts, _ = kpts_arr.shape
     if n_frames < 3:
         return kpts_arr
@@ -814,8 +826,8 @@ def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True, high_accuracy
                     if math.hypot(out[i, k, 0] - ax, out[i, k, 1] - ay) > lim:
                         out[i, k] = np.nan
 
-    # 2. Linearly bridge short gaps (<= 5 frames) within continuous tracks
-    max_gap = 5
+    # 2. Linearly bridge short gaps (<= MAX_GAP_S: 5 frames at 60 fps, 10 at 120 fps) within continuous tracks
+    max_gap = _frames_for(MAX_GAP_S, fps, 2)
     max_jump = 1.2 * body_scale
     for k in range(n_pts):
         i = 0
@@ -834,20 +846,23 @@ def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True, high_accuracy
                         alpha = (g - (i - 1)) / float(gap + 1)
                         out[g, k, 0] = (1.0 - alpha) * out[i - 1, k, 0] + alpha * out[j, k, 0]
                         out[g, k, 1] = (1.0 - alpha) * out[i - 1, k, 1] + alpha * out[j, k, 1]
-                        out[g, k, 2] = 0.24
+                        out[g, k, 2] = INTERP_CONF
             i = max(i + 1, j)
 
-    # 3. Gentle Savitzky-Golay smoothing (window=5, polyorder=2) preserving sharp dip peaks
+    # 3. Gentle Savitzky-Golay smoothing (polyorder=2, window SMOOTH_WINDOW_S: 5 frames at 60 fps) preserving dip peaks
     if smooth:
+        win = _frames_for(SMOOTH_WINDOW_S, fps, 5)
+        win += 1 - win % 2  # odd
         try:
             from scipy.signal import savgol_filter  # noqa: PLC0415
 
             def _sg5(arr: np.ndarray) -> np.ndarray:
-                return savgol_filter(arr, window_length=5, polyorder=2)
+                w = min(win, len(arr) - 1 + len(arr) % 2)  # odd and not longer than the run
+                return savgol_filter(arr, window_length=w, polyorder=2) if w >= 5 else arr
         except Exception:  # noqa: BLE001
             sg_ker = np.array([-3.0, 12.0, 17.0, 12.0, -3.0], dtype=np.float64) / 35.0
 
-            def _sg5(arr: np.ndarray) -> np.ndarray:
+            def _sg5(arr: np.ndarray) -> np.ndarray:  # without SciPy: the 5-point kernel at any fps
                 res = arr.copy()
                 if len(arr) >= 5:
                     res[2:-2] = np.convolve(arr, sg_ker, mode="valid")
@@ -1502,7 +1517,7 @@ def main() -> None:
 
     pts_names = meta["pontok"].split(",")
     processed = (
-        _postprocess_tracks(raw_arr, smooth=not args.no_smooth, high_accuracy=bool(args.high_accuracy))
+        _postprocess_tracks(raw_arr, smooth=not args.no_smooth, high_accuracy=bool(args.high_accuracy), fps=fps)
         if len(raw_arr) else raw_arr
     )
 

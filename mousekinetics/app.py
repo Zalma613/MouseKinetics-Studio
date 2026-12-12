@@ -1369,6 +1369,7 @@ class RunReq(BaseModel):
     beep_freq_min: float = Field(default=800.0, ge=100, le=7500)
     beep_freq_max: float = Field(default=6000.0, ge=200, le=7900)
     beep_min_snr: float = Field(default=12.0, ge=4, le=40)
+    cfr: bool = True  # variable-frame-rate recordings are analysed from a constant-rate copy
 
 
 @app.post("/api/analysis/run")
@@ -1398,6 +1399,7 @@ def analysis_run(req: RunReq) -> dict[str, Any]:
         "beep_freq_min": req.beep_freq_min,
         "beep_freq_max": req.beep_freq_max,
         "beep_min_snr": req.beep_min_snr,
+        "cfr": req.cfr,
     }
     for (test, session), items in sorted(groups.items()):
         allowed = [k for k, _ in ana_inv.KINDS[test]]

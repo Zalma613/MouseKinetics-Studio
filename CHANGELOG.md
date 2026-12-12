@@ -2,6 +2,17 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.14
+- **Variable frame rate (VFR) recordings are analysed on an exact time base (`frame_timing.py`, `jobs.py`, `app.py`, `index.html`, `app.js`)**:
+  - Before an analysis every recording's frame timestamps are read with FFmpeg (stream copy, no decoding) and compared with the `frame index / fps` time the engines use
+  - When the two drift apart by more than one frame (typical for phone cameras), the analysis runs on a constant-frame-rate H.264 copy at the video's own rate, kept in the session's staging folder (`_bemenet/.cfr`) and reused while the original is unchanged; the original file is never touched
+  - Event times, hot plate latencies and the pose overlay therefore stay on the real time of the recording; the recordings found VFR are listed in the audit log, and the check can be turned off in the Analysis step (*Correct variable frame rate*)
+- **Frame-rate independent kinematics (`kinematics.py`, `pose_track.py`)**:
+  - Suspect paw dips need a duration (30 ms) instead of a number of frames; stance detection, the pose-based speed and the hot plate turning rate are computed on a common 60 Hz time grid
+  - Pose post-processing bridges gaps and smooths over a fixed time (83 ms) instead of a fixed number of frames
+  - Recordings made at 30, 60 or 120 fps now give comparable stride length, cadence, speed and dip counts
+- **Keypoint reliability in the kinematics (`kinematics.py`)**: points that were only interpolated across a short tracking gap are still drawn on the paw-depth curve, but can no longer create a suspect dip, set the maximum paw depth or mark a stance; points corrected by hand always count as seen
+
 ## v1.8.13
 - **Review pose visibility toggle, smaller dots, and mouse contour silhouette (`pose_track.py`, `pose.py`, `index.html`, `app.js`)**:
   - Added a quick `Pose: On / Off` (`P` shortcut) toggle button directly in the Review player bar

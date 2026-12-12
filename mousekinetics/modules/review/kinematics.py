@@ -14,6 +14,19 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
+import numpy as np
+
+# Time base. The thresholds below were set on 60 fps recordings. Tracks are compared on a 60 Hz time grid and
+# durations are given in seconds, so a 30, 60 or 120 fps recording of the same movement gives the same numbers.
+REF_HZ = 60.0
+MIN_DIP_S = 0.03  # a paw below the threshold for at least this long (2 frames at 60 fps) is a suspect dip
+STANCE_STEP_MM = 2.2  # paw moves at most this much in 1/REF_HZ s = it stands on a rung
+TRACK_GAP_S = 0.15  # a longer gap in a paw track starts a new segment
+
+# Confidence ``pose_track`` writes for a point bridged linearly across a short gap: estimated, not measured.
+# Such points are drawn on the curve, but cannot start a suspect dip, set the maximum depth or mark a stance.
+INTERP_CONF = 0.24
+
 LADDER_POSE_METRICS: list[tuple[str, str, str, str]] = [
     ("Gerinc_Szog_fok", "Spine arch angle", "°", "none"),
     ("Orr_Lehajlas_pct", "Nose-down posture", "%", "none"),
@@ -95,14 +108,61 @@ def _baseline_rung_y_px(folder: Path, frames: list[list[Any]]) -> float:
     return paw_ys[max(0, int(0.35 * (len(paw_ys) - 1)))]
 
 
-def _pt(f: list[Any], k: int) -> Optional[tuple[float, float]]:
+def _pt(f: list[Any], k: int, measured_only: bool = False) -> Optional[tuple[float, float]]:
     base = 1 + 3 * k
     if base + 1 >= len(f):
         return None
     x, y = f[base], f[base + 1]
     if x is None or y is None:
         return None
+    if measured_only and _estimated(f, k):
+        return None
     return (float(x), float(y))
+
+
+def _estimated(f: list[Any], k: int) -> bool:
+    """True for a point that was interpolated across a gap (not seen in that frame); hand-set points (-1) count as seen."""
+    base = 1 + 3 * k
+    if base + 2 >= len(f) or f[base + 2] is None:
+        return False
+    return abs(float(f[base + 2]) - INTERP_CONF) < 0.005
+
+
+def _frame_dt(pose_data: dict[str, Any], frames: list[list[Any]]) -> float:
+    fps = float(pose_data.get("fps") or 0.0)
+    if fps > 0:
+        return 1.0 / fps
+    dts = sorted(float(b[0]) - float(a[0]) for a, b in zip(frames, frames[1:], strict=False) if float(b[0]) > float(a[0]))
+    return dts[len(dts) // 2] if dts else 1.0 / REF_HZ
+
+
+def _resample(track: list[tuple[float, float]], hz: float = REF_HZ, max_gap: float = TRACK_GAP_S,
+              unwrap: bool = False) -> list[list[tuple[float, float]]]:
+    """``[(t, v)]`` -> segments sampled every ``1/hz`` s (linear interpolation); a gap > ``max_gap`` starts a new one.
+
+    ``unwrap``: ``v`` is an angle in radians, unwrapped before the interpolation.
+    """
+    if not track:
+        return []
+    segs: list[list[tuple[float, float]]] = [[track[0]]]
+    for a, b in zip(track, track[1:], strict=False):
+        if b[0] - a[0] > max_gap or b[0] <= a[0]:
+            if b[0] > a[0]:
+                segs.append([b])
+            continue
+        segs[-1].append(b)
+    out = []
+    for seg in segs:
+        ts = np.array([p[0] for p in seg], dtype=np.float64)
+        vs = np.array([p[1] for p in seg], dtype=np.float64)
+        if unwrap:
+            vs = np.unwrap(vs)
+        if len(seg) < 2:
+            out.append([(float(ts[0]), float(vs[0]))])
+            continue
+        grid = ts[0] + np.arange(int(math.floor((ts[-1] - ts[0]) * hz + 1e-9)) + 1) / hz
+        out.append([(float(t), float(v)) for t, v in zip(grid, np.interp(grid, ts, vs), strict=True)])
+    return out
 
 
 def _angle_deg(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> Optional[float]:
@@ -144,6 +204,7 @@ def analyze_ladder_pose(
 
     depths: list[tuple[float, Optional[float], Optional[float], Optional[float], Optional[float]]] = []
     # (t, fore_d, hind_d, fore_x_mm, hind_x_mm)
+    measured: list[tuple[bool, bool]] = []  # (fore seen, hind seen) in that frame, not interpolated
     for idx, f in enumerate(frames):
         t = float(f[0])
         fd = hd = fxm = hxm = None
@@ -164,58 +225,54 @@ def analyze_ladder_pose(
             else:
                 hd = hp[1] - base_y
         depths.append((t, fd, hd, fxm, hxm))
+        measured.append((not _estimated(f, 3), not _estimated(f, 6)))
 
-    # Extract peak episodes per limb (FOREPAW=idx 1/3, HINDPAW=idx 2/4)
+    # Peak episodes per limb (FOREPAW = depth col 1 / x col 3, HINDPAW = 2 / 4). An episode counts when its measured
+    # (not interpolated) frames below the threshold last at least MIN_DIP_S, or one of them is deeper than deep_thresh.
+    frame_dt = _frame_dt(pose_data, frames)
     runs = (events_data or {}).get("runs") or []
     events = (events_data or {}).get("events") or []
     suspects: list[dict[str, Any]] = []
-    for code, label, d_col, x_col in (
-        ("FOREPAW", "Mellső mancs", 1, 3),
-        ("HINDPAW", "Hátsó mancs", 2, 4),
+    for code, label, d_col, x_col, m_col in (
+        ("FOREPAW", "Mellső mancs", 1, 3, 0),
+        ("HINDPAW", "Hátsó mancs", 2, 4, 1),
     ):
+        def close(ep: list[tuple[int, float, float, Optional[float]]]) -> None:
+            seen = [x for x in ep if measured[x[0]][m_col]]  # noqa: B023 - used right away, inside the loop
+            if not seen:
+                return
+            if len(seen) * frame_dt < MIN_DIP_S - 1e-9 and max(x[2] for x in seen) < deep_thresh:
+                return
+            peak = max(seen, key=lambda x: x[2])
+            t_pk, d_pk, xm_pk = peak[1], peak[2], peak[3]
+            if any(s["code"] == code and abs(s["t"] - t_pk) < 0.45 for s in suspects):  # noqa: B023
+                return
+            matched = any(abs(float(e["t"]) - t_pk) <= 0.65 for e in events)
+            rid, _ = nearest_rung(rungs, xm_pk) if xm_pk is not None else (None, None)
+            suspects.append({
+                "t": round(t_pk, 3),
+                "frame": int(pose_data.get("first_frame", 0)) + peak[0],
+                "code": code,  # noqa: B023
+                "label": label,  # noqa: B023
+                "depth": round(d_pk, 1),
+                "unit": unit,
+                "run": _run_of_time(t_pk, runs),
+                "x_mm": round(xm_pk, 1) if xm_pk is not None else None,
+                "rung": rid,
+                "matched": matched,
+            })
+
         ep: list[tuple[int, float, float, Optional[float]]] = []
         for idx, row in enumerate(depths):
             d_val = row[d_col]
             if d_val is not None and d_val >= thresh:
                 ep.append((idx, row[0], float(d_val), row[x_col]))
             else:
-                if ep and (len(ep) >= 2 or max(x[2] for x in ep) >= deep_thresh):
-                    peak = max(ep, key=lambda x: x[2])
-                    t_pk, d_pk, xm_pk = peak[1], peak[2], peak[3]
-                    if not suspects or all(not (s["code"] == code and abs(s["t"] - t_pk) < 0.45) for s in suspects):
-                        matched = any(abs(float(e["t"]) - t_pk) <= 0.65 for e in events)
-                        rid, _ = nearest_rung(rungs, xm_pk) if xm_pk is not None else (None, None)
-                        suspects.append({
-                            "t": round(t_pk, 3),
-                            "frame": int(pose_data.get("first_frame", 0)) + peak[0],
-                            "code": code,
-                            "label": label,
-                            "depth": round(d_pk, 1),
-                            "unit": unit,
-                            "run": _run_of_time(t_pk, runs),
-                            "x_mm": round(xm_pk, 1) if xm_pk is not None else None,
-                            "rung": rid,
-                            "matched": matched,
-                        })
+                if ep:
+                    close(ep)
                 ep = []
-        if ep and (len(ep) >= 2 or max(x[2] for x in ep) >= deep_thresh):
-            peak = max(ep, key=lambda x: x[2])
-            t_pk, d_pk, xm_pk = peak[1], peak[2], peak[3]
-            if not suspects or all(not (s["code"] == code and abs(s["t"] - t_pk) < 0.45) for s in suspects):
-                matched = any(abs(float(e["t"]) - t_pk) <= 0.65 for e in events)
-                rid, _ = nearest_rung(rungs, xm_pk) if xm_pk is not None else (None, None)
-                suspects.append({
-                    "t": round(t_pk, 3),
-                    "frame": int(pose_data.get("first_frame", 0)) + peak[0],
-                    "code": code,
-                    "label": label,
-                    "depth": round(d_pk, 1),
-                    "unit": unit,
-                    "run": _run_of_time(t_pk, runs),
-                    "x_mm": round(xm_pk, 1) if xm_pk is not None else None,
-                    "rung": rid,
-                    "matched": matched,
-                })
+        if ep:
+            close(ep)
 
     suspects.sort(key=lambda s: s["t"])
 
@@ -281,7 +338,7 @@ def _ladder_run_metrics(
                 if pr is not None:
                     spine_mm_track.append((t, pr[0]))
             for k in (3, 6):
-                pt = _pt(f, k)
+                pt = _pt(f, k, measured_only=True)
                 if pt:
                     pr = project_point(pt[0], pt[1], i, cal, fw)
                     if pr is not None:
@@ -298,20 +355,19 @@ def _ladder_run_metrics(
         dt_span = tr[-1][0] - tr[0][0]
         if dt_span > 0.2:
             step_dur = max(step_dur, dt_span)
-        # Identify stance anchors (low frame-to-frame displacement < 2.2 mm)
+        # Stance anchors: the paw moves at most STANCE_STEP_MM per 1/REF_HZ s (on the 60 Hz grid, whatever the fps)
         stances: list[float] = []
-        cur_cluster: list[float] = []
-        for j in range(1, len(tr)):
-            dx = abs(tr[j][1] - tr[j - 1][1])
-            dt = tr[j][0] - tr[j - 1][0]
-            if dt <= 0.15 and dx <= 2.2:
-                cur_cluster.append(tr[j][1])
-            else:
-                if len(cur_cluster) >= 2:
-                    stances.append(sum(cur_cluster) / len(cur_cluster))
-                cur_cluster = []
-        if len(cur_cluster) >= 2:
-            stances.append(sum(cur_cluster) / len(cur_cluster))
+        for seg in _resample(tr):
+            cur_cluster: list[float] = []
+            for j in range(1, len(seg)):
+                if abs(seg[j][1] - seg[j - 1][1]) <= STANCE_STEP_MM:
+                    cur_cluster.append(seg[j][1])
+                else:
+                    if len(cur_cluster) >= 2:
+                        stances.append(sum(cur_cluster) / len(cur_cluster))
+                    cur_cluster = []
+            if len(cur_cluster) >= 2:
+                stances.append(sum(cur_cluster) / len(cur_cluster))
         for j in range(1, len(stances)):
             st = abs(stances[j] - stances[j - 1])
             if 12.0 <= st <= 110.0:
@@ -322,7 +378,10 @@ def _ladder_run_metrics(
     if len(spine_mm_track) >= 2:
         dt_s = spine_mm_track[-1][0] - spine_mm_track[0][0]
         if dt_s >= 0.25:
-            dist_mm = sum(abs(spine_mm_track[j][1] - spine_mm_track[j - 1][1]) for j in range(1, len(spine_mm_track)))
+            # path length on the 60 Hz grid: frame-to-frame jitter would otherwise add up more at a higher fps
+            segs = _resample(spine_mm_track, max_gap=math.inf)
+            pts = [v for seg in segs for _, v in seg]
+            dist_mm = sum(abs(pts[j] - pts[j - 1]) for j in range(1, len(pts)))
             speed_cm_s = round((dist_mm / 10.0) / dt_s, 2)
 
     strides.sort()
@@ -369,13 +428,9 @@ def _hotpad_metrics(frames: list[list[Any]]) -> dict[str, Optional[float]]:
     contracted = sum(1 for v in lengths if v < 0.72 * med_len)
 
     turn_rates: list[float] = []
-    for j in range(1, len(orientations)):
-        dt = orientations[j][0] - orientations[j - 1][0]
-        if 0.005 <= dt <= 0.25:
-            da = abs(orientations[j][1] - orientations[j - 1][1])
-            if da > math.pi:
-                da = 2.0 * math.pi - da
-            turn_rates.append(math.degrees(da) / dt)
+    for seg in _resample(orientations, max_gap=0.25, unwrap=True):  # 60 Hz grid: same noise level at any fps
+        for j in range(1, len(seg)):
+            turn_rates.append(math.degrees(abs(seg[j][1] - seg[j - 1][1])) * REF_HZ)
     turn_rates.sort()
 
     return {

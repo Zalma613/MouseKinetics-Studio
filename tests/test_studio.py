@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import sys
@@ -3231,3 +3232,124 @@ class TestContourAndExplorer(unittest.TestCase):
 
 
 
+
+
+class TestFrameRateIndependence(unittest.TestCase):
+    """VFR check, and kinematics that give the same numbers at 30 / 60 / 120 fps."""
+
+    def test_vfr_analysis(self):
+        from mousekinetics.modules.analysis import frame_timing as ft  # noqa: PLC0415
+
+        cfr = [i / 60.0 for i in range(240)]
+        self.assertFalse(ft.analyse(cfr, 60.0)["vfr"])
+        dropped = [t for i, t in enumerate(cfr) if not 60 <= i < 90]  # 0.5 s of frames missing
+        info = ft.analyse(dropped, 52.5)
+        self.assertTrue(info["vfr"])
+        self.assertGreater(info["drift_max_ms"], 100)
+        self.assertEqual(info["fps_target"], 60.0)
+        self.assertEqual(ft.snap_rate(59.93), 59.94)
+        self.assertEqual(ft.snap_rate(119.5), 119.88)
+
+    def test_vfr_copy_with_ffmpeg(self):
+        from mousekinetics.modules.analysis import frame_timing as ft  # noqa: PLC0415
+
+        exe = ft.ffmpeg_exe()
+        if exe is None:
+            self.skipTest("no FFmpeg")
+        import subprocess  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        src = tmp / "src.mp4"
+        vfr = tmp / "vfr.mp4"
+        subprocess.run([exe, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=60:duration=2",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+        subprocess.run([exe, "-v", "error", "-y", "-i", str(src), "-vf", "select='not(between(n,30,59))'",
+                        "-fps_mode", "passthrough", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(vfr)], check=True)
+        self.assertFalse(ft.probe(src)["vfr"])
+        info = ft.probe(vfr)
+        self.assertTrue(info["vfr"], info)
+        out = ft.cfr_copy(vfr, tmp / ft.CFR_DIR, "A1", info)
+        again = ft.probe(out)
+        self.assertFalse(again["vfr"], again)
+        self.assertEqual(again["frames"], 120)
+        msgs: list[str] = []
+        self.assertEqual(ft.cfr_copy(vfr, tmp / ft.CFR_DIR, "A1", info, log=msgs.append), out)
+        self.assertIn("már megvan", msgs[0])
+
+    @staticmethod
+    def _ladder_frames(fps: float, seconds: float = 2.0, dip_at: float = 1.0, dip_len: float = 0.1, depth: float = 12.0):
+        """Mouse walking at 100 mm/s; paws step 40 mm every 0.4 s; fore paw dips 12 mm for ``dip_len`` s."""
+        frames = []
+        n = int(round(seconds * fps))
+        for i in range(n):
+            t = i / fps
+            row = [t]
+            for k in range(9):
+                x = 100.0 * t + 10.0 * k
+                y = -20.0 if k not in (3, 6) else 0.0
+                if k in (3, 6):
+                    phase = (t + (0.2 if k == 6 else 0.0)) % 0.4
+                    base = 40.0 * math.floor((t + (0.2 if k == 6 else 0.0)) / 0.4)
+                    x = base + (0.0 if phase < 0.2 else 40.0 * (phase - 0.2) / 0.2)
+                if k == 3 and dip_at <= t < dip_at + dip_len:
+                    y = depth
+                row += [x, y, 0.9]
+            frames.append(row)
+        return frames
+
+    def test_kinematics_same_at_any_fps(self):
+        from mousekinetics.modules.review import kinematics as kin  # noqa: PLC0415
+
+        cal = {"H_img_to_mm": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "rungs": [{"id": i, "x_mm": 20.0 * i} for i in range(30)]}
+        res = {}
+        for fps in (30.0, 60.0, 120.0):
+            pose = {"fps": fps, "width": 640, "frames": self._ladder_frames(fps), "first_frame": 0}
+            out = kin.summarize_subject(Path(tempfile.gettempdir()), pose, cal, {"runs": [], "events": []})
+            res[fps] = out
+            self.assertEqual([s["code"] for s in out["suspects"]], ["FOREPAW"], (fps, out["suspects"]))
+        for key in ("Lepeshossz_mm", "Poz_Sebesseg_cm_mp"):
+            vals = [res[f]["overall"][key] for f in res]
+            self.assertTrue(all(v is not None for v in vals), (key, vals))
+            self.assertLess(max(vals) - min(vals), 0.1 * max(vals), (key, vals))
+        self.assertAlmostEqual(res[60.0]["overall"]["Poz_Sebesseg_cm_mp"], 10.0, delta=0.5)
+
+        # a shallow dip of a single 60 fps frame is noise at 60 fps and stays noise at 120 fps (two frames there)
+        for fps in (60.0, 120.0):
+            pose = {"fps": fps, "width": 640, "frames": self._ladder_frames(fps, dip_len=1.0 / 60.0, depth=7.0),
+                    "first_frame": 0}
+            self.assertEqual(kin.summarize_subject(Path(tempfile.gettempdir()), pose, cal, {})["suspects"], [], fps)
+
+    def test_interpolated_points_do_not_make_dips(self):
+        from mousekinetics.modules.review import kinematics as kin  # noqa: PLC0415
+
+        cal = {"H_img_to_mm": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "rungs": []}
+        frames = self._ladder_frames(60.0)
+        for f in frames:
+            if 1.0 <= f[0] < 1.1:
+                f[1 + 3 * 3 + 2] = kin.INTERP_CONF  # the dipping fore paw was only interpolated there
+        pose = {"fps": 60.0, "width": 640, "frames": frames, "first_frame": 0}
+        out = kin.summarize_subject(Path(tempfile.gettempdir()), pose, cal, {})
+        self.assertEqual(out["suspects"], [])
+        self.assertLess(out["overall"]["Max_Mancs_Melyseg_mm"], 1.0)
+        frames[61][1 + 3 * 3 + 2] = -1.0  # set by hand counts as seen
+        frames[62][1 + 3 * 3 + 2] = 0.9
+        out = kin.summarize_subject(Path(tempfile.gettempdir()), pose, cal, {})
+        self.assertEqual(len(out["suspects"]), 1)
+
+    def test_pose_gap_bridging_in_time(self):
+        from mousekinetics.modules.review import pose_track  # noqa: PLC0415
+
+        def track(n, gap):
+            arr = np.full((n, 9, 3), np.nan)
+            for fi in range(n):
+                if fi not in gap:
+                    arr[fi, :] = [100.0 + fi, 200.0, 0.9]
+            return arr
+
+        # 8 missing frames: 67 ms at 120 fps is bridged, 133 ms at 60 fps is not
+        gap = set(range(20, 28))
+        self.assertTrue(np.isfinite(pose_track._postprocess_tracks(track(60, gap), smooth=False, fps=120.0)[24, 0, 0]))
+        self.assertTrue(np.isnan(pose_track._postprocess_tracks(track(60, gap), smooth=False, fps=60.0)[24, 0, 0]))
+        sm = pose_track._postprocess_tracks(track(60, set()), smooth=True, fps=120.0)
+        self.assertAlmostEqual(float(sm[30, 0, 0]), 130.0, places=3)  # a straight line stays straight
