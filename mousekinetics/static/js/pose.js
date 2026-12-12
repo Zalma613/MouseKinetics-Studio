@@ -568,7 +568,7 @@ function renderPoseState() {
   $("poseLead").textContent = hotpad
     ? "A program a beépített hotpad testhelyzet-modellel képkockánként megkeresi az egér nyolc felülnézeti testpontját (orr, fülek, nyak, hát, csípő, faroktő), rárajzolja a videóra, és alatta visszajátssza a mozgást."
     : "A program a beépített elemző motorral (YOLO + anatómiai illesztés, nagyított egér-kivágással) képkockánként megkeresi az egér kilenc testpontját, rárajzolja a videóra, és alatta a létrán is visszajátssza a mozgást.";
-  $("btnPoseRun").textContent = has ? "Újraszámolás" : "Testhelyzet számítása";
+  setLabel($("btnPoseRun"), has ? "Újraszámolás" : "Testhelyzet számítása");
   $("btnPoseRun").disabled = Boolean(running) || !(rv.cur && rv.cur.video);
   $("cnvReplay").classList.toggle("hidden", !has);
   $("poseActions").classList.toggle("hidden", !has);
@@ -577,7 +577,7 @@ function renderPoseState() {
     $("btnPoseToggle").classList.toggle("hidden", !has);
     const vis = Boolean($("chkPoseShow") && $("chkPoseShow").checked);
     $("btnPoseToggle").setAttribute("aria-pressed", String(vis));
-    $("btnPoseToggle").textContent = vis ? "Póz: Be" : "Póz: Ki";
+    setLabel($("btnPoseToggle"), vis ? "Póz: Be" : "Póz: Ki");
   }
   let msg = "";
   let kind;
@@ -1129,8 +1129,8 @@ function bindReview() {
     v.playbackRate = Number(document.querySelector(".speed [aria-pressed='true']").dataset.speed);
     if (rv.cur) renderTimeline();
   });
-  v.addEventListener("play", () => { $("btnPlay").textContent = "Szünet"; });
-  v.addEventListener("pause", () => { $("btnPlay").textContent = "Lejátszás"; });
+  v.addEventListener("play", () => { setLabel($("btnPlay"), "Szünet"); });
+  v.addEventListener("pause", () => { setLabel($("btnPlay"), "Lejátszás"); });
   $("btnPlay").addEventListener("click", () => {
     rv.stopAt = null;
     if (v.paused) v.play().catch(() => {});
