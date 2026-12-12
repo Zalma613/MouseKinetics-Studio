@@ -225,11 +225,11 @@ async function loadHomeSummary() {
   $("homeProjSub").textContent = state.project.folder;
   try {
     const s = await (await api("/api/home/summary")).json();
-    $("homeStatAnimals").textContent = String(s.animals || 0);
-    $("homeStatRecs").textContent = String(s.recordings || 0);
-    $("homeStatAnalyzed").textContent = String(s.analyzed || 0);
-    $("homeStatReviewed").textContent = String(s.reviewed || 0);
-    $("homeStatCalib").textContent = String(s.calibrations || 0);
+    setCount($("homeStatAnimals"), s.animals || 0);
+    setCount($("homeStatRecs"), s.recordings || 0);
+    setCount($("homeStatAnalyzed"), s.analyzed || 0);
+    setCount($("homeStatReviewed"), s.reviewed || 0);
+    setCount($("homeStatCalib"), s.calibrations || 0);
     $("homeBadgeProj").textContent = `${s.animals || 0} állat`;
     $("homeBadgeCal").textContent = String(s.calibrations || 0);
     $("homeBadgeRev").textContent = String(s.reviewed || 0);

@@ -139,7 +139,7 @@ function renderRec(st) {
     $("recUnknownId").textContent = unk;
     $("inpUnknownGroup").value = "";
   }
-  $("btnWatch").textContent = st.watching ? "Kártyafigyelés leállítása" : "Kártyafigyelés indítása";
+  setLabel($("btnWatch"), st.watching ? "Kártyafigyelés leállítása" : "Kártyafigyelés indítása");
   $("btnWatch").classList.toggle("btn-primary", !st.watching);
   $("btnRecStop").disabled = !recording;
   $("btnRecReference").classList.toggle("hidden", Boolean(st.settings && st.settings.moving_camera));

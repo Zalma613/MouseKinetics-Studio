@@ -4582,3 +4582,214 @@ details.sub-fold[open] > summary::after {
 }
 
 
+/* ------------------------------------------------------------------ microanimations
+   Feedback only, never decoration: presses, results, changed numbers, finished steps.
+   Only transform, opacity and filter move (plus the check's stroke); entrances ease out in 150–300 ms,
+   exits are quicker. prefers-reduced-motion switches all of it off (last block). */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* press: the click is felt */
+.btn,
+.step,
+.home-card,
+.theme-switch button {
+  transition-property: border-color, background, color, transform;
+  transition-duration: 140ms;
+  transition-timing-function: ease;
+}
+
+.btn:active:not(:disabled),
+.theme-switch button:active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+
+.step:active:not(:disabled) {
+  transform: scale(0.985);
+  transition-duration: 80ms;
+}
+
+/* card hover: lifts, the shadow fades in under it */
+.home-card {
+  position: relative;
+}
+
+.home-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-out);
+}
+
+:root[data-theme="light"] .home-card::after {
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+}
+
+.home-card:hover:not(:disabled)::after {
+  opacity: 1;
+}
+
+.home-card:active:not(:disabled) {
+  transform: scale(0.985);
+  transition-duration: 80ms;
+}
+
+/* status line: success slides in with a drawn check, an error shakes once */
+.status-check {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.status-check circle {
+  stroke-dasharray: 44;
+  stroke-dashoffset: 0;
+  opacity: 0.55;
+}
+
+.status-check path {
+  stroke-dasharray: 12;
+  stroke-dashoffset: 0;
+}
+
+.status-in {
+  animation: status-in 220ms var(--ease-out);
+}
+
+.status-in .status-check:not(.still) {
+  animation: check-pop 380ms var(--ease-spring) 260ms backwards;
+}
+
+.status-in .status-check:not(.still) circle {
+  animation: check-draw-circle 260ms var(--ease-out) backwards;
+}
+
+.status-in .status-check:not(.still) path {
+  animation: check-draw-path 200ms var(--ease-out) 180ms backwards;
+}
+
+.status-shake {
+  animation: status-shake 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes status-in {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
+@keyframes check-draw-circle {
+  from { stroke-dashoffset: 44; }
+}
+
+@keyframes check-draw-path {
+  from { stroke-dashoffset: 12; }
+}
+
+@keyframes check-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes status-shake {
+  0% { opacity: 0; transform: translateX(0); }
+  15% { opacity: 1; transform: translateX(-5px); }
+  35% { transform: translateX(4px); }
+  55% { transform: translateX(-2.5px); }
+  75% { transform: translateX(1.5px); }
+  100% { transform: translateX(0); }
+}
+
+/* a label that changes with the state (Lejátszás → Szünet) */
+.label-text {
+  display: inline-block;
+}
+
+.label-swap {
+  animation: label-swap 220ms var(--ease-out);
+}
+
+@keyframes label-swap {
+  from { opacity: 0; transform: translateY(35%); filter: blur(2px); }
+}
+
+/* counters: only the changed digits pop in */
+.stat-val .digit {
+  display: inline-block;
+}
+
+.digit-pop {
+  animation: digit-pop 280ms var(--ease-out) backwards;
+}
+
+@keyframes digit-pop {
+  from { opacity: 0; transform: translateY(45%); filter: blur(3px); }
+}
+
+/* finished step: a small check badge blurs in on the step number */
+.step-no,
+.home-card-num {
+  position: relative;
+}
+
+.step:not(.step-home) .step-no::after,
+.home-card-num::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background-color: var(--ok);
+  /* white check drawn as a mask-free inline SVG so it stays crisp on both themes */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.4l2.3 2.3 4.7-5' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 100% 100%;
+  box-shadow: 0 0 0 2px var(--surface);
+  opacity: 0;
+  transform: scale(0.4);
+  filter: blur(2px);
+  pointer-events: none;
+  transition: opacity 120ms ease-in, transform 120ms ease-in, filter 120ms ease-in;
+}
+
+.step[data-state="done"] .step-no::after,
+.home-card[data-state="done"] .home-card-num::after {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+  transition: opacity 220ms var(--ease-out), transform 300ms var(--ease-spring), filter 220ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .btn:active:not(:disabled),
+  .theme-switch button:active,
+  .step:active:not(:disabled),
+  .home-card:active:not(:disabled),
+  .home-card:hover:not(:disabled) {
+    transform: none;
+  }
+}

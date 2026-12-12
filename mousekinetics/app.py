@@ -711,6 +711,7 @@ def backup_restore(req: RestoreReq) -> dict[str, Any]:
     _release_camera()
     with _LOCK:
         _STATE["project"] = p
+        _REC_SEL.update({"animal": "", "test": "", "session": ""})
     audit.log(p.folder, "visszaallitas", {"from": Path(req.backup).name, "files": n})
     _start_backup()
     return {"project": _project_json(p), "files": n}
@@ -973,7 +974,7 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
 
     def on_saved(rec_obj: rec.Recording, path: Path) -> str:
         cur_eng = ana_engine.find_engine()
-        if cur_eng is None or ana_engine.missing_packages(cur_eng.python):
+        if cur_eng is None or _missing(cur_eng.python):
             return "elemző csomagok hiányoznak"
         test = rec_obj.test
         if test not in ana_inv.KINDS:
@@ -1167,16 +1168,28 @@ _JOBS.calibrate = _job_calibrations
 
 
 _INSTALLER = ana_engine.Installer()
-_PKG_CACHE: dict[str, list[str]] = {}
+_PKG_CACHE: dict[tuple[str, tuple[str, ...]], list[str]] = {}
+_PKG_CACHE_GEN = [0]  # installer generation the cache belongs to
+
+
+def _missing(python: str, packages: Optional[dict[str, str]] = None, refresh: bool = False) -> list[str]:
+    """Cached ``missing_packages`` (each check starts a Python process); forgotten after every install run."""
+    pk = packages or ana_engine.PACKAGES
+    gen = _INSTALLER.generation
+    if gen != _PKG_CACHE_GEN[0] or _INSTALLER.status()["state"] == "fut":
+        _PKG_CACHE.clear()  # nothing cached while packages are being installed
+        _PKG_CACHE_GEN[0] = gen
+    key = (python, tuple(sorted(pk)))
+    if refresh or key not in _PKG_CACHE:
+        _PKG_CACHE[key] = ana_engine.missing_packages(python, pk)
+    return list(_PKG_CACHE[key])
 
 
 def _engine_json(refresh: bool = False) -> dict[str, Any]:
     e = ana_engine.find_engine()
     if e is None:
         return {"found": False, "engine": None, "missing": [], "installer": _INSTALLER.status()}
-    if refresh or e.python not in _PKG_CACHE:
-        _PKG_CACHE[e.python] = ana_engine.missing_packages(e.python)
-    return {"found": True, "engine": e.to_json(), "missing": _PKG_CACHE[e.python], "installer": _INSTALLER.status()}
+    return {"found": True, "engine": e.to_json(), "missing": _missing(e.python, refresh=refresh), "installer": _INSTALLER.status()}
 
 
 @app.get("/api/analysis/engine")
@@ -1211,10 +1224,10 @@ def analysis_engine_install() -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Nincs elemző motor")
     if _JOBS.busy():
         raise HTTPException(status_code=409, detail="Elemzés közben nem telepíthető csomag")
-    missing = ana_engine.missing_packages(e.python, {**ana_engine.PACKAGES, **ana_engine.EXTRA_PACKAGES})
+    missing = _missing(e.python, {**ana_engine.PACKAGES, **ana_engine.EXTRA_PACKAGES}, refresh=True)
     if not missing:
         return _engine_json(refresh=True)
-    _PKG_CACHE.pop(e.python, None)
+    _PKG_CACHE.clear()
     _INSTALLER.start(e.python, missing)
     return _engine_json()
 
@@ -1513,6 +1526,13 @@ def review_subjects() -> dict[str, Any]:
     return {"subjects": review.subjects(_project())}
 
 
+def _subject_folder(p: Project, folder: str) -> Path:
+    try:
+        return review.subject_folder(p, folder)
+    except ValueError as exc:  # a folder outside the project's results: 400, not a server error
+        raise _bad(exc) from exc
+
+
 def _review_detail(p: Project, folder: str) -> dict[str, Any]:
     try:
         d = review.subject_detail(p, folder)
@@ -1631,7 +1651,7 @@ def pose_models_put(req: PoseModelReq) -> dict[str, Any]:
 @app.get("/api/review/pose")
 def review_pose(folder: str) -> dict[str, Any]:
     p = _project()
-    f = review.subject_folder(p, folder)
+    f = _subject_folder(p, folder)
     return {**pose_mod.state(f), "runner": _POSE.status(str(f)), "batch": _POSE.batch_status()}
 
 
@@ -1811,7 +1831,7 @@ class PoseFixReq(BaseModel):
 @app.put("/api/review/pose/fix")
 def review_pose_fix(req: PoseFixReq) -> dict[str, Any]:
     p = _project()
-    f = review.subject_folder(p, req.folder)
+    f = _subject_folder(p, req.folder)
     xy = None if req.x is None or req.y is None else [req.x, req.y]
     try:
         fixes = pose_mod.save_fix(f, req.frame, req.point, xy, req.who)
@@ -1836,6 +1856,8 @@ def review_preview(req: FolderOnly) -> dict[str, Any]:
             _PREVIEWS.pop(key, None)
         except RuntimeError as exc:
             _PREVIEWS[key] = str(exc)
+        except Exception as exc:  # noqa: BLE001 - e.g. FFmpeg cannot be started: never leave it "fut" for ever
+            _PREVIEWS[key] = f"Az előnézet nem készült el: {exc}"
 
     _PREVIEWS[key] = "fut"
     threading.Thread(target=work, daemon=True).start()
@@ -1976,10 +1998,8 @@ _STATS = st_mod.StatsRunner()
 def _stats_packages(e: Optional[ana_engine.Engine]) -> list[str]:
     if e is None:
         return list(st_mod.PACKAGES)
-    if e.python not in _PKG_CACHE:
-        _PKG_CACHE[e.python] = ana_engine.missing_packages(e.python)
-    miss = set(_PKG_CACHE[e.python])
-    return [x for x in st_mod.PACKAGES if x in miss]
+    # its own list: matplotlib is not among the analysis packages, so it was never reported missing here
+    return _missing(e.python, {x: x for x in st_mod.PACKAGES})
 
 
 @app.get("/api/stats")
@@ -2231,7 +2251,7 @@ _EXPORT = ex_mod.ExportRunner()
 def export_state() -> dict[str, Any]:
     p = _project()
     e = ana_engine.find_engine()
-    missing = ana_engine.missing_packages(e.python, ex_mod.PACKAGES) if e else list(ex_mod.PACKAGES.values())
+    missing = _missing(e.python, ex_mod.PACKAGES) if e else list(ex_mod.PACKAGES.values())
     return {"missing": missing, "runner": _EXPORT.status(), "files": ex_mod.files(p)}
 
 
@@ -2264,7 +2284,7 @@ def export_run(req: ExportReq) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="Nem található a beépített motor")
     need = {k: v for k, v in ex_mod.PACKAGES.items() if (k == "openpyxl" and "excel" in s["formats"])
             or (k == "matplotlib" and "figures" in s["formats"])}
-    miss = ana_engine.missing_packages(e.python, need) if need else []
+    miss = _missing(e.python, need, refresh=True) if need else []
     if miss:
         raise HTTPException(status_code=409, detail=f"Hiányzó csomag: {', '.join(miss)}. Az Elemzés lépésben telepíthető.")
     try:

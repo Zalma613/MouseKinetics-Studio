@@ -116,6 +116,7 @@ class Installer:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.state = ""  # "" / fut / kész / hiba
+        self.generation = 0  # +1 after every install run: cached package checks are stale from then on
         self.log: collections.deque = collections.deque(maxlen=300)
         self._thread: Optional[threading.Thread] = None
 
@@ -149,6 +150,7 @@ class Installer:
             rc = 1
         with self.lock:
             self.state = "kész" if rc == 0 else "hiba"
+            self.generation += 1
 
     def wait(self, timeout: float = 60) -> None:
         if self._thread is not None:
