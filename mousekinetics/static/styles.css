@@ -4948,3 +4948,10 @@ a:focus-visible,
     visibility: hidden;
   }
 }
+
+/* AI suggestions on review events */
+.ai-verdict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.ai-chip { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; border: 1px solid currentColor; }
+.ai-chip.ai-ok { color: var(--ok, #1f7a4d); }
+.ai-chip.ai-no { color: var(--bad, #b3382c); }
+.ai-chip.ai-unsure { color: var(--muted, #6b7280); }

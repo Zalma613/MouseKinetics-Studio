@@ -200,8 +200,73 @@ function reviewSpan() {
   return Math.max(dur, 1);
 }
 
+function renderAiBar() {
+  const d = rv.cur;
+  $("revAiBar").classList.toggle("hidden", !d || d.kind === "hotpad" || !d.video);
+  if (!d) return;
+  const vs = d.ai_verdicts || {};
+  const n = Object.keys(vs).length;
+  if (n) {
+    const cmp = rv.aiCompare;
+    const tail = cmp && cmp.n ? ` · egyezés a te döntéseiddel: ${cmp.agree}/${cmp.n}` : "";
+    setStatus("stAiVerdict", `${n} esemény AI-javaslattal${tail}`, "");
+  }
+}
+
+async function runAiVerdict() {
+  const d = rv.cur;
+  if (!d) return;
+  const open = reviewEvents().filter((e) => !rv.decisions[e.id]);
+  if (!open.length) {
+    setStatus("stAiVerdict", "Nincs nyitott esemény.", "");
+    return;
+  }
+  let consent = false;
+  let done = 0;
+  const ids = open.map((e) => e.id);
+  try {
+    while (done < ids.length) {
+      const chunk = ids.slice(done, done + 6);
+      setStatus("stAiVerdict", `AI-ellenőrzés: ${done}/${ids.length}…`, "");
+      let res = await (await api("/api/review/ai-verdict", { method: "POST", body: JSON.stringify({ folder: d.folder, event_ids: chunk, confirm_upload: consent }) })).json();
+      if (res.needs_consent) {
+        if (!window.confirm(`${res.message}\n\nFolytassam?`)) {
+          setStatus("stAiVerdict", "Megszakítva, semmi sem lett elküldve.", "");
+          return;
+        }
+        consent = true;
+        res = await (await api("/api/review/ai-verdict", { method: "POST", body: JSON.stringify({ folder: d.folder, event_ids: chunk, confirm_upload: true }) })).json();
+      }
+      d.ai_verdicts = res.ai.verdicts;
+      rv.aiCompare = res.compare;
+      done += chunk.length;
+      renderReview();
+    }
+    renderAiBar();
+    setStatus("stAiVerdict", `AI-javaslat kész ${ids.length} eseményre. Csak javaslat: te döntesz.`, "ok");
+  } catch (err) {
+    setStatus("stAiVerdict", err.message, "error");
+  }
+}
+
+async function acceptAiVerdicts() {
+  const d = rv.cur;
+  if (!d) return;
+  try {
+    pushUndo();
+    const res = await (await api("/api/review/ai-verdict/accept", { method: "POST", body: JSON.stringify({ folder: d.folder }) })).json();
+    rv.decisions = { ...res.detail.decisions };
+    rv.aiCompare = res.compare;
+    renderReview();
+    setStatus("stAiVerdict", res.accepted ? `${res.accepted} biztos AI-javaslat rögzítve döntésként.` : "Nincs elfogadható (biztos) javaslat a nyitott eseményeknél.", res.accepted ? "ok" : "");
+  } catch (err) {
+    setStatus("stAiVerdict", err.message, "error");
+  }
+}
+
 function renderReview() {
   const d = rv.cur;
+  renderAiBar();
   const evs = reviewEvents();
   const ok = evs.filter((e) => rv.decisions[e.id] === "ok").length;
   const no = evs.filter((e) => rv.decisions[e.id] === "no").length;
@@ -255,6 +320,11 @@ function renderReview() {
     });
     tdType.appendChild(sel);
     if (e.rung) tdType.appendChild(el("span", { className: "hint", textContent: ` · ${e.rung}. fok` }));
+    const av = (d.ai_verdicts || {})[e.id];
+    if (av) {
+      const lbl = av.verdict === "ok" ? "AI: valódi" : av.verdict === "no" ? "AI: nem valódi" : "AI: bizonytalan";
+      tdType.appendChild(el("span", { className: `ai-chip ai-${av.verdict}`, textContent: `${lbl} ${Math.round(av.confidence * 100)} %`, title: `${av.note || ""} (${av.model || "AI"}; csak javaslat)` }));
+    }
     if (e.conf_source === "pose" && e.conf !== null && e.conf !== undefined) {
       tdType.appendChild(el("span", { className: "hint", textContent: ` · biz. ${Math.round(e.conf * 100)} %`, title: "A testhelyzet-követés megbízhatósága az esemény körül (a mancspontok átlaga)" }));
     }

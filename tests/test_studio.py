@@ -1694,6 +1694,64 @@ print("progress 20/20", flush=True)
                 self.assertEqual(run_export.main(), 0)
             self.assertTrue((self.tmp / "p" / "export" / "origin" / "poz_Gerinc_Szog_fok.csv").is_file())
 
+    def test_ai_verdict_flow(self) -> None:
+        import json as _json  # noqa: PLC0415
+        from unittest import mock  # noqa: PLC0415
+
+        from mousekinetics.modules.review import ai_verdict, review  # noqa: PLC0415
+
+        a2 = self.lt / "Egyed_A2_eredmenyek"
+        vid = self.lt / "_bemenet" / "A2.avi"
+        seen: list[dict[str, object]] = []
+        answers = iter([
+            {"verdict": "CONFIRM", "seen": "HINDPAW", "confidence": 0.9, "note": "Lecsúszik."},
+            {"verdict": "REJECT", "seen": "NONE", "confidence": 0.4, "note": "Nem egyértelmű."},
+        ])
+
+        def fake_http(url: str, headers: dict[str, str], payload: dict[str, object], _t: int) -> dict[str, object]:
+            seen.append(payload)
+            return {"choices": [{"message": {"content": _json.dumps(next(answers))}}]}
+
+        self.client.put("/api/ai/settings", json={"provider": "openai", "api_key": "sk-test1234", "model": "gpt-4.1-mini"})
+        with self.assertRaises(ai_verdict.ConsentRequired):  # remote provider: no frames leave without consent
+            ai_verdict.verify_events(a2, vid, _http_override=fake_http)
+        self.assertEqual(seen, [])
+        res = ai_verdict.verify_events(a2, vid, confirm_upload=True, _http_override=fake_http)
+        self.assertEqual(res["checked"], 2)
+        content = seen[0]["messages"][0]["content"]  # type: ignore[index]
+        self.assertTrue(content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        self.assertNotIn("A2", content[0]["text"])  # no animal id in the prompt
+        v = ai_verdict.load(a2)["verdicts"]
+        ids = [e["id"] for e in review.load_events(a2)["events"]]
+        self.assertEqual(v[ids[0]]["verdict"], "ok")
+        self.assertEqual(v[ids[1]]["verdict"], "unsure")  # low confidence -> unsure
+        # the person's decisions stay untouched; detail carries the suggestions
+        det = self.client.get("/api/review/subject", params={"folder": str(a2)}).json()
+        self.assertEqual(det["decisions"], {})
+        self.assertEqual(det["ai_verdicts"][ids[0]]["verdict"], "ok")
+        # accept: only the sure verdict becomes a decision
+        r = self.client.post("/api/review/ai-verdict/accept", json={"folder": str(a2)}).json()
+        self.assertEqual(r["accepted"], 1)
+        self.assertEqual(r["detail"]["decisions"], {ids[0]: "ok"})
+        self.assertEqual(r["compare"]["n"], 0)  # accepted from the AI: not counted as agreement
+        # a human decision is compared with the AI verdict
+        self.client.put("/api/review/subject", json={"folder": str(a2), "decisions": {ids[0]: "ok", ids[1]: "no"}, "added": [], "types": {}, "reviewer": "x"})
+        d2 = ai_verdict.load(a2)
+        d2["accepted"] = []
+        ai_verdict._save(a2, d2)  # noqa: SLF001
+        self.assertEqual(ai_verdict.compare(a2), {"n": 1, "agree": 1, "ai_confirm_human_no": 0, "ai_reject_human_ok": 0, "unsure": 1})
+        # local server needs no confirmation and no key
+        self.client.put("/api/ai/settings", json={"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": "q"})
+        answers2 = iter([{"verdict": "REJECT", "seen": "NONE", "confidence": 85, "note": "ok"}])
+        with mock.patch("mousekinetics.modules.review.pose_ai._http_json", side_effect=lambda *a: {"choices": [{"message": {"content": _json.dumps(next(answers2))}}]}):
+            res = ai_verdict.verify_events(a2, vid, event_ids=[ids[0]], only_open=False)
+        self.assertEqual(res["ai"]["verdicts"][ids[0]]["confidence"], 0.85)  # percent scale tolerated
+        # hot plate is not supported
+        hp = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0" / "Egyed_B1_hotpad"
+        with self.assertRaises(ValueError):
+            ai_verdict.verify_events(hp, vid, confirm_upload=True, _http_override=fake_http)
+
+
 class TestBundledEngine(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_eng_"))

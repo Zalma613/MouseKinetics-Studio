@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.0
+- **AI check of every detected slip (`ai_verdict.py`, `app.py`, `review.py`, `review.js`, `pose.js`)**: in Review, *AI check of the open events* sends a strip of five frames around each open ladder event (±0.4 s, cropped to the mouse) to the configured AI vision model (OpenAI, Claude, Gemini or a local server) and gets back CONFIRM / REJECT / UNSURE with a confidence and a one-line note, shown as a chip next to the event. It is only a suggestion: a person's decision is never overwritten. *Accept the sure suggestions* records the verdicts above 75 % as decisions for the open events (undoable); the verdicts are kept in `atnezes_ai.json` and the agreement with the person's own decisions is counted separately. Frames leave the machine only after an explicit confirmation (a local server needs none); no file names, animal IDs or sessions are sent
+
 ## v1.9.0
 - **Interface polish after a UI-glossary review (`styles.css`, `compare.js`, `i18n_en.js`)**: the engine summary on Analysis no longer wraps into the box below; empty Journal cells look like input fields; the phone top bar drops the home icon that duplicated the Home tab; long stat tiles wrap instead of being cut off; the "Before–After" button explains why it is inactive; the "Back" and "Home" buttons read as secondary buttons
 
