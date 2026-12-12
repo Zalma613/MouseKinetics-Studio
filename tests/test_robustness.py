@@ -349,14 +349,17 @@ class TestPhoneSource(unittest.TestCase):
         ok, buf = cv2.imencode(".jpg", img)
         self.assertTrue(ok)
         self.assertFalse(src.push(b"not a jpeg"))
-        for _ in range(12):
-            self.assertTrue(src.push(buf.tobytes()))
+        clock = iter(time.monotonic() + 0.01 * i for i in range(100))  # 100 frames a second, whatever the OS clock
+        with mock.patch.object(rec.time, "monotonic", lambda: next(clock)):
+            for _ in range(12):
+                self.assertTrue(src.push(buf.tobytes()))
+        src.last_t = time.monotonic()
         self.assertTrue(src.connected)
         self.assertEqual((src.width, src.height), (64, 48))
         ok, frame = src.read()
         self.assertTrue(ok)
         self.assertEqual(frame.shape, (48, 64, 3))
-        self.assertGreater(src.fps, 30)  # frames came in much faster than 30 per second
+        self.assertAlmostEqual(src.fps, 100.0, delta=1.0)
 
     def test_phone_feed_websocket(self):
         import cv2
