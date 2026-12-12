@@ -20,7 +20,7 @@ ANALYSIS_FILE = "elemzes.json"
 RESULTS_DIR = "eredmenyek"
 RECORDINGS_DIR = "felvetelek"
 STAGING_DIR = "_bemenet"
-VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".mts", ".m2ts"}
+VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".mts", ".m2ts", ".webm"}
 
 # test -> analysis kinds the engine has for it
 KINDS = {

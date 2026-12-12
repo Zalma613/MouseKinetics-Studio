@@ -211,6 +211,8 @@ class _ServerController:
         self._lock = threading.Lock()
         self.server = None
         self.thread: threading.Thread | None = None
+        self.tls_server = None
+        self.tls_thread: threading.Thread | None = None
 
     @property
     def host(self) -> str:
@@ -235,19 +237,59 @@ class _ServerController:
             self.server = srv
             self.thread = th
             th.start()
+            self._start_tls(uvicorn)
+
+    @property
+    def tls_port(self) -> int:
+        return self.port + 1
+
+    def _start_tls(self, uvicorn) -> None:  # noqa: ANN001
+        """Second, HTTPS port on the Wi-Fi so a phone browser may use its camera (best effort)."""
+        self.tls_server = self.tls_thread = None
+        if not self.lan:
+            return
+        try:
+            from .core import tlscert  # noqa: PLC0415
+
+            files = tlscert.ensure_cert(detect_lan_ip())
+            if files is None:
+                return
+            srv = uvicorn.Server(
+                uvicorn.Config(
+                    "mousekinetics.app:app",
+                    host="0.0.0.0",  # noqa: S104 - same LAN switch as the HTTP port
+                    port=self.tls_port,
+                    log_level="warning",
+                    timeout_graceful_shutdown=2,
+                    ssl_certfile=str(files[0]),
+                    ssl_keyfile=str(files[1]),
+                )
+            )
+            th = threading.Thread(target=srv.run, daemon=True)
+            self.tls_server, self.tls_thread = srv, th
+            th.start()
+        except Exception:  # noqa: BLE001
+            self.tls_server = self.tls_thread = None
 
     def stop_async(self) -> None:
         with self._lock:
             if self.server is not None:
                 self.server.should_exit = True
+            if self.tls_server is not None:
+                self.tls_server.should_exit = True
 
     def stop(self) -> None:
         with self._lock:
             srv, th = self.server, self.thread
+            tsrv, tth = self.tls_server, self.tls_thread
+        if tsrv is not None:
+            tsrv.should_exit = True
         if srv is not None:
             srv.should_exit = True
         if th is not None:
             th.join(timeout=5)
+        if tth is not None:
+            tth.join(timeout=5)
 
     def is_alive(self) -> bool:
         with self._lock:

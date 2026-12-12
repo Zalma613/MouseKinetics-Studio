@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.8
+- **Live phone camera in the browser, experimental (`tlscert.py`, `launcher.py`, `app.py`, `record.js`, `index.html`)**: with phone access (Wi-Fi) on, the program also opens an HTTPS port (the HTTP port + 1) with its own self-signed certificate, because a phone browser only gives the camera to HTTPS pages. Open that address on the phone (accept the browser's warning once), switch the Recording page to remote mode and turn the live camera on: the page asks the phone for 1080p at 60 fps, shows the frame rate it really got (and says when it is below 55), records in the browser and uploads the video to the chosen animal, test and session. Browsers may deliver less than 60 fps; the Camera-app button remains the sure way. New dependency `cryptography`; `.webm` videos are accepted for import
+
 ## v1.10.7
 - **Interface microanimations, round 3 (`styles.css`, `core.js`, `analysis.js`, `review.js`, `journal.js`, `i18n_en.js`)**: checkboxes draw their check in with a small spring (and show a dash when only some rows are selected); when an analysis finishes or fails, a short message appears in the corner with a button that jumps to Analysis; the video, review and audit tables show grey placeholder rows with a soft sheen while they load, then the rows fade in one after the other; the state text of a running step in the side rail (analysis running, recording) shimmers; folded sections open softly when clicked; "Next" buttons and external links nudge their arrow on hover. Only transform, opacity and filter move, apart from the shimmering text's background, and reduced-motion settings turn all of it off
 
