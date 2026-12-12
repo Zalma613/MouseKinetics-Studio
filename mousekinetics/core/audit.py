@@ -8,6 +8,7 @@ ones. Videos are identified by a fingerprint: size + SHA-256 of their first and 
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import getpass
 import hashlib
 import json
@@ -35,6 +36,9 @@ ACTIONS = {
     "export": "Export",
     "allat": "Állat",
     "import": "Videó importálása",
+    "import_eredmeny": "Eredmények importálása",
+    "hotpad_csippanas": "Hotpad csippanás-idő",
+    "hotpad_vegpont": "Hotpad mérés vége",
     "visszaallitas": "Visszaállítás mentésből",
 }
 
@@ -45,7 +49,9 @@ def studio_version() -> str:
     return __version__
 
 
+@functools.lru_cache(maxsize=1)
 def engine_version() -> str:
+    """Version of the bundled engine (read once: it changes only with a new program version)."""
     f = Path(__file__).resolve().parents[1] / "engine" / "engine_version.json"
     try:
         return json.loads(f.read_text(encoding="utf-8")).get("version", "")
@@ -90,21 +96,49 @@ def log(folder: Path, action: str, details: dict[str, Any], who: str = "", key: 
         entry["key"] = key
     f = Path(folder) / LOG_FILE
     with _LOCK:
-        lines = f.read_text(encoding="utf-8").splitlines() if f.is_file() else []
-        if key and lines:
+        if key and f.is_file():
+            start, last_line = _last_line(f)
             try:
-                last = json.loads(lines[-1])
-                age = (now - dt.datetime.fromisoformat(last["time"])).total_seconds()
-                if last.get("action") == action and last.get("key") == key and last.get("who") == entry["who"] and age < COALESCE_S:
-                    entry["first_time"] = last.get("first_time", last["time"])
-                    lines[-1] = json.dumps(entry, ensure_ascii=False)
-                    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                    return entry
-            except (ValueError, KeyError):
+                last = json.loads(last_line) if last_line.strip() else None
+                if last is not None:
+                    age = (now - dt.datetime.fromisoformat(last["time"])).total_seconds()
+                    if last.get("action") == action and last.get("key") == key and last.get("who") == entry["who"] \
+                            and age < COALESCE_S:
+                        entry["first_time"] = last.get("first_time", last["time"])
+                        # only the last line is replaced: the rest of the log is never rewritten (fast, and a crash
+                        # here cannot lose the earlier events)
+                        with f.open("r+b") as fh:
+                            fh.seek(start)
+                            fh.truncate()
+                            fh.write((json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8"))
+                        return entry
+            except (ValueError, KeyError, TypeError):
                 pass
         with f.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry
+
+
+def _last_line(f: Path, block: int = 8192) -> tuple[int, str]:
+    """Byte offset and text of the file's last non-empty line, read from the end."""
+    with f.open("rb") as fh:
+        fh.seek(0, 2)
+        end = fh.tell()
+        while end > 0:  # trailing newlines
+            fh.seek(end - 1)
+            if fh.read(1) not in (b"\n", b"\r"):
+                break
+            end -= 1
+        pos, tail = end, b""
+        while pos > 0:
+            step = min(block, pos)
+            pos -= step
+            fh.seek(pos)
+            tail = fh.read(step) + tail
+            cut = tail.rfind(b"\n")
+            if cut >= 0:
+                return pos + cut + 1, tail[cut + 1:].decode("utf-8", "replace")
+        return 0, tail.decode("utf-8", "replace")
 
 
 def read(folder: Path) -> list[dict[str, Any]]:

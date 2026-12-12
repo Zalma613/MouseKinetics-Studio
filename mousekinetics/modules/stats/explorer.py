@@ -85,6 +85,24 @@ def _two_group_test(sc_stats: Any, v1: list[float], v2: list[float], use_param: 
     return "Mann-Whitney U", float(res.statistic), float(res.pvalue)
 
 
+def _holm(rows: list[dict[str, Any]]) -> None:
+    """Holm step-down correction of the post-hoc pairwise p-values (in place).
+
+    ``p_value`` stays the raw p, ``p_adj`` is the Holm-adjusted one, and ``sig`` follows ``p_adj``: with three or more
+    groups several pairs are tested at once, and uncorrected stars would overstate the differences.
+    """
+    m = len(rows)
+    if m == 0:
+        return
+    order = sorted(range(m), key=lambda i: rows[i]["p_value"])
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, (m - rank) * rows[i]["p_value"]))
+        rows[i]["p_adj"] = round(running, 6)
+        rows[i]["adjust"] = "Holm"
+        rows[i]["sig"] = rex._sig_stars(running)
+
+
 def _between_test(
     sc_stats: Any,
     groups: list[str],
@@ -136,6 +154,7 @@ def _between_test(
                             })
                     except (ValueError, RuntimeError):
                         pass
+            _holm(pairwise)
         if not (math.isfinite(p_v) and math.isfinite(stat_v)):
             return None
         return {

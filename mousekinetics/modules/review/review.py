@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Optional
 
+from ...core.fsutil import atomic_write_text
 from ...core.project import Project
 from ..analysis.inventory import RESULTS_DIR, STAGING_DIR
 
@@ -317,7 +318,7 @@ def save_decisions(
     data = {"decisions": clean, "added": adds, "types": clean_types, "reviewer": reviewer[:80],
             "blind": bool(blind or prev.get("blind")), "hotpad_endpoint": prev.get("hotpad_endpoint"),
             "updated": dt.datetime.now().isoformat(timespec="seconds")}
-    (f / REVIEW_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_text(f / REVIEW_FILE, json.dumps(data, ensure_ascii=False, indent=2))
     write_session_summary(f.parent)
     return subject_detail(p, str(f))
 
@@ -340,7 +341,7 @@ def save_hotpad_endpoint(
     if reviewer:
         dec["reviewer"] = reviewer[:80]
     dec["updated"] = dt.datetime.now().isoformat(timespec="seconds")
-    (f / REVIEW_FILE).write_text(json.dumps(dec, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_text(f / REVIEW_FILE, json.dumps(dec, ensure_ascii=False, indent=2))
     write_session_summary(f.parent)
     return subject_detail(p, str(f))
 

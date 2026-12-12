@@ -21,6 +21,7 @@ from typing import Any, Optional
 
 from . import settings as user_settings
 from .animals import BASE_COLUMNS, read_animals, write_animals
+from .fsutil import atomic_write_text
 from .naming import clean_part, parse_filename
 
 PROJECT_FILE = "mousekinetics_project.json"
@@ -100,7 +101,7 @@ class Project:
         data = {"name": self.name, "code": self.code, "tests": self.tests, "sessions": [asdict(s) for s in self.sessions]}
         if self.ladder:
             data["ladder"] = self.ladder
-        (self.folder / PROJECT_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_text(self.folder / PROJECT_FILE, json.dumps(data, ensure_ascii=False, indent=2))
 
     def animals(self) -> tuple[list[str], list[dict[str, str]]]:
         p = self.folder / ANIMALS_FILE

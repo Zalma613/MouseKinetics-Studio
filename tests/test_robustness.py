@@ -1,0 +1,278 @@
+"""Regression tests: animal-table parsing, analysis status per trial, the job queue, audit log, updater, safe writes."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("MKS_BACKUP_OFF", "1")
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from mousekinetics.core import audit  # noqa: E402
+from mousekinetics.core.animals import parse_animals  # noqa: E402
+from mousekinetics.core.fsutil import atomic_write_text  # noqa: E402
+from mousekinetics.core.project import create_project  # noqa: E402
+from mousekinetics.core.updater import verify_digest  # noqa: E402
+from mousekinetics.modules.analysis import inventory as inv  # noqa: E402
+from mousekinetics.modules.analysis import jobs as jobs_mod  # noqa: E402
+from mousekinetics.modules.analysis.engine import Engine  # noqa: E402
+
+
+class _Tmp(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_rob_"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class TestAnimalTable(unittest.TestCase):
+    def test_extra_cells_are_ignored(self) -> None:
+        cols, rows = parse_animals("Egyed_ID;Csoport\nA1;K;felesleges\nA2;D\n")
+        self.assertEqual(cols, ["Egyed_ID", "Csoport"])
+        self.assertEqual(rows, [{"Egyed_ID": "A1", "Csoport": "K"}, {"Egyed_ID": "A2", "Csoport": "D"}])
+
+    def test_commas_in_notes_keep_the_semicolon_table(self) -> None:
+        _, rows = parse_animals("Egyed_ID;Megjegyzes\nA1;fáradt, sovány, gyenge, lassú\n")
+        self.assertEqual(rows[0]["Megjegyzes"], "fáradt, sovány, gyenge, lassú")
+
+    def test_comma_table_bom_and_blank_lines(self) -> None:
+        _, rows = parse_animals("﻿\n\nEgyed_ID,Csoport\nA1,K\n")
+        self.assertEqual(rows, [{"Egyed_ID": "A1", "Csoport": "K"}])
+
+
+class TestAnalysedPerTrial(_Tmp):
+    def test_second_trial_does_not_mark_the_first(self) -> None:
+        p = create_project(self.tmp / "p", "P", "EXP1", ["letra"], [{"name": "t0"}])
+        rec = p.folder / "felvetelek" / "t0"
+        rec.mkdir(parents=True)
+        for n in ("EXP1_letra_t0_A1_p1.mp4", "EXP1_letra_t0_A1_p2.mp4", "EXP1_letra_t0_A10_p1.mp4"):
+            (rec / n).write_bytes(b"x")
+        out = inv.out_dir(p, "letra", "t0")
+        (out / "Egyed_A1_p2_eredmenyek").mkdir(parents=True)
+        status = {i["name"]: i["status"] for i in inv.scan(p)}
+        self.assertEqual(status["EXP1_letra_t0_A1_p2.mp4"], "elemezve")
+        self.assertEqual(status["EXP1_letra_t0_A1_p1.mp4"], "új")
+        self.assertEqual(status["EXP1_letra_t0_A10_p1.mp4"], "új")
+        (out / "Egyed_A1_eredmenyek").mkdir()
+        status = {i["name"]: i["status"] for i in inv.scan(p)}
+        self.assertEqual(status["EXP1_letra_t0_A1_p1.mp4"], "elemezve")
+
+
+_NO_CFR = {"cfr": False}  # no FFmpeg frame-timing probe: these tests only look at the queue
+
+
+class _FakeProc:
+    def __init__(self) -> None:
+        self.pid = 999999
+        self.stdout = _Lines(["ok\n"])
+
+    def wait(self) -> int:
+        return 0
+
+    def poll(self) -> int:
+        return 0
+
+
+class _Lines(list):
+    def close(self) -> None:
+        pass
+
+
+class TestJobQueue(_Tmp):
+    def _engine(self) -> Engine:
+        return Engine(folder=self.tmp, python=sys.executable, version="t")
+
+    def _video(self) -> dict:
+        v = self.tmp / "v.mp4"
+        v.write_bytes(b"x")
+        return {"path": str(v), "animal": "A1", "trial": 1}
+
+    def test_unexpected_error_does_not_leave_the_queue_busy(self) -> None:
+        r = jobs_mod.JobRunner()
+        with mock.patch.object(jobs_mod, "stage", side_effect=KeyError("boom")):
+            job = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()],
+                           self.tmp / "p" / "eredmenyek" / "hotpad" / "t0", _NO_CFR)
+            self.assertTrue(r.wait(10))
+        self.assertEqual(job.state, "hiba")
+        self.assertIn("boom", job.message)
+        self.assertFalse(r.busy())
+        # the queue still works afterwards
+        with mock.patch.object(jobs_mod.subprocess, "Popen", return_value=_FakeProc()):
+            job2 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()],
+                            self.tmp / "p" / "eredmenyek" / "hotpad" / "t0", _NO_CFR)
+            self.assertTrue(r.wait(10))
+        self.assertEqual(job2.state, "kész")
+
+    def test_job_queued_while_the_worker_is_finishing_still_runs(self) -> None:
+        r = jobs_mod.JobRunner()
+        gate = threading.Event()
+        real_worker = r._worker
+
+        def slow_exit() -> None:
+            real_worker()
+            gate.wait(5)  # the thread is still alive after it gave up the queue
+
+        r._worker = slow_exit  # type: ignore[method-assign]
+        with mock.patch.object(jobs_mod.subprocess, "Popen", side_effect=lambda *a, **k: _FakeProc()):
+            out = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0"
+            j1 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
+            for _ in range(200):
+                if j1.state == "kész":
+                    break
+                time.sleep(0.02)
+            time.sleep(0.1)
+            self.assertTrue(r._thread.is_alive())
+            j2 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
+            gate.set()
+            for _ in range(200):
+                if j2.state == "kész":
+                    break
+                time.sleep(0.02)
+        self.assertEqual(j2.state, "kész")
+
+    def test_cancel_while_looking_for_calibrations_starts_no_process(self) -> None:
+        r = jobs_mod.JobRunner()
+
+        def calibrate(job, folder, names):  # noqa: ANN001, ANN202
+            r.cancel(job.id)
+            return {}
+
+        r.calibrate = calibrate
+        with mock.patch.object(jobs_mod.subprocess, "Popen") as popen:
+            job = r.submit(self._engine(), "letra", "letra", "t0", [self._video()],
+                           self.tmp / "p" / "eredmenyek" / "letra" / "t0", _NO_CFR)
+            self.assertTrue(r.wait(10))
+        popen.assert_not_called()
+        self.assertEqual(job.state, "leállítva")
+
+    def test_each_job_keeps_its_engine(self) -> None:
+        r = jobs_mod.JobRunner()
+        e1, e2 = self._engine(), Engine(folder=self.tmp, python="masik-python", version="2")
+        seen = []
+        with mock.patch.object(jobs_mod.subprocess, "Popen", side_effect=lambda cmd, **k: seen.append(cmd[0]) or _FakeProc()):
+            out = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0"
+            with r.lock:  # both queued before the worker takes the first
+                r._running = True
+            r.submit(e1, "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
+            r.submit(e2, "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
+            with r.lock:
+                r._running = False
+            r._worker()
+        self.assertEqual(seen, [sys.executable, "masik-python"])
+
+
+class TestAuditLog(_Tmp):
+    def test_coalescing_replaces_only_the_last_line(self) -> None:
+        audit.log(self.tmp, "naplo", {"n": 1})
+        audit.log(self.tmp, "naplo", {"n": 2}, key="2027-01-01")
+        audit.log(self.tmp, "naplo", {"n": 3}, key="2027-01-01")
+        big = "x" * 20000  # longer than one read block
+        audit.log(self.tmp, "atnezes", {"n": 4}, key=big)
+        audit.log(self.tmp, "atnezes", {"n": 5}, key=big)
+        ev = audit.read(self.tmp)
+        self.assertEqual([e["details"]["n"] for e in ev], [1, 3, 5])
+        self.assertIn("first_time", ev[1])
+        self.assertTrue((self.tmp / audit.LOG_FILE).read_text(encoding="utf-8").endswith("}\n"))
+
+    def test_new_actions_have_labels(self) -> None:
+        for a in ("import_eredmeny", "hotpad_csippanas", "hotpad_vegpont"):
+            self.assertIn(a, audit.ACTIONS)
+
+
+class TestSmallHelpers(_Tmp):
+    def test_digest(self) -> None:
+        f = self.tmp / "u.bin"
+        f.write_bytes(b"frissites")
+        good = "sha256:" + hashlib.sha256(b"frissites").hexdigest()
+        verify_digest(f, good)
+        verify_digest(f, "")  # no digest: nothing to check
+        with self.assertRaises(RuntimeError):
+            verify_digest(f, "sha256:" + "0" * 64)
+        self.assertFalse(f.exists())  # a bad download is not kept
+
+    def test_atomic_write(self) -> None:
+        f = self.tmp / "a.json"
+        atomic_write_text(f, json.dumps({"a": 1}))
+        atomic_write_text(f, json.dumps({"a": 2}))
+        self.assertEqual(json.loads(f.read_text(encoding="utf-8")), {"a": 2})
+        self.assertEqual([x.name for x in self.tmp.iterdir()], ["a.json"])
+
+
+class TestApiErrors(_Tmp):
+    def setUp(self) -> None:
+        super().setUp()
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        self.app_mod = app_mod
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+        self.client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "P", "code": "EXP3",
+                                                      "tests": ["letra"], "sessions": [{"name": "t0"}]})
+
+    def test_pose_with_a_foreign_folder_is_a_400(self) -> None:
+        r = self.client.get("/api/review/pose", params={"folder": str(self.tmp)})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.put("/api/review/pose/fix", json={"folder": str(self.tmp), "frame": 0, "point": "nose"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_animal_table_with_extra_cells(self) -> None:
+        r = self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport\nA1;K;x\n"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([a["Egyed_ID"] for a in r.json()["animals"]], ["A1"])
+
+    def test_package_check_is_cached_until_an_install(self) -> None:
+        a = self.app_mod
+        a._PKG_CACHE.clear()
+        with mock.patch.object(a.ana_engine, "missing_packages", return_value=["torch"]) as mp:
+            self.assertEqual(a._missing("py"), ["torch"])
+            self.assertEqual(a._missing("py"), ["torch"])
+            self.assertEqual(mp.call_count, 1)
+            a._INSTALLER.generation += 1  # an install run finished
+            mp.return_value = []
+            self.assertEqual(a._missing("py"), [])
+            self.assertEqual(mp.call_count, 2)
+        with mock.patch.object(a.ana_engine, "missing_packages", return_value=["matplotlib"]):
+            self.assertEqual(a._stats_packages(Engine(folder=self.tmp, python="py")), ["matplotlib"])
+
+
+class TestPairwiseHolm(unittest.TestCase):
+    def test_holm(self) -> None:
+        from mousekinetics.modules.stats.explorer import _holm  # noqa: PLC0415
+
+        rows = [{"p_value": 0.01}, {"p_value": 0.04}, {"p_value": 0.03}]
+        _holm(rows)
+        self.assertEqual([r["p_adj"] for r in rows], [0.03, 0.06, 0.06])
+        self.assertEqual([r["sig"] for r in rows], ["*", "ns", "ns"])
+
+    def test_three_groups_are_corrected(self) -> None:
+        try:
+            import scipy.stats as sc  # noqa: PLC0415
+        except ImportError:
+            self.skipTest("scipy missing")
+        from mousekinetics.modules.stats.explorer import _between_test  # noqa: PLC0415
+
+        vals = {"A": [1.0, 1.1, 0.9, 1.2, 1.0], "B": [1.5, 1.6, 1.4, 1.7, 1.5], "C": [1.05, 1.0, 1.1, 0.95, 1.15]}
+        res = _between_test(sc, ["A", "B", "C"], vals, "parametric")
+        self.assertEqual(len(res["pairwise"]), 3)
+        for r in res["pairwise"]:
+            self.assertGreaterEqual(r["p_adj"], r["p_value"])
+            self.assertEqual(r["adjust"], "Holm")
+
+
+if __name__ == "__main__":
+    unittest.main()

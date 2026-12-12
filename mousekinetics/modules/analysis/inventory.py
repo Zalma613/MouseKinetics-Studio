@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ...core.animals import active_on, status_text
+from ...core.fsutil import atomic_write_text
 from ...core.naming import clean_part, parse_filename
 from ...core.project import Project
 
@@ -39,7 +40,7 @@ def load_state(p: Project) -> dict[str, Any]:
 
 
 def save_state(p: Project, data: dict[str, Any]) -> None:
-    (p.folder / ANALYSIS_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_text(p.folder / ANALYSIS_FILE, json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def add_source(p: Project, folder: str) -> dict[str, Any]:
@@ -84,16 +85,33 @@ def _videos(folder: Path) -> list[Path]:
     return out
 
 
-def _analysed(p: Project, test: str, session: str, animal: str, trial: int) -> bool:
+SUBJECT_SUFFIXES = ("_eredmenyek", "_hotpad")  # the engine's per-animal result folders: Egyed_<stem><suffix>
+
+
+def _subject_dirs(d: Path) -> set[str]:
+    try:
+        return {x.name for x in d.iterdir() if x.name.startswith("Egyed_") and x.is_dir()}
+    except OSError:
+        return set()
+
+
+def _analysed(p: Project, test: str, session: str, animal: str, trial: int,
+              cache: Optional[dict[Path, set[str]]] = None) -> bool:
     d = out_dir(p, test, session)
-    if not d.is_dir():
-        return False
-    prefix = f"Egyed_{staged_stem(animal, trial)}_"
-    return any(x.is_dir() and x.name.startswith(prefix) for x in d.iterdir())
+    if cache is not None:
+        if d not in cache:
+            cache[d] = _subject_dirs(d)
+        names = cache[d]
+    else:
+        names = _subject_dirs(d)
+    stem = staged_stem(animal, trial)
+    # exact names: "Egyed_A1_" as a prefix would also match trial 2's "Egyed_A1_p2_eredmenyek"
+    return any(f"Egyed_{stem}{suf}" in names for suf in SUBJECT_SUFFIXES)
 
 
 def describe(p: Project, path: Path, state: dict[str, Any], source: str,
-             animal_rows: Optional[dict[str, dict[str, str]]] = None) -> dict[str, Any]:
+             animal_rows: Optional[dict[str, dict[str, str]]] = None,
+             _dirs: Optional[dict[Path, set[str]]] = None) -> dict[str, Any]:
     item: dict[str, Any] = {"path": str(path), "name": path.name, "source": source, "size_mb": round(path.stat().st_size / 1e6, 1),
                             "animal": "", "test": "", "session": "", "trial": 1, "how": "", "warning": ""}
     meta: Optional[dict[str, Any]] = None
@@ -101,9 +119,12 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str,
     if parsed is not None:
         meta = {"animal": parsed.animal, "test": parsed.test, "session": parsed.time, "trial": parsed.trial, "code": parsed.round}
         item["how"] = "fájlnév"
-    elif str(path) in state["identified"]:
-        meta = state["identified"][str(path)]
-        item["how"] = str(meta.get("how") or "QR-kártya")
+    else:
+        ident = state["identified"]
+        # an imported video is remembered by its resolved path, the scan finds it by the folder's own spelling
+        meta = ident.get(str(path)) or (ident.get(str(path.resolve())) if ident else None)
+        if meta is not None:
+            item["how"] = str(meta.get("how") or "QR-kártya")
     if meta is None:
         item["status"] = "ismeretlen"
         return item
@@ -121,7 +142,7 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str,
         item["warning"] = item["warning"] or "nincs az állattáblában"
     elif row is not None and sess is not None and sess.date and not active_on(row, sess.date):
         item["warning"] = item["warning"] or f"az alkalom napján nem volt a kísérletben ({status_text(row) or 'később került be'})"
-    item["status"] = "elemezve" if _analysed(p, item["test"], item["session"], item["animal"], int(item["trial"])) else "új"
+    item["status"] = "elemezve" if _analysed(p, item["test"], item["session"], item["animal"], int(item["trial"]), _dirs) else "új"
     return item
 
 
@@ -132,6 +153,7 @@ def scan(p: Project) -> list[dict[str, Any]]:
     except (OSError, ValueError):
         animal_rows = None
     seen: set[str] = set()
+    dirs: dict[Path, set[str]] = {}  # each result folder is listed once per scan, not once per video
     items = []
     folders = [(p.folder / RECORDINGS_DIR, "Felvétel")] + [(Path(s), Path(s).name) for s in state["sources"]]
     for folder, label in folders:
@@ -140,7 +162,7 @@ def scan(p: Project) -> list[dict[str, Any]]:
             if key in seen:
                 continue
             seen.add(key)
-            items.append(describe(p, f, state, label, animal_rows))
+            items.append(describe(p, f, state, label, animal_rows, dirs))
     return items
 
 

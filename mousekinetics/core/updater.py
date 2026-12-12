@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -152,6 +153,20 @@ def pick_asset(assets: list[dict[str, Any]], platform_name: Optional[str] = None
     return None
 
 
+def verify_digest(path: Path, digest: str) -> None:
+    """Check the download against the release asset's ``sha256:<hex>`` digest (GitHub lists one per asset)."""
+    algo, _, want = str(digest or "").partition(":")
+    if algo.lower() != "sha256" or not want:
+        return  # older releases have no digest: the size check is all there is
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    if h.hexdigest().lower() != want.strip().lower():
+        Path(path).unlink(missing_ok=True)
+        raise RuntimeError("A letöltött fájl ellenőrző összege nem egyezik (sérült vagy módosított letöltés)")
+
+
 def _updates_dir() -> Path:
     return settings.settings_file().parent / "updates"
 
@@ -193,6 +208,7 @@ class UpdateManager:
             "asset_url": "",
             "asset_size_mb": 0.0,
             "asset_bytes": 0,
+            "asset_digest": "",
             "install_mode": mode,
             "can_auto_install": False,
             "progress_pct": 0,
@@ -248,6 +264,7 @@ class UpdateManager:
         asset_name = str(asset.get("name") or "") if asset else ""
         asset_url = str(asset.get("browser_download_url") or "") if asset else ""
         asset_bytes = int(asset.get("size") or 0) if asset else 0
+        asset_digest = str(asset.get("digest") or "") if asset else ""
         newer = bool(latest_clean) and is_newer(latest_clean, self._current_version)
         mode, _ = detect_install_mode()
 
@@ -263,6 +280,7 @@ class UpdateManager:
                 "asset_url": asset_url,
                 "asset_size_mb": round(asset_bytes / 1e6, 1) if asset_bytes else 0.0,
                 "asset_bytes": asset_bytes,
+                "asset_digest": asset_digest,
                 "install_mode": mode,
                 "can_auto_install": bool(asset_url) and mode != "manual",
                 "message": f"Új verzió érhető el: {tag}" if newer else "A legfrissebb verziót használod.",
@@ -280,6 +298,7 @@ class UpdateManager:
             url = str(self._state["asset_url"] or "")
             name = str(self._state["asset_name"] or "")
             expected = int(self._state.get("asset_bytes") or 0)
+            digest = str(self._state.get("asset_digest") or "")
             _validate_download_url(url)
             self._state.update({
                 "state": "downloading",
@@ -291,12 +310,13 @@ class UpdateManager:
             })
             snapshot = {k: v for k, v in self._state.items() if k != "asset_bytes"}
 
-        threading.Thread(target=self._run_install, args=(url, name, expected), daemon=True).start()
+        threading.Thread(target=self._run_install, args=(url, name, expected, digest), daemon=True).start()
         return snapshot
 
-    def _run_install(self, url: str, name: str, expected_bytes: int) -> None:
+    def _run_install(self, url: str, name: str, expected_bytes: int, digest: str = "") -> None:
         try:
             path = self._download_fn(url, name, expected_bytes) if self._download_fn else self._download_asset(url, name, expected_bytes)
+            verify_digest(path, digest)
             with self._lock:
                 self._state.update({"state": "installing", "progress_pct": 100, "message": "Telepítés előkészítése…"})
             res = self._install_fn(path) if self._install_fn else self._install_downloaded(path)
