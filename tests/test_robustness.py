@@ -274,5 +274,43 @@ class TestPairwiseHolm(unittest.TestCase):
             self.assertEqual(r["adjust"], "Holm")
 
 
+class TestFrameRateCheck(_Tmp):
+    def test_rule(self) -> None:
+        from mousekinetics.modules.record.recorder import frame_rate_check  # noqa: PLC0415
+
+        self.assertEqual(frame_rate_check(301, 0.0, 5.0, 60.0), (60.0, ""))  # 300 intervals in 5 s
+        real, warn = frame_rate_check(261, 0.0, 5.0, 60.0)  # 52 fps written as 60: the clock runs 15 % fast
+        self.assertEqual(real, 52.0)
+        self.assertIn("52.0 fps", warn)
+        self.assertIn("fájl: 60 fps", warn)
+        self.assertEqual(frame_rate_check(50, 0.0, 1.0, 60.0), (0.0, ""))  # too short to judge
+        self.assertEqual(frame_rate_check(0, None, None, 60.0), (0.0, ""))
+
+    def test_recording_with_a_slower_camera_is_flagged(self) -> None:
+        from mousekinetics.modules.record import recorder as rec  # noqa: PLC0415
+
+        r = rec.Recorder(rec.RecSettings("EXP3", self.tmp), lambda s: self.tmp / "felvetelek" / s)
+        r.start(rec.SyntheticSource(rate=25.0))
+        try:
+            for _ in range(100):  # first frame
+                if r.latest is not None:
+                    break
+                time.sleep(0.02)
+            with r.lock:  # a camera that reports 40 fps but delivers 25 (and no start-up probe to correct it)
+                r._fps_probe = [0.0] * 40
+                r.fps = 40.0
+            r.manual_start("A1", "letra", "t0")
+            time.sleep(3.0)
+            r.stop_recording()
+        finally:
+            r.stop_camera()
+        done = r.history[0]
+        self.assertEqual(done.fps_file, 40.0)
+        self.assertAlmostEqual(done.fps_real, 25.0, delta=5.0)
+        self.assertIn("Valós képsebesség", done.quality)
+        log = (self.tmp / "felvetelek.csv").read_text(encoding="utf-8-sig")
+        self.assertIn("Valós képsebesség", log)
+
+
 if __name__ == "__main__":
     unittest.main()
