@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## Unreleased
+- **Frame-rate check of every recording (`recorder.py`)**: when a recording is saved, the frames actually captured per second are compared with the frame rate written into the video file; a difference of more than 2 % (which makes every time read from the video run fast or slow, e.g. hot plate latencies) is shown in the recording's image-quality column (`felvetelek.csv`, history), and `fps_file` / `fps_real` go into the audit log
+
 ## v1.10.4
 - **Simpler Statistics page (`index.html`, `stats.js`, `styles.css`, `i18n_en.js`)**: the page that grew to about 3,700 px is split into four tabs. *Overview* opens first: the data check collapsed to one line with its counters (it opens by itself only on an error), three summary tiles (groups and animals, the compared sessions, how many measures really changed) and the change table, which by default lists only the measures that changed or are significant (a tick box and a note show the rest; test and view settings sit under *More options*). *Chart* holds the chart builder and the rung heat map, *Setup* the one-time session and column choices with the run button, and *Results and report* the p-value table, figures and PDF link. Clicking a table row opens the chart for that measure, and a finished run opens the results by itself. The tabs work with the arrow keys
 
