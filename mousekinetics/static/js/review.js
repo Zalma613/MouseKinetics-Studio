@@ -76,6 +76,7 @@ const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
 
 async function loadReviewSubjects() {
   loadAgreement();
+  showSkeleton($("tblRevSubjects"));
   try {
     const { subjects } = await (await api("/api/review/subjects")).json();
     rv.subjects = subjects;
@@ -92,6 +93,7 @@ async function loadReviewSubjects() {
   } catch (err) {
     setStatus("stReview", err.message, "error");
   }
+  revealRows($("tblRevSubjects"));
 }
 
 function visibleReviewSubjects() {

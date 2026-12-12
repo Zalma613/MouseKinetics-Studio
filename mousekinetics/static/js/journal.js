@@ -277,6 +277,7 @@ function bindJournal() {
 const au = { events: [], lang: window.MKS_LANG === "hu" ? "hu" : "en" }; // methods text follows the interface language at first
 
 async function loadAudit() {
+  showSkeleton($("tblAudit"));
   try {
     const r = await (await api("/api/audit")).json();
     au.events = r.events;
@@ -292,6 +293,7 @@ async function loadAudit() {
   } catch (err) {
     setStatus("stAuditUser", err.message, "error");
   }
+  revealRows($("tblAudit"));
 }
 
 function renderAudit() {
