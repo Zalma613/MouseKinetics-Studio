@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.7
+- **Interface microanimations, round 3 (`styles.css`, `core.js`, `analysis.js`, `review.js`, `journal.js`, `i18n_en.js`)**: checkboxes draw their check in with a small spring (and show a dash when only some rows are selected); when an analysis finishes or fails, a short message appears in the corner with a button that jumps to Analysis; the video, review and audit tables show grey placeholder rows with a soft sheen while they load, then the rows fade in one after the other; the state text of a running step in the side rail (analysis running, recording) shimmers; folded sections open softly when clicked; "Next" buttons and external links nudge their arrow on hover. Only transform, opacity and filter move, apart from the shimmering text's background, and reduced-motion settings turn all of it off
+
 ## v1.10.6
 - **Phone camera recording at 60 fps (`index.html`, `record.js`, `styles.css`, `i18n_en.js`)**: the iPhone as a live camera on macOS (Continuity Camera) is limited to 30 fps by the system, which the program cannot change. The remote-control view of the Recording page now has a *Record with the phone camera* button: it opens the phone's own Camera app (whose frame rate you set on the phone, e.g. 1080p HD at 60 fps), and the finished video is uploaded straight into the project for the chosen animal, test and session. The frame-rate hint on the live view points to it
 
