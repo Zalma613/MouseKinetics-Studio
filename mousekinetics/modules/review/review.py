@@ -293,13 +293,17 @@ def subject_detail(p: Project, folder: str) -> dict[str, Any]:
             except (OSError, ValueError):
                 beep_cache = None
     codes = HOTPAD_CODES if ev["kind"] == "hotpad" else LADDER_CODES
+    from . import ai_verdict  # noqa: PLC0415
+
+    ai = ai_verdict.load(f) if ev["kind"] != "hotpad" else {"verdicts": {}, "accepted": []}
     return {"folder": str(f), "animal": subject_stem(f), "test": f.parent.parent.name, "session": f.parent.name, **ev,
             "decisions": dec["decisions"], "added": dec["added"], "types": types,
             "code_options": [{"code": c, "label": CODE_LABELS.get(c, c)} for c in codes],
             "reviewer": dec.get("reviewer", ""), "blind": bool(dec.get("blind")), "fps": _video_fps(video),
             "updated": dec.get("updated", ""), "summary": summarize(ev, dec),
             "video": str(video) if video else None, "video_playable": playable, "preview_ready": preview.is_file(),
-            "ladder": ladder, "beep_cache": beep_cache, "hotpad_endpoint": dec.get("hotpad_endpoint")}
+            "ladder": ladder, "beep_cache": beep_cache, "hotpad_endpoint": dec.get("hotpad_endpoint"),
+            "ai_verdicts": ai["verdicts"]}
 
 
 def save_decisions(

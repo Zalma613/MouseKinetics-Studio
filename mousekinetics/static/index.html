@@ -1336,6 +1336,11 @@
           <div>
             <h2 id="hRevSubject">Ellenőrzés</h2>
             <p class="summary-line" id="revSummary"></p>
+            <div class="ai-verdict-bar hidden" id="revAiBar">
+              <button class="btn btn-quiet" type="button" id="btnAiVerdict" title="Az AI vision minden nyitott lenyúlásnál megnézi az esemény körüli képkockákat, és javaslatot ad. A döntésedet nem írja felül.">AI-ellenőrzés a nyitott eseményekre</button>
+              <button class="btn btn-quiet" type="button" id="btnAiAccept" title="A biztos (75 % feletti) AI-javaslatokat döntésként rögzíti a nyitott eseményeknél; a Visszavonás (Z) visszaveszi.">Biztos javaslatok elfogadása</button>
+              <span class="status" id="stAiVerdict" role="status"></span>
+            </div>
             <div class="review-grid">
               <div class="review-player">
                 <figure class="frame-view video-view">

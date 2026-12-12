@@ -64,7 +64,7 @@ from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, ma
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
-from .modules.review import agreement, pose_ai, pose_train, review, thresholds
+from .modules.review import agreement, ai_verdict, pose_ai, pose_train, review, thresholds
 from .modules.stats import explorer as st_exp
 from .modules.stats import quality_check as st_qc
 from .modules.stats import rung_profile as st_rung
@@ -1846,6 +1846,61 @@ def ai_settings_put(req: AISettingsReq) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise _bad(exc) from exc
+
+
+class AIVerdictReq(BaseModel):
+    folder: str
+    event_ids: Optional[list[str]] = None
+    only_open: bool = True
+    confirm_upload: bool = False
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    base_url: Optional[str] = None
+
+
+@app.get("/api/review/ai-verdict")
+def review_ai_verdict_get(folder: str) -> dict[str, Any]:
+    f = Path(_review_detail(_project(), folder)["folder"])
+    return {"ai": ai_verdict.load(f), "compare": ai_verdict.compare(f)}
+
+
+@app.post("/api/review/ai-verdict")
+def review_ai_verdict(req: AIVerdictReq) -> dict[str, Any]:
+    d = _review_detail(_project(), req.folder)
+    if not d["video"]:
+        raise HTTPException(status_code=404, detail="A videó nem található")
+    f = Path(d["folder"])
+    try:
+        res = ai_verdict.verify_events(
+            f, Path(d["video"]), event_ids=req.event_ids, only_open=req.only_open, confirm_upload=req.confirm_upload,
+            limit=6, provider=req.provider, model=req.model, base_url=req.base_url,
+        )
+    except ai_verdict.ConsentRequired as exc:
+        return {"needs_consent": True, "message": str(exc)}
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"AI hiba: {exc}") from exc
+    return {**res, "compare": ai_verdict.compare(f)}
+
+
+class AIAcceptReq(BaseModel):
+    folder: str
+    min_confidence: float = Field(default=0.75, ge=0.5, le=1.0)
+
+
+@app.post("/api/review/ai-verdict/accept")
+def review_ai_verdict_accept(req: AIAcceptReq) -> dict[str, Any]:
+    p = _project()
+    f = Path(_review_detail(p, req.folder)["folder"])
+    new = ai_verdict.accept(f, req.min_confidence)["decisions"]
+    if new:
+        prev = review.load_decisions(f)
+        merged = {**prev["decisions"], **new}
+        review.save_decisions(p, str(f), merged, prev["added"], str(prev.get("reviewer") or "AI"),
+                              types=prev["types"], blind=bool(prev.get("blind")))
+        ai_verdict.mark_accepted(f, list(new))
+    return {"accepted": len(new), "detail": _review_detail(p, str(f)), "compare": ai_verdict.compare(f)}
 
 
 class PoseAICheckReq(BaseModel):

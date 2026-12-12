@@ -1151,6 +1151,8 @@ function bindReview() {
   bindPose();
   bindHotpadEndpoint();
   bindThreshold();
+  $("btnAiVerdict").addEventListener("click", runAiVerdict);
+  $("btnAiAccept").addEventListener("click", acceptAiVerdicts);
   bindHotpadBeep();
   for (const id of ["selRevTest", "selRevSession", "selRevState", "selRevOrder"]) $(id).addEventListener("change", renderReviewSubjects);
   try { $("inpReviewer").value = localStorage.getItem("mks-reviewer") || ""; } catch (_) { /* storage unavailable */ }
