@@ -1118,8 +1118,9 @@ function bindHotpadBeep() {
 function bindReview() {
   bindPose();
   bindHotpadEndpoint();
+  bindThreshold();
   bindHotpadBeep();
-  for (const id of ["selRevTest", "selRevSession", "selRevState"]) $(id).addEventListener("change", renderReviewSubjects);
+  for (const id of ["selRevTest", "selRevSession", "selRevState", "selRevOrder"]) $(id).addEventListener("change", renderReviewSubjects);
   try { $("inpReviewer").value = localStorage.getItem("mks-reviewer") || ""; } catch (_) { /* storage unavailable */ }
   $("inpReviewer").addEventListener("input", saveReview);
   try {

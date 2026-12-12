@@ -3447,3 +3447,97 @@ class TestPoseTrainingValidation(unittest.TestCase):
         miss = cli.score(items, lambda _p: None)
         self.assertEqual(miss["miss"], 1.0)
         self.assertGreater(miss["err"], 30.0)
+
+
+class TestQualityAndThreshold(unittest.TestCase):
+    """Per-recording reliability score, and the paw-depth threshold suggested from the review decisions."""
+
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from mousekinetics.modules.review import pose  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_qt_"))
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+        self.client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "P", "code": "EXP4",
+                                                      "tests": ["letra"], "sessions": [{"name": "t0"}]})
+        self.subj = self.tmp / "p" / "eredmenyek" / "letra" / "t0" / "Egyed_A1_eredmenyek"
+        self.subj.mkdir(parents=True)
+        rows = ["Egyed_ID;Video_Fajl;Futas;Esemeny;Sorszam;Tipus_Kod;Tipus;Video_Ido_mp;Starttol_mp;Letrafok_ID;Pozicio_mm",
+                "A1;A1.mp4;1;START;;;start;0.500;0;;"]
+        rows += [f"A1;A1.mp4;1;HIBA;{i};FOREPAW;lábhiba;{i}.000;{i};;" for i in range(1, 13)]
+        rows.append("A1;A1.mp4;1;CEL;;;cél;13.000;12.5;;")
+        (self.subj / "egyed_A1_letra_hibak.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        self.pose = pose
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _write_pose(self, missing_every: int = 0) -> None:
+        hdr = "Kepkocka;Ido_mp;" + ";".join(f"{p}_{c}" for p in self.pose.POINTS for c in ("x", "y", "c"))
+        lines = [hdr]
+        for i in range(120):
+            t = 1.0 + i * 0.1
+            if missing_every and i % missing_every == 0:
+                vals = ";".join("" for _ in range(3 * len(self.pose.POINTS)))
+            else:
+                vals = ";".join(f"{10 + k};{20 + k};0.90" for k in range(len(self.pose.POINTS)))
+            lines.append(f"{i};{t:.3f};{vals}")
+        (self.subj / self.pose.POSE_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def test_quality_score_and_reasons(self) -> None:
+        from mousekinetics.modules.review import quality  # noqa: PLC0415
+
+        q = quality.compute(self.subj)
+        self.assertEqual(q["score"], 85)  # no marker calibration; no pose yet costs nothing
+        self.assertIn("még nincs testhelyzet-számítás", q["reasons"])
+        self._write_pose(missing_every=2)  # the mouse is missing in half of the run frames
+        q = quality.subject_quality(self.subj)
+        self.assertEqual(q["score"], 45)
+        self.assertTrue(any("nem található" in r for r in q["reasons"]))
+        (self.subj / "egyed_A1_kalibracio.json").write_text('{"check_rms_mm": 0.4}', encoding="utf-8")
+        self.assertEqual(quality.subject_quality(self.subj)["score"], 60)  # the cache sees the new file
+        subs = self.client.get("/api/review/subjects").json()["subjects"]
+        self.assertEqual((subs[0]["quality"], len(subs[0]["quality_reasons"])), (60, 1))
+
+    def test_threshold_rule(self) -> None:
+        from mousekinetics.modules.review import thresholds  # noqa: PLC0415
+
+        pos, neg = [6.0, 7.0, 8.0, 9.0, 10.0], [1.0, 2.0, 3.0, 4.0, 4.5]
+        self.assertAlmostEqual(thresholds.best_threshold(pos, neg), 5.25)
+        self.assertEqual(thresholds.rates(pos, neg, 5.25), (1.0, 1.0))
+        self.assertEqual(thresholds.rates(pos, neg, 12.0), (0.0, 1.0))
+        self.assertIsNone(thresholds.best_threshold(pos, []))
+
+    def test_suggest_apply_and_reset(self) -> None:
+        from mousekinetics.modules.review import kinematics, review  # noqa: PLC0415
+
+        self._write_pose()
+        ev = review.load_events(self.subj)["events"]
+        decisions = {e["id"]: ("ok" if e["t"] <= 6 else "no") for e in ev}
+        (self.subj / review.REVIEW_FILE).write_text(json.dumps({"decisions": decisions, "added": []}), encoding="utf-8")
+        # real faults go 8 px deep, rejected flags only 3 px
+        track = [(i / 10.0, 8.0 if i / 10.0 <= 6.2 else 3.0) for i in range(0, 140)]
+        with mock.patch.object(kinematics, "depth_track", return_value=("px", track)):
+            s = self.client.get("/api/review/threshold").json()
+        row = s["units"]["px"]
+        self.assertEqual((row["real"], row["rejected"], row["in_use"]), (6, 6, 12.0))
+        self.assertEqual(row["suggested"], 5.5)
+        self.assertEqual(row["suggested_rates"], {"sensitivity": 1.0, "specificity": 1.0})
+        self.assertEqual(row["in_use_rates"]["sensitivity"], 0.0)  # the default 12 px misses every real one here
+
+        self.assertEqual(kinematics.depth_thresholds(self.subj, "px"), (12.0, 22.0))
+        r = self.client.put("/api/review/threshold", json={"depth_px": 5.5, "who": "QA"})
+        self.assertEqual(r.status_code, 200)
+        thr, deep = kinematics.depth_thresholds(self.subj, "px")
+        self.assertEqual(thr, 5.5)
+        self.assertAlmostEqual(deep, 5.5 * 22.0 / 12.0)
+        self.assertEqual(kinematics.depth_thresholds(self.subj, "mm"), (5.0, 9.0))  # the other unit is untouched
+        log = self.client.get("/api/audit").json()
+        self.assertIn("küszöb: 5,5 px", [e["text"] for e in log["events"] if e["action"] == "kuszob"])
+        self.assertEqual(self.client.put("/api/review/threshold", json={"depth_px": -1}).status_code, 400)
+        self.client.put("/api/review/threshold", json={"depth_px": None, "depth_mm": None})
+        self.assertFalse((self.tmp / "p" / kinematics.THRESHOLD_FILE).exists())
+        self.assertEqual(kinematics.depth_thresholds(self.subj, "px"), (12.0, 22.0))

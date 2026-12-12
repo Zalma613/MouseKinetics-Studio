@@ -100,6 +100,10 @@ function visibleReviewSubjects() {
   const rows = rv.subjects.filter((x) => (!t || x.test === t) && (!s || x.session === s)
     && (!st || (st === "open" ? x.open > 0 : x.open === 0)));
   if (rv.blind) rows.sort((a, b) => blindCode(a.folder) - blindCode(b.folder));
+  if ($("selRevOrder") && $("selRevOrder").value === "quality") {
+    const q = (x) => (x.quality === null || x.quality === undefined ? 101 : x.quality);
+    rows.sort((a, b) => q(a) - q(b));  // stable: ties keep the order above
+  }
   return rows;
 }
 
@@ -114,6 +118,14 @@ function renderReviewSubjects() {
       tr.appendChild(el("td", { textContent: String(v) }));
     }
     if (x.open) tr.children[5].className = "state-unknown";
+    const tdQ = el("td", { className: "q-cell" });
+    if (x.quality !== null && x.quality !== undefined) {
+      const level = x.quality >= 80 ? "good" : (x.quality >= 55 ? "fair" : "poor");
+      tdQ.appendChild(el("span", { className: `q-badge q-${level}`, textContent: String(x.quality) }));
+    } else tdQ.textContent = "–";
+    const why = (x.quality_reasons || []).join("; ");
+    tdQ.title = why || "Nincs ismert gond.";
+    tr.appendChild(tdQ);
     const open = () => openReview(x.folder);
     tr.addEventListener("click", open);
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
@@ -826,4 +838,67 @@ function onReviewKey(e) {
     e.preventDefault();
     addManualEvent(k === "f" ? "FOREPAW" : "HINDPAW");
   }
+}
+
+// ---- paw-depth threshold suggested from the review decisions ----
+let thrData = null;
+
+function thrRateText(r) {
+  if (!r) return "";
+  return ` (érzékenység ${Math.round(r.sensitivity * 100)}%, specificitás ${Math.round(r.specificity * 100)}%)`;
+}
+
+function renderThreshold(d) {
+  thrData = d;
+  const tb = $("tblThreshold").tBodies[0];
+  tb.innerHTML = "";
+  const units = Object.entries(d.units || {});
+  if (!units.length) {
+    const tr = el("tr");
+    tr.appendChild(el("td", { colSpan: 5, textContent: "Még nincs átnézett mancshiba testhelyzet-adattal." }));
+    tb.appendChild(tr);
+  }
+  for (const [unit, r] of units) {
+    const tr = el("tr");
+    const cur = `${r.in_use} ${unit}${r.in_use !== r.default ? "" : " (alapértelmezett)"}${thrRateText(r.in_use_rates)}`;
+    const sug = r.suggested != null
+      ? `${r.suggested} ${unit}${thrRateText(r.suggested_rates)}`
+      : `Kevés adat (legalább ${d.min_each} megerősített és ${d.min_each} elvetett kell)`;
+    for (const t of [unit, r.real, r.rejected, cur, sug]) tr.appendChild(el("td", { textContent: String(t) }));
+    tb.appendChild(tr);
+  }
+  $("btnThrApply").disabled = !units.some(([, r]) => r.suggested != null && r.suggested !== r.in_use);
+}
+
+async function loadThreshold() {
+  try {
+    renderThreshold(await (await api("/api/review/threshold")).json());
+    setStatus("stThr", "");
+  } catch (err) {
+    setStatus("stThr", err.message, "error");
+  }
+}
+
+async function saveThreshold(body, msg) {
+  try {
+    body.who = $("inpReviewer") ? $("inpReviewer").value.trim() : "";
+    renderThreshold(await (await api("/api/review/threshold", { method: "PUT", body: JSON.stringify(body) })).json());
+    setStatus("stThr", msg, "ok");
+  } catch (err) {
+    setStatus("stThr", err.message, "error");
+  }
+}
+
+function bindThreshold() {
+  if (!$("foldThreshold")) return;
+  $("foldThreshold").addEventListener("toggle", () => { if ($("foldThreshold").open) loadThreshold(); });
+  $("btnThrApply").addEventListener("click", () => {
+    if (!thrData) return;
+    const body = {};
+    for (const [unit, r] of Object.entries(thrData.units || {})) {
+      body[`depth_${unit}`] = r.suggested != null ? r.suggested : (thrData.current || {})[`depth_${unit}`] ?? null;
+    }
+    saveThreshold(body, "Mentve. A gyanús mancsbelépéseket mostantól ezzel a küszöbbel jelöli.");
+  });
+  $("btnThrReset").addEventListener("click", () => saveThreshold({ depth_mm: null, depth_px: null }, "Visszaállítva az alapértelmezett küszöbre."));
 }

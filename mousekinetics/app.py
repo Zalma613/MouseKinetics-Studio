@@ -60,7 +60,7 @@ from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, ma
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
-from .modules.review import pose_ai, pose_train, review
+from .modules.review import pose_ai, pose_train, review, thresholds
 from .modules.stats import explorer as st_exp
 from .modules.stats import quality_check as st_qc
 from .modules.stats import rung_profile as st_rung
@@ -1583,6 +1583,28 @@ def review_save(req: ReviewSave) -> dict[str, Any]:
                                     "blind": d.get("blind", False)},
               who=req.reviewer, key=d["folder"])
     return d
+
+
+@app.get("/api/review/threshold")
+def review_threshold() -> dict[str, Any]:
+    return thresholds.suggest(_project())
+
+
+class ThresholdReq(BaseModel):
+    depth_mm: Optional[float] = None
+    depth_px: Optional[float] = None
+    who: str = ""
+
+
+@app.put("/api/review/threshold")
+def review_threshold_set(req: ThresholdReq) -> dict[str, Any]:
+    p = _project()
+    try:
+        data = thresholds.apply(p, req.depth_mm, req.depth_px, req.who)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    audit.log(p.folder, "kuszob", {"depth_mm": data.get("depth_mm"), "depth_px": data.get("depth_px")}, who=req.who)
+    return thresholds.suggest(p)
 
 
 @app.get("/api/review/video")

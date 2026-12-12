@@ -40,6 +40,7 @@ ACTIONS = {
     "hotpad_csippanas": "Hotpad csippanás-idő",
     "hotpad_vegpont": "Hotpad mérés vége",
     "visszaallitas": "Visszaállítás mentésből",
+    "kuszob": "Mancsmélység-küszöb",
 }
 
 
@@ -174,6 +175,9 @@ def summary_text(e: dict[str, Any]) -> str:
     if a == "statisztika":
         s = d.get("summary", {})
         return f"{', '.join(d.get('sessions', []))} · {s.get('tests', 0)} teszt, {s.get('significant_q05', 0)} szignifikáns (q<0,05)"
+    if a == "kuszob":
+        parts = [f"{str(d[k]).replace('.', ',')} {k[6:]}" for k in ("depth_mm", "depth_px") if d.get(k) is not None]
+        return "küszöb: " + (", ".join(parts) if parts else "alapértelmezett")
     if a == "visszaallitas":
         return f"{d.get('files', 0)} fájl a(z) {d.get('from', '')} mentésből"
     if a == "allat":

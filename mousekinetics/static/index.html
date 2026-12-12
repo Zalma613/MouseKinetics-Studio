@@ -1162,6 +1162,13 @@
                 </select>
               </div>
               <div class="field">
+                <label for="selRevOrder">Sorrend</label>
+                <select id="selRevOrder">
+                  <option value="">Alapértelmezett</option>
+                  <option value="quality">A legkevésbé megbízhatók elöl</option>
+                </select>
+              </div>
+              <div class="field">
                 <label><input type="checkbox" id="chkRevBlind"> Vak átnézés</label>
                 <span class="hint">Elrejti az állat azonosítóját és a mérési alkalmat, és véletlen sorrendben, kóddal mutatja a felvételeket. A jegyzőkönyvbe és a módszertani bekezdésbe is bekerül.</span>
               </div>
@@ -1177,10 +1184,26 @@
                 <span class="status" id="stPoseBatch" role="status"></span>
               </div>
             </details>
+            <details class="sub-fold" id="foldThreshold" style="margin-bottom: var(--s3)">
+              <summary>Mancsmélység-küszöb javaslata a döntéseimből</summary>
+              <p class="hint-line" style="margin-top: var(--s2)">A testhelyzet-elemzés akkor jelez gyanús mancsbelépést, ha a mancs a létrafok vonala alá a küszöbnél mélyebbre kerül. Az átnézett események (megerősített és hozzáadott hibák, illetve elvetett jelzések) alapján kiszámolja, melyik küszöb választja szét őket a legjobban. Egységenként legalább 5 megerősített és 5 elvetett esemény kell hozzá.</p>
+              <div class="table-wrap narrow">
+                <table class="grid-table" id="tblThreshold">
+                  <thead><tr><th scope="col">Egység</th><th scope="col">Megerősített</th><th scope="col">Elvetett</th><th scope="col">Jelenlegi küszöb</th><th scope="col">Javasolt küszöb</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="pose-batch-bar" style="margin-top: var(--s2); margin-bottom: 0">
+                <button class="btn" type="button" id="btnThrApply" disabled>Javaslat alkalmazása</button>
+                <button class="btn btn-quiet" type="button" id="btnThrReset">Alapértelmezett küszöb</button>
+                <span class="status" id="stThr" role="status"></span>
+              </div>
+            </details>
             <div class="table-wrap">
               <table class="grid-table clickable" id="tblRevSubjects">
                 <thead><tr><th scope="col">Állat</th><th scope="col">Teszt</th><th scope="col">Alkalom</th><th scope="col">Futások</th>
-                  <th scope="col">Talált</th><th scope="col">Ellenőrizetlen</th><th scope="col">Megerősítve</th><th scope="col">Elvetve</th><th scope="col">Hozzáadva</th></tr></thead>
+                  <th scope="col">Talált</th><th scope="col">Ellenőrizetlen</th><th scope="col">Megerősítve</th><th scope="col">Elvetve</th><th scope="col">Hozzáadva</th>
+                  <th scope="col" title="Mennyire lehet megbízni az automatikus elemzésben (0–100): kalibráció, megtalált egér, becsült mancspontok">Megbízhatóság</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
