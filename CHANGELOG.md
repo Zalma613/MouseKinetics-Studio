@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.10
+- **Faster phone camera feed (`record.js`, `recorder.py`, `app.py`, `index.html`, `i18n_en.js`)**: the phone encoded its JPEG frames one after the other, which capped the picture at about 20 frames per second. It now encodes up to three at once, numbers the frames (a frame that finishes late is skipped instead of shown after a newer one), sends 960 px wide frames by default (a selector offers 640, 1280 and 1920 px) and shows under the live view how many frames per second it sends and how long encoding takes, so a remaining limit can be told apart (phone, Wi-Fi or computer)
+
 ## v1.10.9
 - **Phone browser as the program's camera (`recorder.py`, `app.py`, `record.js`, `index.html`, `i18n_en.js`)**: the live camera of the phone's browser can now send its picture to the computer (a tick box, on by default, under the live view). On the Recording page *Find cameras* then lists *Phone (browser)*; choosing it makes the phone the camera of the whole page, so the live view, ID-card start, the image check, live analysis and automatic recording work with it like with any other camera. The phone sends up to 1280 px wide JPEG frames, the recording is saved at the frame rate actually received, and the existing frame-rate check warns when it differs from the file's. The phone's own *Start recording* button (uploads the phone's video file) is unchanged. New dependency `websockets`
 
