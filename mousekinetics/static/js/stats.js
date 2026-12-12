@@ -281,6 +281,45 @@ async function loadStatExplorer() {
   }
 }
 
+function _rowChanged(r) {
+  const moved = r.delta_mean !== null && r.delta_mean !== undefined && Math.abs(r.delta_mean) > 1e-9;
+  const sig = [r.change_p, r.between_p, r.delta_between_p].some((p) => p !== null && p !== undefined && p !== "" && Number(p) < 0.05);
+  return moved || sig;
+}
+
+function renderStatKpis() {
+  const d = exp.data;
+  const box = $("statKpis");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!d || !d.ready) return;
+  const nAnimals = new Set((d.measures || []).flatMap((m) => (m.animals || []).map((a) => a.id))).size;
+  const changed = new Set((d.overview_rows || []).filter(_rowChanged).map((r) => r.measure_id)).size;
+  const total = new Set((d.overview_rows || []).map((r) => r.measure_id)).size;
+  for (const [label, value] of [
+    ["Csoportok", `${(d.groups || []).length} csoport · ${nAnimals} állat`],
+    ["Összehasonlítás", `${d.baseline} → ${d.compare}`],
+    ["Érdemi változás", `${changed} / ${total} mutató`],
+  ]) {
+    const k = el("div", { className: "stat-kpi" });
+    k.append(el("span", { className: "stat-kpi-l", textContent: label }), el("b", { textContent: value }));
+    box.appendChild(k);
+  }
+  const badge = $("badgeStatSetup");
+  if (badge) badge.textContent = (d.groups || []).length ? `${(d.groups || []).length} csoport` : "";
+}
+
+/* tabs: overview | chart | setup | results */
+function showStatTab(name) {
+  for (const b of document.querySelectorAll(".stat-tab")) {
+    const on = b.dataset.statTab === name;
+    b.setAttribute("aria-selected", on ? "true" : "false");
+    b.tabIndex = on ? 0 : -1;
+  }
+  for (const p of document.querySelectorAll(".stat-panel")) p.classList.toggle("hidden", p.dataset.statPanel !== name);
+  try { sessionStorage.setItem("mks-stat-tab", name); } catch (_) { /* private mode */ }
+}
+
 function renderStatExplorer() {
   const d = exp.data;
   if (!d) return;
@@ -300,6 +339,7 @@ function renderStatExplorer() {
   }
 
   const ready = Boolean(d.ready && d.measures && d.measures.length);
+  renderStatKpis();
   $("expEmpty").classList.toggle("hidden", ready);
   $("tblExpAll").closest(".table-wrap").classList.toggle("hidden", !ready);
   if ($("secChartBuilder")) $("secChartBuilder").classList.toggle("hidden", !ready);
@@ -345,7 +385,17 @@ function renderStatExplorer() {
     }
     thead.appendChild(hr);
     const seenRow = new Set();
-    for (const r of d.overview_rows || []) {
+    const allRows = d.overview_rows || [];
+    const onlyChanged = !$("chkExpOnlyChanged") || $("chkExpOnlyChanged").checked;
+    const changedIds = new Set(allRows.filter(_rowChanged).map((r) => r.measure_id));
+    const rows = onlyChanged && changedIds.size ? allRows.filter((r) => changedIds.has(r.measure_id)) : allRows;
+    const hiddenN = new Set(allRows.map((r) => r.measure_id)).size - new Set(rows.map((r) => r.measure_id)).size;
+    const note = $("expHiddenNote");
+    if (note) {
+      note.classList.toggle("hidden", !hiddenN);
+      note.textContent = hiddenN ? `${hiddenN} mutatóban nincs változás, ezért rejtve van. A „Csak a változó mutatók” jelölőnégyzettel megjeleníthető.` : "";
+    }
+    for (const r of rows) {
       const m = mMap[r.measure_id];
       const tr = el("tr");
       if (r.measure_id === exp.measureId) tr.classList.add("current");
@@ -426,7 +476,8 @@ function selectExplorerMeasure(mid) {
   exp.measureId = mid;
   if ($("selChartMeasure")) $("selChartMeasure").value = mid;
   renderStatExplorer();
-  if ($("secChartBuilder")) $("secChartBuilder").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  showStatTab("chart");
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function _buildChartSvg(forExport = false) {
@@ -821,7 +872,7 @@ function renderStatQualityCheck(d) {
   const list = $("lstStatQC");
   sum.innerHTML = "";
   const counts = d.counts || {};
-  if ($("secStatQC")) $("secStatQC").open = Boolean(counts.error || counts.warn);
+  if ($("secStatQC")) $("secStatQC").open = Boolean(counts.error);
   if (d.ok) {
     sum.appendChild(el("span", { className: "qc-pill", textContent: "✓ Minden rendben — indítható a statisztika" }));
     sum.lastChild.dataset.sev = "ok";
@@ -990,11 +1041,15 @@ function renderStatRunner(r) {
   if (r.state === "hiba") $("statLog").open = true;
   if (running) setStatus("stStat", `Számítás… ${r.elapsed_s ? fmtElapsed(r.elapsed_s) : ""}`);
   else if (r.state === "hiba") setStatus("stStat", r.message, "error");
-  else if (r.state === "kész") setStatus("stStat", "Kész. Az eredmények lent.", "ok");
+  else if (r.state === "kész") setStatus("stStat", "Kész. Az eredmények az Eredmények fülön vannak.", "ok");
+  if (sx.wasRunning && r.state === "kész") showStatTab("results");
+  sx.wasRunning = running;
 }
 
 function renderStatResults(res) {
   $("secStatResults").classList.toggle("hidden", !res || !res.ready);
+  if ($("statNoResults")) $("statNoResults").classList.toggle("hidden", Boolean(res && res.ready));
+  if ($("badgeStatResults")) $("badgeStatResults").textContent = res && res.ready ? `${(res.summary || {}).significant_q05 ?? 0} szignifikáns` : "";
   if (!res || !res.ready) return;
   const sm = res.summary || {};
   const box = $("statSummary");
@@ -1048,6 +1103,19 @@ async function pollStats() {
 }
 
 function bindStats() {
+  for (const b of document.querySelectorAll(".stat-tab")) b.addEventListener("click", () => showStatTab(b.dataset.statTab));
+  const tabs = [...document.querySelectorAll(".stat-tab")];
+  for (const b of tabs) {
+    b.addEventListener("keydown", (e) => {
+      const i = tabs.indexOf(b);
+      const j = e.key === "ArrowRight" ? (i + 1) % tabs.length : e.key === "ArrowLeft" ? (i - 1 + tabs.length) % tabs.length : -1;
+      if (j < 0) return;
+      e.preventDefault();
+      tabs[j].focus();
+      showStatTab(tabs[j].dataset.statTab);
+    });
+  }
+  if ($("chkExpOnlyChanged")) $("chkExpOnlyChanged").addEventListener("change", renderStatExplorer);
   bindPackageInstall("btnStatInstall", "stStatPkg", loadStats);
   for (const id of ["selStatColor", "selStatFacet", "chkStatReview", "selStatCov"]) $(id).addEventListener("change", saveStatSettings);
   if ($("chkStatReview")) $("chkStatReview").addEventListener("change", () => { loadRungProfile(); loadStatExplorer(); });
