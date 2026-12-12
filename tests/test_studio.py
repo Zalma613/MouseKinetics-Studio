@@ -3394,3 +3394,56 @@ class TestFrameRateIndependence(unittest.TestCase):
         self.assertTrue(np.isnan(pose_track._postprocess_tracks(track(60, gap), smooth=False, fps=60.0)[24, 0, 0]))
         sm = pose_track._postprocess_tracks(track(60, set()), smooth=True, fps=120.0)
         self.assertAlmostEqual(float(sm[30, 0, 0]), 130.0, places=3)  # a straight line stays straight
+
+
+class TestPoseTrainingValidation(unittest.TestCase):
+    """Validation frames come from other videos (or a later block), and a new model is adopted only if not worse."""
+
+    def test_splits(self):
+        from mousekinetics.modules.review import pose_train as pt  # noqa: PLC0415
+
+        few = [(Path("a.mp4"), i) for i in range(5)]
+        self.assertEqual(pt.assign_splits(few), (["train"] * 5, "nincs"))
+        many = [(Path(f"v{v}.mp4"), i) for v in range(6) for i in range(4)]
+        splits, how = pt.assign_splits(many)
+        self.assertEqual(how, "videó")
+        by_vid = {}
+        for (v, _), sp in zip(many, splits, strict=True):
+            by_vid.setdefault(v, set()).add(sp)
+        self.assertTrue(all(len(s) == 1 for s in by_vid.values()))  # a video is never split between train and val
+        self.assertEqual(sum(1 for s in by_vid.values() if s == {"val"}), 1)
+        one = [(Path("a.mp4"), i * 10) for i in range(10)]
+        splits, how = pt.assign_splits(one)
+        self.assertEqual(how, "időblokk")
+        self.assertEqual(splits, ["train"] * 8 + ["val"] * 2)  # the last block, not every fifth frame
+
+    def test_decision_and_eval_line(self):
+        from mousekinetics.modules.review import pose_train as pt  # noqa: PLC0415
+
+        ev = pt.parse_eval_line("eval new err=6.21 miss=0.05 n=40")
+        self.assertEqual(ev, {"model": "new", "err": 6.21, "miss": 0.05, "n": 40.0})
+        self.assertIsNone(pt.parse_eval_line("epoch 3/15"))
+        ok, msg = pt.decide({"err": 5.0}, {"err": 7.5}, True)
+        self.assertTrue(ok)
+        self.assertIn("alapmodell", msg)
+        ok, msg = pt.decide({"err": 9.0}, {"err": 7.5}, False)
+        self.assertFalse(ok)
+        self.assertIn("eddigi saját modell marad", msg)
+        self.assertTrue(pt.decide(None, None, True)[0])
+
+    def test_score(self):
+        sys.path.insert(0, str(ROOT / "mousekinetics" / "modules" / "review"))
+        import train_pose_cli as cli  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        lbl = tmp / "a.txt"
+        lbl.write_text("0 0.5 0.5 0.5 0.5 0.5 0.5 2 0.25 0.25 2 0 0 0\n", encoding="utf-8")
+        items = [("a.jpg", str(lbl), 100, 100)]
+        perfect = cli.score(items, lambda _p: [(50.0, 50.0), (25.0, 25.0), None])
+        self.assertEqual(perfect["err"], 0.0)
+        off = cli.score(items, lambda _p: [(53.0, 54.0), (25.0, 25.0), (1.0, 1.0)])  # 5 px and 0 px; invisible ignored
+        self.assertAlmostEqual(off["err"], 2.5)
+        miss = cli.score(items, lambda _p: None)
+        self.assertEqual(miss["miss"], 1.0)
+        self.assertGreater(miss["err"], 30.0)

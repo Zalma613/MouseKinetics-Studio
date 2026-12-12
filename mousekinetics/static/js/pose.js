@@ -723,6 +723,11 @@ async function savePoseModel(kind, path) {
   }
 }
 
+function poseEvalText(mod) {
+  const e = mod && mod.eval && mod.eval.new;
+  return e && e.n ? `, ${String(Number(e.err).toFixed(1)).replace(".", ",")} px hiba ${e.n} ellenőrző képkockán` : "";
+}
+
 async function loadPoseTrainStatus() {
   if (!state.project) return;
   try {
@@ -731,7 +736,7 @@ async function loadPoseTrainStatus() {
     const cnt = (t.samples && t.samples[kind]) || 0;
     const mod = t.models && t.models[kind];
     $("poseTrainInfo").textContent = `${cnt} javított képkocka a projektben (${kind === "hotpad" ? "hotpad" : "létra"}).`
-      + (mod ? ` Saját modell aktív (${mod.samples} minta, ${mod.epochs} korszak).` : " Legalább 4 javított képkocka kell a továbbtanításhoz.");
+      + (mod ? ` Saját modell aktív (${mod.samples} minta, ${mod.epochs} korszak${poseEvalText(mod)}).` : " Legalább 4 javított képkocka kell a továbbtanításhoz.");
     $("btnPoseTrain").disabled = t.state === "fut" || cnt < 4;
     $("btnPoseTrainReset").classList.toggle("hidden", !mod);
     if (t.state === "fut") {
@@ -739,7 +744,7 @@ async function loadPoseTrainStatus() {
       clearTimeout(ps.trainPoll);
       ps.trainPoll = setTimeout(loadPoseTrainStatus, 2000);
     } else if (t.state === "kész") {
-      setStatus("stPoseTrain", t.message, "ok");
+      setStatus("stPoseTrain", t.message, t.adopted === false ? "" : "ok");
     } else if (t.state === "hiba") {
       setStatus("stPoseTrain", t.message, "error");
     } else {
