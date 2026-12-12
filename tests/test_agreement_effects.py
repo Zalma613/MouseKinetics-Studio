@@ -65,3 +65,66 @@ class EffectTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JobProgressTests(unittest.TestCase):
+    def test_eta_from_finished_videos(self):
+        import time
+        from mousekinetics.modules.analysis.jobs import Job
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            job = Job(id=1, kind="letra", test="letra", session="A", videos=[{}, {}, {}, {}], out_dir=out)
+            job.state, job.started = "fut", time.time() - 100
+            self.assertEqual(job.progress()["done"], 0)
+            self.assertIsNone(job.progress()["eta_s"])
+            for n in ("Egyed_A1", "Egyed_A2"):
+                (out / n).mkdir()
+            pr = job.progress()
+            self.assertEqual(pr["done"], 1)  # the second folder is still being written
+            self.assertAlmostEqual(pr["eta_s"], 300, delta=3)
+            job.state = "kész"
+            self.assertEqual(job.progress()["done"], 4)
+
+
+class IntegrityAndBundleTests(unittest.TestCase):
+    def _project(self, tmp):
+        from mousekinetics.core.project import create_project
+
+        return create_project(Path(tmp) / "proj", "Demo", "DM", ["letra"], [{"name": "A", "date": "2026-01-01"}])
+
+    def test_integrity_finds_problems_and_is_quiet_when_fine(self):
+        from mousekinetics.core import integrity
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._project(tmp)
+            self.assertEqual(integrity.check(p), [])
+            res = p.folder / "eredmenyek" / "letra" / "A" / "Egyed_A1_eredmenyek"
+            res.mkdir(parents=True)
+            (res / "atnezes.json").write_text("{broken", encoding="utf-8")
+            (p.folder / "elemzes.json").write_text('{"sources": ["/definitely/not/here"]}', encoding="utf-8")
+            kinds = {i["kind"] for i in integrity.check(p)}
+            self.assertEqual(kinds, {"empty_result", "review_json", "source"})
+
+    def test_bundle_contains_export_files_and_methods(self):
+        import json
+        import zipfile
+
+        from mousekinetics.modules.export import export as ex
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._project(tmp)
+            with self.assertRaises(ValueError):
+                ex.bundle(p)
+            out = p.folder / ex.OUT_DIR
+            out.mkdir(parents=True)
+            (out / "tabla.csv").write_text("a;b\n1;2\n", encoding="utf-8")
+            (out / "export.json").write_text(json.dumps({"files": ["tabla.csv"]}), encoding="utf-8")
+            z = ex.bundle(p)
+            try:
+                with zipfile.ZipFile(z) as zf:
+                    names = set(zf.namelist())
+            finally:
+                z.unlink()
+            self.assertIn("tabla.csv", names)
+            self.assertIn("modszertan_en.txt", names)

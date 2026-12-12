@@ -681,6 +681,22 @@ function gotoEvent(i) {
   seekReview(e.t - 1.5, (e.end || e.t) + 1.5);
 }
 
+/* B: jump to the undecided event the engine was least sure about (only events that carry a confidence). */
+function gotoLeastConfident() {
+  const evs = reviewEvents();
+  let best = -1;
+  evs.forEach((ev, i) => {
+    if (rv.decisions[ev.id] || ev.conf === null || ev.conf === undefined) return;
+    if (best < 0 || ev.conf < evs[best].conf) best = i;
+  });
+  if (best < 0) {
+    setStatus("stReview", "Nincs döntetlen, megbízhatósággal rendelkező esemény.", "");
+    return;
+  }
+  gotoEvent(best);
+  setStatus("stReview", `Legbizonytalanabb nyitott esemény: ${(evs[best].conf * (evs[best].conf <= 1 ? 100 : 1)).toFixed(0)} %`, "");
+}
+
 function decide(i, v) {
   const e = reviewEvents()[i];
   if (!e) return;
@@ -814,6 +830,9 @@ function onReviewKey(e) {
   } else if (k === "u") {
     e.preventDefault();
     gotoNextUnreviewed();
+  } else if (k === "b") {
+    e.preventDefault();
+    gotoLeastConfident();
   } else if (e.key === "[" || e.key === "]") {
     e.preventDefault();
     gotoSuspect(e.key === "]" ? 1 : -1);

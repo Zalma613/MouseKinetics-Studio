@@ -186,6 +186,10 @@
         </div>
 
         <div class="home-dashboard hidden" id="homeDashboard">
+          <section class="notice hidden" id="homeIntegrity" aria-labelledby="homeIntegrityTitle">
+            <strong id="homeIntegrityTitle">A projekt ellenőrzése talált néhány hibát</strong>
+            <ul id="homeIntegrityList"></ul>
+          </section>
           <section class="next-step hidden" id="homeNext" aria-labelledby="homeNextTitle">
             <div class="next-step-text">
               <span class="home-card-kicker">Következő lépés</span>
@@ -1478,7 +1482,7 @@
                     </div>
                   </details>
                 </div>
-                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · [ ]: gyanús pont · , .: képkocka · P: póz ki/be · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · F / H: mellső / hátsó lábhiba · Ctrl+Z: visszavonás · ?: súgó</p>
+                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · B: legbizonytalanabb nyitott · [ ]: gyanús pont · , .: képkocka · P: póz ki/be · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · F / H: mellső / hátsó lábhiba · Ctrl+Z: visszavonás · ?: súgó</p>
               </div>
               <div class="review-side">
             <div class="table-wrap">
@@ -2003,6 +2007,7 @@
             <p class="summary-line" id="exSummary"></p>
             <div class="actions" style="margin-top: 0">
               <button class="btn" type="button" id="btnExFolder">Mappa megnyitása</button>
+              <a class="btn" id="lnkExBundle" href="/api/export/bundle" download>Csomag letöltése (ZIP)</a>
             </div>
             <div class="table-wrap">
               <table class="grid-table" id="tblExFiles">

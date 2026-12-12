@@ -4862,3 +4862,6 @@ details.sub-fold[open] > summary::after {
   .rail-foot { padding-block: var(--s2); }
 }
 .notice .status:empty { display: none; }
+
+.job-progress { width: 100%; height: 8px; accent-color: var(--accent); margin-top: var(--s2); }
+.job-eta { margin: var(--s1) 0 0; color: var(--text-dim); font-size: var(--fs-xs); }

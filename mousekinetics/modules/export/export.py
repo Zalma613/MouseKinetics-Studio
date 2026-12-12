@@ -6,8 +6,10 @@ import collections
 import json
 import os
 import subprocess
+import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Optional
 
@@ -68,6 +70,33 @@ def files(p: Project) -> dict[str, Any]:
             items.append({"name": rel, "size_kb": round(f.stat().st_size / 1024, 1)})
     return {"ready": True, "folder": str(d), "files": items,
             "updated": time.strftime("%Y-%m-%d %H:%M", time.localtime(meta.stat().st_mtime))}
+
+
+def bundle(p: Project) -> Path:
+    """One ZIP for archiving or submission: every export file, the methods paragraph (HU / EN) and the audit log.
+
+    Returns a temporary file; the caller removes it after sending.
+    """
+    from ...core import audit  # noqa: PLC0415
+
+    info = files(p)
+    if not info.get("ready") or not info.get("files"):
+        raise ValueError("Még nincs elkészült export")
+    d = p.folder / OUT_DIR
+    fd, tmp = tempfile.mkstemp(suffix=".zip", prefix="mks_bundle_")
+    os.close(fd)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+        for item in info["files"]:
+            zf.write(d / item["name"], item["name"])
+        for lang in ("hu", "en"):
+            try:
+                zf.writestr(f"modszertan_{lang}.txt", audit.methods_text(p.folder, lang))
+            except (OSError, ValueError):
+                pass
+        log = p.folder / audit.LOG_FILE
+        if log.is_file():
+            zf.write(log, audit.LOG_FILE)
+    return Path(tmp)
 
 
 def export_file(p: Project, name: str) -> Path:

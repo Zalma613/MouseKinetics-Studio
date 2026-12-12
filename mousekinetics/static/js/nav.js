@@ -88,6 +88,19 @@ function renderNextStep(s) {
   $("btnHomeNext").dataset.goto = n.page;
 }
 
+async function loadIntegrity() {
+  const box = $("homeIntegrity");
+  if (!box) return;
+  try {
+    const { issues } = await (await api("/api/project/integrity")).json();
+    box.classList.toggle("hidden", !issues.length);
+    const ul = $("homeIntegrityList");
+    ul.innerHTML = "";
+    for (const it of issues.slice(0, 8)) ul.appendChild(el("li", { textContent: it.fix ? `${it.text}. ${it.fix}` : it.text }));
+    if (issues.length > 8) ul.appendChild(el("li", { textContent: `… és még ${issues.length - 8}` }));
+  } catch (_) { /* optional */ }
+}
+
 function renderSuggestedList(container, projects) {
   container.innerHTML = "";
   for (const proj of projects) {
@@ -263,6 +276,7 @@ async function loadHomeSummary() {
     renderNextStep(s);
   } catch (_) { /* ignore */ }
   loadHomeMatrix();
+  loadIntegrity();
 }
 
 /* Sidebar: a soft fade at the bottom shows that more steps are scrolled out of view. */
