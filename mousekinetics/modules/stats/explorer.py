@@ -85,6 +85,55 @@ def _two_group_test(sc_stats: Any, v1: list[float], v2: list[float], use_param: 
     return "Mann-Whitney U", float(res.statistic), float(res.pvalue)
 
 
+def _mean_sd(v: list[float]) -> tuple[float, float]:
+    n = len(v)
+    m = sum(v) / n
+    return m, (math.sqrt(sum((x - m) ** 2 for x in v) / (n - 1)) if n > 1 else 0.0)
+
+
+def hedges_g(v1: list[float], v2: list[float]) -> Optional[dict[str, float]]:
+    """Hedges' g (small-sample corrected standardised mean difference, group 2 minus group 1) with an approximate 95 % CI."""
+    n1, n2 = len(v1), len(v2)
+    if n1 < 2 or n2 < 2:
+        return None
+    m1, s1 = _mean_sd(v1)
+    m2, s2 = _mean_sd(v2)
+    dof = n1 + n2 - 2
+    sp = math.sqrt(((n1 - 1) * s1 ** 2 + (n2 - 1) * s2 ** 2) / dof)
+    if sp <= 0:
+        return None
+    j = 1.0 - 3.0 / (4.0 * dof - 1.0)
+    g = (m2 - m1) / sp * j
+    se = math.sqrt((n1 + n2) / (n1 * n2) + g ** 2 / (2.0 * (n1 + n2)))
+    return {"g": round(g, 3), "lo": round(g - 1.96 * se, 3), "hi": round(g + 1.96 * se, 3)}
+
+
+def cohen_dz(diffs: list[float]) -> Optional[dict[str, float]]:
+    """Standardised change of paired data (mean difference / SD of the differences) with an approximate 95 % CI."""
+    n = len(diffs)
+    if n < 2:
+        return None
+    m, sd = _mean_sd(diffs)
+    if sd <= 0:
+        return None
+    dz = m / sd
+    se = math.sqrt(1.0 / n + dz ** 2 / (2.0 * n))
+    return {"dz": round(dz, 3), "lo": round(dz - 1.96 * se, 3), "hi": round(dz + 1.96 * se, 3)}
+
+
+def eta_squared(groups: list[list[float]]) -> Optional[float]:
+    """Share of the variance explained by the group (between-group sum of squares / total)."""
+    allv = [x for g in groups for x in g]
+    if len(allv) < 3 or len(groups) < 2:
+        return None
+    gm = sum(allv) / len(allv)
+    ss_t = sum((x - gm) ** 2 for x in allv)
+    if ss_t <= 0:
+        return None
+    ss_b = sum(len(g) * ((sum(g) / len(g)) - gm) ** 2 for g in groups if g)
+    return round(ss_b / ss_t, 3)
+
+
 def _holm(rows: list[dict[str, Any]]) -> None:
     """Holm step-down correction of the post-hoc pairwise p-values (in place).
 
@@ -101,6 +150,29 @@ def _holm(rows: list[dict[str, Any]]) -> None:
         rows[i]["p_adj"] = round(running, 6)
         rows[i]["adjust"] = "Holm"
         rows[i]["sig"] = rex._sig_stars(running)
+
+
+def _why_test(sc_stats: Any, samples: list[list[float]], stat_mode: str, use_param: bool) -> str:
+    """One line saying why the parametric or the rank-based test was used (shown next to the p value)."""
+    if stat_mode == "parametric":
+        return "parametric test chosen manually"
+    if stat_mode == "nonparametric":
+        return "rank-based test chosen manually"
+    small = min(len(v) for v in samples) < 3
+    if small:
+        return "n < 3 in a group: normality cannot be judged, parametric test used" if use_param else "rank-based test"
+    pvals = []
+    for v in samples:
+        try:
+            pvals.append(float(sc_stats.shapiro(v).pvalue))
+        except (ValueError, RuntimeError):
+            pass
+    if not pvals:
+        return ""
+    worst = min(pvals)
+    shown = "<0.001" if worst < 0.001 else f"{worst:.3f}"
+    return (f"Shapiro-Wilk p = {shown}: normal, parametric test" if use_param
+            else f"Shapiro-Wilk p = {shown}: not normal, rank-based test")
 
 
 def _between_test(
@@ -132,6 +204,7 @@ def _between_test(
                     "p_value": round(p_v, 6),
                     "sig": rex._sig_stars(p_v),
                     "method": method,
+                    "effect": hedges_g(vals_by_group[active_groups[0]], vals_by_group[active_groups[1]]),
                 }
             ]
         else:
@@ -151,6 +224,7 @@ def _between_test(
                             pairwise.append({
                                 "g1": g1, "g2": g2, "p_value": round(pp, 6),
                                 "sig": rex._sig_stars(pp), "method": pm,
+                                "effect": hedges_g(vals_by_group[g1], vals_by_group[g2]),
                             })
                     except (ValueError, RuntimeError):
                         pass
@@ -165,6 +239,10 @@ def _between_test(
             "q_FDR": round(p_v, 6),
             "sig": rex._sig_stars(p_v),
             "pairwise": pairwise,
+            "effect": pairwise[0]["effect"] if len(active_groups) == 2 and pairwise else None,
+            "eta_sq": eta_squared(active_vals) if len(active_groups) > 2 else None,
+            "parametric": bool(use_param),
+            "why": _why_test(sc_stats, active_vals, stat_mode, use_param),
         }
     except (ValueError, RuntimeError):
         return None
@@ -217,6 +295,9 @@ def _paired_test(
             "q_FDR": round(p_v, 6),
             "sig": rex._sig_stars(p_v),
             "n": n,
+            "effect": cohen_dz(diffs),
+            "parametric": bool(use_param),
+            "why": _why_test(sc_stats, [diffs], stat_mode, use_param),
         }
     except (ValueError, RuntimeError):
         return None

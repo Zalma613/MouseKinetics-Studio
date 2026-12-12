@@ -208,23 +208,6 @@ function bindExport() {
     });
   }
   $("btnExFolder").addEventListener("click", () => ex.folder && openFolder(ex.folder, "stEx"));
-  $("btnExInstall").addEventListener("click", async () => {
-    $("btnExInstall").disabled = true;
-    try {
-      await api("/api/analysis/engine/install", { method: "POST" });
-      setStatus("stEx", "A csomagok települnek… (a napló az Elemzés lépésben látszik)");
-      const wait = async () => {
-        const r = await (await api("/api/analysis/engine")).json();
-        if (r.installer.state === "fut") return setTimeout(wait, 2000);
-        $("btnExInstall").disabled = false;
-        setStatus("stEx", r.installer.state === "hiba" ? "A telepítés nem sikerült; a napló az Elemzés lépésben." : "A csomagok telepítve.",
-          r.installer.state === "hiba" ? "error" : "ok");
-        loadExport();
-      };
-      wait();
-    } catch (err) {
-      $("btnExInstall").disabled = false;
-      setStatus("stEx", err.message, "error");
-    }
-  });
+  bindPackageInstall("btnExInstall", "stEx", loadExport);
+
 }

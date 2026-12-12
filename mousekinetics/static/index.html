@@ -186,6 +186,18 @@
         </div>
 
         <div class="home-dashboard hidden" id="homeDashboard">
+          <section class="notice hidden" id="homeIntegrity" aria-labelledby="homeIntegrityTitle">
+            <strong id="homeIntegrityTitle">A projekt ellenőrzése talált néhány hibát</strong>
+            <ul id="homeIntegrityList"></ul>
+          </section>
+          <section class="next-step hidden" id="homeNext" aria-labelledby="homeNextTitle">
+            <div class="next-step-text">
+              <span class="home-card-kicker">Következő lépés</span>
+              <strong id="homeNextTitle"></strong>
+              <p id="homeNextDesc"></p>
+            </div>
+            <button class="btn btn-primary" type="button" id="btnHomeNext"></button>
+          </section>
           <details class="home-matrix-box" id="homeMatrixBox" open>
             <summary>Mérés-mátrix (Állat × Alkalom)</summary>
             <div class="matrix-bar">
@@ -204,7 +216,7 @@
                 <tbody></tbody>
               </table>
             </div>
-            <p class="empty hidden" id="homeMatrixEmpty">Adj hozzá állatokat és mérési alkalmakat a mátrixhoz.</p>
+            <p class="empty hidden" id="homeMatrixEmpty">Adj hozzá állatokat és mérési alkalmakat a mátrixhoz. <button class="btn btn-quiet empty-go" type="button" data-goto="projekt">Ugrás a Projekthez</button></p>
           </details>
           <div class="home-group">
             <h2>1. Előkészítés és felvétel</h2>
@@ -1019,7 +1031,7 @@
                 <tbody></tbody>
               </table>
             </div>
-            <p class="empty hidden" id="vidEmpty">Még nincs videó. Vegyél fel a Felvétel lépésben, vagy adj hozzá egy mappát.</p>
+            <p class="empty hidden" id="vidEmpty">Még nincs videó. Vegyél fel a Felvétel lépésben, vagy adj hozzá egy mappát. <button class="btn btn-quiet empty-go" type="button" data-goto="felvetel">Ugrás a Felvételhez</button></p>
             <div class="actions">
               <button class="btn" type="button" id="btnIdentify" disabled>Kijelöltek azonosítása ID-kártyáról</button>
             </div>
@@ -1242,7 +1254,7 @@
                 <tbody></tbody>
               </table>
             </div>
-            <p class="empty hidden" id="revEmpty">Még nincs elemzett felvétel. Futtass elemzést az Elemzés lépésben.</p>
+            <p class="empty hidden" id="revEmpty">Még nincs elemzett felvétel. Futtass elemzést az Elemzés lépésben. <button class="btn btn-quiet empty-go" type="button" data-goto="elemzes">Ugrás az Elemzéshez</button></p>
           </div>
         </div>
 
@@ -1470,7 +1482,7 @@
                     </div>
                   </details>
                 </div>
-                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · [ ]: gyanús pont · , .: képkocka · P: póz ki/be · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · F / H: mellső / hátsó lábhiba · Ctrl+Z: visszavonás · ?: súgó</p>
+                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · B: legbizonytalanabb nyitott · [ ]: gyanús pont · , .: képkocka · P: póz ki/be · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · F / H: mellső / hátsó lábhiba · Ctrl+Z: visszavonás · ?: súgó</p>
               </div>
               <div class="review-side">
             <div class="table-wrap">
@@ -1491,6 +1503,25 @@
           </div>
         </div>
 
+        <details class="section wide fold-card hidden" id="secAgree">
+          <summary>
+            <div class="fold-head">
+              <h2>Átnézők közti egyezés</h2>
+              <p class="fold-sub">Cohen-kappa azokra az eseményekre, amelyekről két átnéző is döntött</p>
+            </div>
+            <div class="fold-right"><span class="summary-line" id="agreeSummary"></span></div>
+          </summary>
+          <div class="fold-body">
+            <p class="lead">Akkor számolható, ha ugyanazt az állatot két különböző névvel nézték át (az „Ki nézte át” mezővel). Az első átnéző döntéseit a program megőrzi, amikor más ment. Független értékeléshez a második átnéző ne lássa az első döntéseit: vak módban, üres döntésekkel kezdjen.</p>
+            <div class="table-wrap">
+              <table class="grid-table" id="tblAgree">
+                <thead><tr><th scope="col">Állat</th><th scope="col">Teszt</th><th scope="col">Alkalom</th><th scope="col">Átnézők</th><th scope="col">Közös esemény</th><th scope="col">Egyezés</th><th scope="col">Kappa</th><th scope="col">Eltérő események</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+
         <nav class="page-foot" aria-label="Lépések">
           <button class="btn btn-quiet" type="button" data-goto="elemzes">Vissza: Elemzés</button>
           <button class="btn btn-primary btn-next" type="button" data-goto="statisztika">Tovább: Statisztika</button>
@@ -1509,7 +1540,9 @@
 
         <div class="notice hidden" id="statMissing">
           <p id="statMissingText"></p>
-          <button class="btn" type="button" data-goto="elemzes">Ugrás az Elemzés lépésre</button>
+          <button class="btn btn-primary" type="button" id="btnStatInstall">Csomagok telepítése</button>
+          <button class="btn btn-quiet" type="button" data-goto="elemzes">Telepítési napló</button>
+          <p class="status" id="stStatPkg" role="status"></p>
         </div>
 
         <details class="section wide fold-card" id="secStatQC">
@@ -1703,7 +1736,7 @@
                 <tbody></tbody>
               </table>
             </div>
-            <p class="empty hidden" id="statNoCols">Az állattáblában még nincs csoport. Add meg a Projekt lépésben a Csoport oszlopot.</p>
+            <p class="empty hidden" id="statNoCols">Az állattáblában még nincs csoport. Add meg a Projekt lépésben a Csoport oszlopot. <button class="btn btn-quiet empty-go" type="button" data-goto="projekt">Ugrás a Projekthez</button></p>
             <div class="fields" style="margin-top: var(--s4)">
               <div class="field">
                 <label for="selStatColor">Színezés az ábrákon</label>
@@ -1795,7 +1828,7 @@
                 <tbody></tbody>
               </table>
             </div>
-            <p class="empty hidden" id="jrNoAnimals">Az állattábla üres. Írd be az állatokat a Projekt lépésben.</p>
+            <p class="empty hidden" id="jrNoAnimals">Az állattábla üres. Írd be az állatokat a Projekt lépésben. <button class="btn btn-quiet empty-go" type="button" data-goto="projekt">Ugrás a Projekthez</button></p>
             <p class="status" id="stJrDay" role="status"></p>
           </div>
         </div>
@@ -1974,6 +2007,7 @@
             <p class="summary-line" id="exSummary"></p>
             <div class="actions" style="margin-top: 0">
               <button class="btn" type="button" id="btnExFolder">Mappa megnyitása</button>
+              <a class="btn" id="lnkExBundle" href="/api/export/bundle" download>Csomag letöltése (ZIP)</a>
             </div>
             <div class="table-wrap">
               <table class="grid-table" id="tblExFiles">

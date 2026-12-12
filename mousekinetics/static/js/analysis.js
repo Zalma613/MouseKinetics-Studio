@@ -220,6 +220,13 @@ function renderJobs(r) {
     head.appendChild(actions);
     li.appendChild(head);
     if (j.message) li.appendChild(el("p", { textContent: j.message }));
+    if (j.state === "fut" && j.progress && j.progress.total > 1) {
+      const pr = j.progress;
+      const bar = el("progress", { max: pr.total, value: pr.done, className: "job-progress" });
+      bar.setAttribute("aria-label", "Elemzés előrehaladása");
+      li.appendChild(bar);
+      li.appendChild(el("p", { className: "job-eta", textContent: `${pr.done}/${pr.total} videó kész${pr.eta_s != null ? ` · még kb. ${fmtElapsed(pr.eta_s)}` : ""}` }));
+    }
     if (j.log.length) {
       const det = el("details");
       det.dataset.id = String(j.id);
@@ -244,12 +251,26 @@ async function pollJobs() {
     renderJobs(r);
     busy = r.busy;
     if (wasBusy && !busy) {
+      notifyJobsDone(r.jobs);
       loadVideos();
       loadResults();
     }
   } catch (_) { /* try again */ }
   if (busy) an.timer = setTimeout(pollJobs, 1500);
 }
+
+/* A desktop notification when a long analysis ends while the tab is in the background (asked for at the start). */
+function notifyJobsDone(jobs) {
+  const last = jobs.find((j) => j.state === "kész" || j.state === "hiba");
+  if (!last) return;
+  const ok = last.state === "kész";
+  const text = ok ? "Az elemzés elkészült." : "Az elemzés hibával leállt.";
+  if (document.hidden) document.title = `${ok ? "✓" : "⚠"} ${document.title.replace(/^[✓⚠] /, "")}`;
+  try {
+    if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification("MouseKinetics Studio", { body: text });
+  } catch (_) { /* notifications unavailable */ }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = document.title.replace(/^[✓⚠] /, ""); });
 
 function renderResults(results) {
   const list = results || [];
@@ -407,6 +428,9 @@ function bindAnalysis() {
     }
   });
   $("btnRun").addEventListener("click", async () => {
+    try {
+      if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+    } catch (_) { /* ignore */ }
     const body = {
       paths: an.items.filter((i) => an.selected.has(i.path)).map((i) => i.path),
       kinds: {

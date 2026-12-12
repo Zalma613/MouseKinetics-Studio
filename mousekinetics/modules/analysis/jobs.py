@@ -53,9 +53,31 @@ class Job:
     log: collections.deque = field(default_factory=lambda: collections.deque(maxlen=400))
     engine: Optional[Engine] = field(default=None, repr=False)  # the engine chosen when the job was queued
 
+    def progress(self) -> dict[str, Any]:
+        """Videos finished so far and an estimate of the time left, from the result folders created since the start.
+
+        The engine opens one ``Egyed_<ID>…`` folder per video when it starts it, so while a job runs the last folder
+        is still being written: ``done`` is the number of folders minus one. The estimate needs one finished video.
+        """
+        total = len(self.videos)
+        if self.state == "kész":
+            return {"done": total, "total": total, "eta_s": 0}
+        if self.state != "fut" or not self.started:
+            return {"done": 0, "total": total, "eta_s": None}
+        try:
+            started = sum(1 for f in self.out_dir.iterdir()
+                          if f.is_dir() and f.name.startswith("Egyed_") and f.stat().st_mtime >= self.started - 1)
+        except OSError:
+            started = 0
+        done = max(0, min(total, started - 1))
+        eta = None
+        if done >= 1:
+            eta = round((time.time() - self.started) / done * (total - done))
+        return {"done": done, "total": total, "eta_s": eta}
+
     def to_json(self) -> dict[str, Any]:
         now = self.ended or (time.time() if self.started else 0.0)
-        return {"id": self.id, "kind": self.kind, "kind_label": KIND_LABELS.get(self.kind, self.kind), "test": self.test,
+        return {"progress": self.progress(), "id": self.id, "kind": self.kind, "kind_label": KIND_LABELS.get(self.kind, self.kind), "test": self.test,
                 "session": self.session, "videos": len(self.videos), "out_dir": str(self.out_dir), "state": self.state,
                 "elapsed_s": round(now - self.started) if self.started else 0, "message": self.message,
                 "returncode": self.returncode, "log": list(self.log)[-80:]}

@@ -75,6 +75,7 @@ function renderReviewHeading() {
 const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
 
 async function loadReviewSubjects() {
+  loadAgreement();
   try {
     const { subjects } = await (await api("/api/review/subjects")).json();
     rv.subjects = subjects;
@@ -680,6 +681,22 @@ function gotoEvent(i) {
   seekReview(e.t - 1.5, (e.end || e.t) + 1.5);
 }
 
+/* B: jump to the undecided event the engine was least sure about (only events that carry a confidence). */
+function gotoLeastConfident() {
+  const evs = reviewEvents();
+  let best = -1;
+  evs.forEach((ev, i) => {
+    if (rv.decisions[ev.id] || ev.conf === null || ev.conf === undefined) return;
+    if (best < 0 || ev.conf < evs[best].conf) best = i;
+  });
+  if (best < 0) {
+    setStatus("stReview", "Nincs döntetlen, megbízhatósággal rendelkező esemény.", "");
+    return;
+  }
+  gotoEvent(best);
+  setStatus("stReview", `Legbizonytalanabb nyitott esemény: ${(evs[best].conf * (evs[best].conf <= 1 ? 100 : 1)).toFixed(0)} %`, "");
+}
+
 function decide(i, v) {
   const e = reviewEvents()[i];
   if (!e) return;
@@ -813,6 +830,9 @@ function onReviewKey(e) {
   } else if (k === "u") {
     e.preventDefault();
     gotoNextUnreviewed();
+  } else if (k === "b") {
+    e.preventDefault();
+    gotoLeastConfident();
   } else if (e.key === "[" || e.key === "]") {
     e.preventDefault();
     gotoSuspect(e.key === "]" ? 1 : -1);
@@ -901,4 +921,32 @@ function bindThreshold() {
     saveThreshold(body, "Mentve. A gyanús mancsbelépéseket mostantól ezzel a küszöbbel jelöli.");
   });
   $("btnThrReset").addEventListener("click", () => saveThreshold({ depth_mm: null, depth_px: null }, "Visszaállítva az alapértelmezett küszöbre."));
+}
+
+/* Agreement between reviewers (Cohen's kappa), shown only when an animal was reviewed by two different people. */
+const KAPPA_WORDS = { poor: "gyenge", slight: "csekély", fair: "mérsékelt", moderate: "közepes", substantial: "jelentős", "almost perfect": "közel tökéletes" };
+
+async function loadAgreement() {
+  const box = $("secAgree");
+  if (!box) return;
+  try {
+    const d = await (await api("/api/review/agreement")).json();
+    box.classList.toggle("hidden", !d.subjects.length);
+    if (!d.subjects.length) return;
+    const o = d.overall;
+    $("agreeSummary").textContent = o.kappa === null
+      ? `${o.n} közös esemény, a kappa nem értelmezhető`
+      : `κ = ${o.kappa.toFixed(2)} (${KAPPA_WORDS[o.label] || o.label}) · ${Math.round(o.observed * 100)} % egyezés · ${o.n} esemény`;
+    const tbody = $("tblAgree").tBodies[0];
+    tbody.innerHTML = "";
+    for (const s of d.subjects) {
+      const diffs = s.differences.map((x) => `${x.t.toFixed(2)} s`).join(", ");
+      const tr = el("tr");
+      for (const text of [s.animal, TEST_LABELS[s.test] || s.test, sessionLabel(s.session), s.reviewers.join(" / "), String(s.n),
+        s.observed === null ? "–" : `${Math.round(s.observed * 100)} %`, s.kappa === null ? "–" : s.kappa.toFixed(2), diffs || "–"]) {
+        tr.appendChild(el("td", { textContent: text }));
+      }
+      tbody.appendChild(tr);
+    }
+  } catch (_) { /* optional card */ }
 }

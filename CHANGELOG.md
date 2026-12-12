@@ -2,6 +2,19 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.18
+- **Next step on the home screen (`app.py`, `nav.js`, `index.html`, `styles.css`)**: a highlighted card works out from the project's state what to do next (enter animals, record, analyse, review, run the statistics, export) and takes you there with one button
+- **Sidebar (`styles.css`, `nav.js`, `main.js`)**: a soft fade at the bottom shows when more steps are scrolled out of view; on lower windows the spacing is tighter so more of the list fits
+- **Empty states with an action (`index.html`)**: lists without data (videos, review, home matrix, animal table, journal) offer a button to the step that fills them
+- **Package install on the Statistics page (`stats.js`, `core.js`, `export.js`)**: missing packages can be installed right there with the same one-click install as in Export; the shared code lives in one function
+- **Agreement between reviewers (`agreement.py`, `review.py`, `app.py`, `review.js`)**: when another person saves an animal's review, the earlier reviewer's decisions are kept; a new card in Review shows Cohen's kappa, the percentage of agreement and the events they judged differently
+- **Effect sizes and test choice in the statistics (`explorer.py`, `stats.js`)**: group comparisons give Hedges' g, paired changes Cohen's dz (both with 95 % CI) and three or more groups eta squared; the chart note says why the parametric or the rank-based test was used (Shapiro-Wilk p)
+- **Analysis progress and notification (`jobs.py`, `analysis.js`)**: a running job shows a progress bar with the videos finished and an estimated time left; when a long analysis ends while the tab is in the background, the title gets a mark and, if allowed, a desktop notification appears
+- **Least certain event first in Review (`review.js`)**: `B` jumps to the undecided event with the lowest confidence (events that carry one, currently the hot plate ones)
+- **Project check on the home screen (`integrity.py`, `app.py`, `nav.js`)**: unreadable project or review files, video folders that are gone and empty result folders are listed with what to do; nothing is repaired silently
+- **Export bundle (`export.py`, `app.py`, `index.html`)**: one ZIP with every export file, the methods paragraph (Hungarian and English) and the log, for archiving or submission
+- **English interface (`i18n_en.js`)**: translations for the new texts
+
 ## v1.8.17
 - **Camera-motion compensation (`calibrate.py`, `calib_link.py`, `ladder_calibrated.py`, `kinematics.py`, `pose.js`)**: the ladder markers are followed through every calibrated video; if the camera moved during the recording (by more than 2 mm at the ladder), the moment of the move is found to 0.1 s and each still piece gets its own homography. Fault positions, the body path and the body-position (pose) measures are converted with the homography of the moment they were seen, instead of one for the whole video. The start and goal gates the engine times the runs with still come from one homography
 - **Lens distortion correction (`lens.py`, `calibrate.py`, `calib_link.py`, `ladder_calibrated.py`, `kinematics.py`, `pose.js`, Calibration page)**: an optional one-time measurement per camera and resolution from a short video of a printed ChArUco board (*Download board (PDF)* → *Measure the lens*). With a profile, every marker corner and tracked point is straightened before the millimetre conversion, and the rungs drawn on the calibration frame follow the bent picture. The profile is stored in `kalibracio/lencse/profilok.json` and used for every video of the same resolution; the calibration facts show whether it was applied

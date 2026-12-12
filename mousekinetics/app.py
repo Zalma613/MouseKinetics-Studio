@@ -16,10 +16,12 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from . import __version__
 from .core import audit, dialogs
 from .core import backup as bk
+from .core import integrity
 from .core import settings as ana_settings
 from .core import updater as upd_mod
 from .core.animals import (
@@ -61,7 +63,7 @@ from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, ma
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
-from .modules.review import pose_ai, pose_train, review, thresholds
+from .modules.review import agreement, pose_ai, pose_train, review, thresholds
 from .modules.stats import explorer as st_exp
 from .modules.stats import quality_check as st_qc
 from .modules.stats import rung_profile as st_rung
@@ -342,6 +344,11 @@ def _subject_is_reviewed(s: dict[str, Any]) -> bool:
     return bool(folder and (Path(folder) / review.REVIEW_FILE).is_file())
 
 
+@app.get("/api/project/integrity")
+def project_integrity() -> dict[str, Any]:
+    return {"issues": integrity.check(_project())}
+
+
 @app.get("/api/home/summary")
 def home_summary() -> dict[str, Any]:
     with _LOCK:
@@ -349,7 +356,7 @@ def home_summary() -> dict[str, Any]:
     if p is None:
         return {
             "open": False, "animals": 0, "recordings": 0, "analyzed": 0,
-            "reviewed": 0, "calibrations": 0, "active_jobs": 0, "steps": {},
+            "reviewed": 0, "unreviewed": 0, "calibrations": 0, "active_jobs": 0, "steps": {},
         }
     _, rows = p.animals()
     animals_n = len(included(rows))
@@ -383,6 +390,7 @@ def home_summary() -> dict[str, Any]:
         "recordings": rec_n,
         "analyzed": ana_n,
         "reviewed": rev_n,
+        "unreviewed": len(rev_subs) - rev_n,
         "calibrations": calibs,
         "active_jobs": active_jobs,
         "steps": steps,
@@ -1575,6 +1583,11 @@ def _review_detail(p: Project, folder: str) -> dict[str, Any]:
     return d
 
 
+@app.get("/api/review/agreement")
+def review_agreement() -> dict[str, Any]:
+    return agreement.compute(_project())
+
+
 @app.get("/api/review/subject")
 def review_subject(folder: str) -> dict[str, Any]:
     return _review_detail(_project(), folder)
@@ -2356,6 +2369,18 @@ def export_status() -> dict[str, Any]:
     if st["state"] != "fut":
         out["files"] = ex_mod.files(_project())
     return out
+
+
+@app.get("/api/export/bundle")
+def export_bundle() -> FileResponse:
+    p = _project()
+    try:
+        tmp = ex_mod.bundle(p)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    name = f"{p.code}_export_{dt.date.today().isoformat()}.zip"
+    return FileResponse(tmp, media_type="application/zip", filename=name, content_disposition_type="attachment",
+                        background=BackgroundTask(tmp.unlink, missing_ok=True))
 
 
 @app.get("/api/export/file")

@@ -165,6 +165,7 @@ def load_decisions(folder: Path) -> dict[str, Any]:
     d.setdefault("added", [])
     d.setdefault("types", {})
     d.setdefault("hotpad_endpoint", None)
+    d.setdefault("rounds", [])
     return d
 
 
@@ -319,7 +320,15 @@ def save_decisions(
                      "note": str(a.get("note") or "")[:200]})
     adds.sort(key=lambda x: x["t"])
     prev = load_decisions(f)
-    data = {"decisions": clean, "added": adds, "types": clean_types, "reviewer": reviewer[:80],
+    # When another person saves, the previous reviewer's decisions are kept as a round of their own, so the
+    # agreement between reviewers can be computed later (the active decisions are always the latest save).
+    rounds = list(prev.get("rounds") or [])
+    prev_name = str(prev.get("reviewer") or "").strip()
+    if prev_name and reviewer.strip() and prev_name.lower() != reviewer.strip().lower() and (prev["decisions"] or prev["added"]):
+        rounds.append({"reviewer": prev_name, "updated": prev.get("updated", ""), "decisions": prev["decisions"],
+                       "types": prev["types"], "added": prev["added"]})
+        rounds = rounds[-10:]
+    data = {"decisions": clean, "rounds": rounds, "added": adds, "types": clean_types, "reviewer": reviewer[:80],
             "blind": bool(blind or prev.get("blind")), "hotpad_endpoint": prev.get("hotpad_endpoint"),
             "updated": dt.datetime.now().isoformat(timespec="seconds")}
     atomic_write_text(f / REVIEW_FILE, json.dumps(data, ensure_ascii=False, indent=2))
