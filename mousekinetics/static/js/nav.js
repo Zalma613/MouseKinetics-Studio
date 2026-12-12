@@ -80,7 +80,7 @@ function renderSuggestedList(container, projects) {
     if (isCand && proj.signals && proj.signals.length) metaParts.push(proj.signals.slice(0, 3).join(", "));
     const btn = el("button", {
       type: "button",
-      className: "btn btn-quiet",
+      className: "btn",
       textContent: isCand ? "Projektként megnyitás" : "Megnyitás",
     });
     btn.addEventListener("click", async () => {

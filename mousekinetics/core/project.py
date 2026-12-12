@@ -29,6 +29,7 @@ ANIMALS_FILE = "allatok.csv"
 LADDER_MODEL_FILE = "letramodell.json"
 CALIB_DIR = "kalibracio"
 _VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".mts", ".m2ts"}
+_BACKUP_INFO_FILE = "_mentes.json"  # marks a backup copy of a project (core/backup.py INFO_FILE)
 _SKIP_DIRS = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", "Library", "Applications",
     "AppData", "Windows", "Program Files", "Program Files (x86)", "mousekinetics",
@@ -336,6 +337,8 @@ def discover_projects(
         visited.add(key)
         if cur.name.startswith(".") or cur.name in _SKIP_DIRS or _is_code_repo(cur):
             continue
+        if (cur / _BACKUP_INFO_FILE).is_file():
+            continue  # a backup copy (backup.INFO_FILE): opening it would make the backup the working project
 
         if key not in found:
             info = detect_project_folder(cur)
