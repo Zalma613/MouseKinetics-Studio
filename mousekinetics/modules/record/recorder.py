@@ -229,8 +229,14 @@ class PhoneSource:
         self.height = 0
         self.requested_fps = 60.0
         self._released = False
+        self._seq: Optional[int] = None
 
-    def push(self, jpeg: bytes) -> bool:
+    def push(self, jpeg: bytes, seq: Optional[int] = None) -> bool:
+        if seq is not None:
+            with self._lock:
+                if self._seq is not None and 0 < self._seq - seq < 1000:
+                    return True  # an older frame that finished encoding late: skip it
+                self._seq = seq
         arr = np.frombuffer(jpeg, np.uint8)
         frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         if frame is None:
@@ -246,6 +252,10 @@ class PhoneSource:
             del self._times[:-60]
         self._evt.set()
         return True
+
+    def new_connection(self) -> None:
+        with self._lock:
+            self._seq = None
 
     @property
     def connected(self) -> bool:

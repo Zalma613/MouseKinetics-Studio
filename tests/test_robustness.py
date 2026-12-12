@@ -361,6 +361,14 @@ class TestPhoneSource(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(frame.shape, (48, 64, 3))
         self.assertAlmostEqual(src.fps, 100.0, delta=1.0)
+        src.new_connection()
+        self.assertTrue(src.push(buf.tobytes(), 5))
+        n = len(src._times)
+        self.assertTrue(src.push(buf.tobytes(), 4))  # a late frame is skipped, not an error
+        self.assertEqual(len(src._times), n)
+        src.new_connection()
+        self.assertTrue(src.push(buf.tobytes(), 0))  # a new connection counts again from the start
+        self.assertEqual(len(src._times), n + 1)
 
     def test_phone_feed_websocket(self):
         import cv2
@@ -373,7 +381,7 @@ class TestPhoneSource(unittest.TestCase):
         client = TestClient(appmod.app)
         with client.websocket_connect("/api/record/phone-feed") as ws:
             for _ in range(3):
-                ws.send_bytes(buf.tobytes())
+                ws.send_bytes((7).to_bytes(4, "big") + buf.tobytes())
         st = client.get("/api/record/phone-status").json()
         self.assertTrue(st["connected"])
         self.assertEqual((st["width"], st["height"]), (64, 48))

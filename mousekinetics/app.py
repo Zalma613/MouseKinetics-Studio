@@ -986,14 +986,16 @@ def _make_source(index: int, width: int, height: int, fps: float):
 async def record_phone_feed(ws: WebSocket) -> None:
     """The phone's browser sends one JPEG per message; the newest one is the camera picture."""
     await ws.accept()
+    _PHONE.new_connection()
     try:
         while True:
             msg = await ws.receive()
             if msg.get("type") == "websocket.disconnect":
                 break
             data = msg.get("bytes")
-            if data:
-                await asyncio.to_thread(_PHONE.push, data)
+            if data and len(data) > 4:
+                seq = int.from_bytes(data[:4], "big")  # numbered by the phone, so late frames can be dropped
+                await asyncio.to_thread(_PHONE.push, data[4:], seq)
     except WebSocketDisconnect:
         pass
 

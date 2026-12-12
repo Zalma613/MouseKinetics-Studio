@@ -11,25 +11,48 @@ function startPhoneFeed() {
   const v = $("vidRemLive");
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/api/record/phone-feed`);
+  ws.binaryType = "arraybuffer";
   phoneLive.ws = ws;
   const canvas = phoneLive.canvas || document.createElement("canvas");
   phoneLive.canvas = canvas;
   const ctx = canvas.getContext("2d", { alpha: false });
+  let seq = 0;
+  let inflight = 0;
+  let sent = 0;
+  let encMs = 0;
+  let t0 = performance.now();
   const tick = () => {
     if (phoneLive.ws !== ws) return;
-    if (ws.readyState === 1 && $("chkRemLiveSend").checked && v.videoWidth && ws.bufferedAmount < 600000 && !phoneLive.sending) {
-      const scale = Math.min(1, 1280 / v.videoWidth);
-      canvas.width = Math.round(v.videoWidth * scale);
-      canvas.height = Math.round(v.videoHeight * scale);
-      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-      phoneLive.sending = true;
-      canvas.toBlob((b) => {
-        phoneLive.sending = false;
-        if (b && ws.readyState === 1) ws.send(b);
-      }, "image/jpeg", 0.8);
+    // up to three frames are encoded at once, because the JPEG encoder is the slow part on a phone
+    if (ws.readyState === 1 && $("chkRemLiveSend").checked && v.videoWidth && ws.bufferedAmount < 800000 && inflight < 3) {
+      const maxW = Number($("selRemLiveW").value) || 960;
+      const scale = Math.min(1, maxW / v.videoWidth);
+      const w = Math.round(v.videoWidth * scale);
+      const h = Math.round(v.videoHeight * scale);
+      if (canvas.width !== w) { canvas.width = w; canvas.height = h; }
+      ctx.drawImage(v, 0, 0, w, h);
+      const my = seq++;
+      const started = performance.now();
+      inflight += 1;
+      canvas.toBlob(async (b) => {
+        inflight -= 1;
+        if (!b || ws.readyState !== 1) return;
+        const body = await b.arrayBuffer();
+        const out = new Uint8Array(4 + body.byteLength);
+        new DataView(out.buffer).setUint32(0, my);
+        out.set(new Uint8Array(body), 4);
+        if (ws.readyState === 1) ws.send(out);
+        sent += 1;
+        encMs += performance.now() - started;
+        const now = performance.now();
+        if (now - t0 > 2000) {
+          $("remLiveStat").textContent = `Küldés: ${(sent * 1000 / (now - t0)).toFixed(0)} kép/s, kódolás ${(encMs / sent).toFixed(0)} ms/kép, ${Math.round(body.byteLength / 1024)} KB/kép`;
+          sent = 0; encMs = 0; t0 = now;
+        }
+      }, "image/jpeg", 0.7);
     }
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick);
-    else phoneLive.sendTimer = setTimeout(tick, 16);
+    else phoneLive.sendTimer = setTimeout(tick, 8);
   };
   ws.onopen = () => tick();
 }
@@ -67,6 +90,7 @@ function bindPhoneLive() {
       $("vidRemLive").classList.add("hidden");
       $("btnRemLiveRec").classList.add("hidden");
       $("lblRemLiveSend").classList.add("hidden");
+      $("lblRemLiveW").classList.add("hidden");
       stopPhoneFeed();
       setLabel(btn, "Élő kamera a böngészőből (kísérleti)");
       return;
@@ -86,6 +110,7 @@ function bindPhoneLive() {
         (fps && fps < 55 ? " (a böngésző nem adott 60 fps-et; 60 fps-hez használd a Kamera appot)" : "");
       $("btnRemLiveRec").classList.remove("hidden");
       $("lblRemLiveSend").classList.remove("hidden");
+      $("lblRemLiveW").classList.remove("hidden");
       startPhoneFeed();
       setLabel(btn, "Élő kamera kikapcsolása");
     } catch (err) {
