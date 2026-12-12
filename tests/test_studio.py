@@ -460,6 +460,11 @@ class TestApi(unittest.TestCase):
         home_html = self.client.get("/").text
         self.assertIn("pwaInstallBanner", home_html)
         self.assertIn("dlgPwaGuide", home_html)
+        # every UI file URL carries the version, and the browser revalidates, so an update never mixes old and new files
+        self.assertIn(f'href="/static/styles.css?v={__version__}"', home_html)
+        self.assertIn(f'src="/static/js/main.js?v={__version__}"', home_html)
+        self.assertEqual(self.client.get("/").headers["cache-control"], "no-cache")
+        self.assertEqual(self.client.get("/static/styles.css").headers["cache-control"], "no-cache")
         svg = self.client.get("/api/prep/card-preview.svg", params={"animal": "X1", "group": "X", "test": "letra", "session": "Zaro"})
         self.assertEqual(svg.headers["content-type"], "image/svg+xml")
         self.assertIn(">X1<", svg.text)

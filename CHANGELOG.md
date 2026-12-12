@@ -3,6 +3,8 @@
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
 ## Unreleased
+- **Fix: after an update the browser could mix new and old UI files (`app.py`)**: the page now loads its stylesheet and scripts with the version in the URL and every UI file is revalidated (`Cache-Control: no-cache`), so panels no longer slide over each other and new settings such as the layout skins take effect right after an update
+- **Layout fixes (`styles.css`, `index.html`)**: the *Clinical* skin's top bar wraps the steps onto their own row instead of hiding them behind an invisible scrollbar; the API key field in Settings is styled like the other fields; spacing under *Find cameras* in Recording; the note under the Statistics data table sits below the table instead of inside its border; page headers with an opened guide keep their buttons beside the title
 - **Animal table import fixes (`animals.py`)**: rows with more cells than the header no longer crash the import; the delimiter is chosen from the header row, so notes with commas keep a `;` table intact; a BOM or blank lines above the header are tolerated
 - **Correct "analysed" status per trial (`inventory.py`)**: a second trial's results (`Egyed_<ID>_p2_…`) no longer mark the first trial as analysed; result folders are listed once per scan instead of once per video
 - **Analysis queue robustness (`jobs.py`)**: a job queued at the moment the worker finished no longer waits forever; an unexpected error ends the job with a message instead of leaving the queue busy (which blocked updates and package installs); stopping a job while it is staged or looking for calibrations starts no engine process; every job keeps the engine chosen when it was queued
