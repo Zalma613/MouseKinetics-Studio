@@ -39,7 +39,7 @@ Download the installer of the newest release from the [Releases](../../releases)
 
 Both bring their own Python. The analysis packages (PyTorch, Ultralytics, …, about 1–2 GB) are installed on first
 use with the one-click install in the Elemzés step. The installers are built by `.github/workflows/release.yml`
-(`packaging/`) for every release tag.
+(`packaging/`) for every new version on main or release tag; the release goes public once both are attached.
 
 ## Run from source
 

@@ -486,6 +486,7 @@ function renderPoseSuspects() {
     if (!s.matched) {
       const add = el("button", { type: "button", className: "btn", textContent: "+ Hozzáadás" });
       add.addEventListener("click", () => {
+        pushUndo();
         rv.added.push({ t: s.t, run: s.run || 0, code: s.code, note: `${s.label} (${s.depth} ${s.unit})` });
         rv.added.sort((a, b) => a.t - b.t);
         s.matched = true;
@@ -723,7 +724,7 @@ async function savePoseModel(kind, path) {
 }
 
 async function loadPoseTrainStatus() {
-  if (!st.project) return;
+  if (!state.project) return;
   try {
     const t = await (await api("/api/review/pose/train")).json();
     const kind = (ps.data && ps.data.mode === "hotpad") || (rv.cur && rv.cur.test === "hotpad") ? "hotpad" : "ladder";
@@ -1011,7 +1012,7 @@ function bindPose() {
   $("btnPoseSave").addEventListener("click", () => {
     $("cnvReplay").toBlob((b) => {
       if (!b) return;
-      const a = el("a", { href: URL.createObjectURL(b), download: `${rv.cur.animal}_${rv.cur.session}_reconstruction.png` });
+      const a = el("a", { href: URL.createObjectURL(b), download: rv.blind ? `vak_${blindCode(rv.cur.folder)}_reconstruction.png` : `${rv.cur.animal}_${rv.cur.session}_reconstruction.png` });
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1116,6 +1117,14 @@ function bindReview() {
   for (const id of ["selRevTest", "selRevSession", "selRevState"]) $(id).addEventListener("change", renderReviewSubjects);
   try { $("inpReviewer").value = localStorage.getItem("mks-reviewer") || ""; } catch (_) { /* storage unavailable */ }
   $("inpReviewer").addEventListener("input", saveReview);
+  try {
+    rv.blindCodes = JSON.parse(sessionStorage.getItem("mks-review-blind-codes") || "{}") || {};
+    rv.blind = localStorage.getItem("mks-review-blind") === "1";
+  } catch (_) { /* storage unavailable */ }
+  if ($("chkRevBlind")) {
+    $("chkRevBlind").addEventListener("change", () => setReviewBlind($("chkRevBlind").checked));
+    setReviewBlind(rv.blind);
+  }
   const v = $("vidReview");
   v.addEventListener("timeupdate", () => {
     if (rv.stopAt !== null && v.currentTime >= rv.stopAt) {

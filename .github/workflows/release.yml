@@ -15,6 +15,12 @@ on:
 permissions:
   contents: write
 
+# A version commit pushed together with its tag starts two runs for the same commit. Queue them instead of letting
+# both build and upload over each other; the second one sees the finished release and skips.
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -34,17 +40,20 @@ jobs:
           INPUT_TAG: ${{ inputs.release_tag }}
         run: |
           VER=$(python -c 'import re; print(re.search(r"__version__\s*=\s*\"([^\"]+)\"", open("mousekinetics/__init__.py").read()).group(1))')
-          SHOULD="false"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${INPUT_TAG:-v${VER}}"
-            SHOULD="true"
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${{ github.ref_name }}"
-            SHOULD="true"
           else
             TAG="v${VER}"
-            if ! gh release view "${TAG}" >/dev/null 2>&1; then
-              SHOULD="true"
+          fi
+
+          # Build unless the release already carries both installers (a manual run always rebuilds).
+          SHOULD="true"
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && gh release view "${TAG}" >/dev/null 2>&1; then
+            ASSETS=$(gh release view "${TAG}" --json assets --jq '.assets[].name')
+            if grep -q '\.dmg$' <<<"${ASSETS}" && grep -q '\.exe$' <<<"${ASSETS}"; then
+              SHOULD="false"
             fi
           fi
 
@@ -59,9 +68,9 @@ jobs:
           pathlib.Path("/tmp/release_notes.md").write_text(notes, encoding="utf-8")
           PY
             if [ -s /tmp/release_notes.md ]; then
-              gh release create "${TAG}" --target "${GITHUB_SHA}" --title "MouseKinetics Studio ${TAG}" --latest --notes-file /tmp/release_notes.md
+              gh release create "${TAG}" --target "${GITHUB_SHA}" --title "MouseKinetics Studio ${TAG}" --draft --notes-file /tmp/release_notes.md
             else
-              gh release create "${TAG}" --target "${GITHUB_SHA}" --title "MouseKinetics Studio ${TAG}" --latest --generate-notes
+              gh release create "${TAG}" --target "${GITHUB_SHA}" --title "MouseKinetics Studio ${TAG}" --draft --generate-notes
             fi
           fi
 
@@ -118,3 +127,22 @@ jobs:
         with:
           name: windows-setup
           path: dist/*.exe
+
+  publish:
+    # The release is created as a draft so the in-app updater (releases/latest) never sees a version without its
+    # installers. Publish it only once both are attached.
+    needs: [prepare, macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if [ "$(gh release view "${TARGET_TAG}" --json isDraft --jq .isDraft)" = "true" ]; then
+            gh release edit "${TARGET_TAG}" --draft=false --latest
+          else
+            echo "${TARGET_TAG} is already published; leaving it as it is."
+          fi

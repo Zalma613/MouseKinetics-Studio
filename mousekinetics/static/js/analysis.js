@@ -418,6 +418,7 @@ function bindAnalysis() {
       beep_freq_min: Number($("inpBeepFreqMin") && $("inpBeepFreqMin").value) || 800,
       beep_freq_max: Number($("inpBeepFreqMax") && $("inpBeepFreqMax").value) || 6000,
       beep_min_snr: Number($("inpBeepMinSnr") && $("inpBeepMinSnr").value) || 12,
+      cfr: !$("chkCfr") || $("chkCfr").checked,
     };
     try {
       const r = await (await api("/api/analysis/run", { method: "POST", body: JSON.stringify(body) })).json();

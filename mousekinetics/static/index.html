@@ -1022,6 +1022,10 @@
                 <label for="inpScoreCap">Hotpad: pontozás felső határa (s)</label>
                 <input type="number" id="inpScoreCap" min="0" max="600" step="1" value="20">
               </div>
+              <div class="field">
+                <label><input type="checkbox" id="chkCfr" checked> Változó képkockasebesség javítása</label>
+                <span class="hint">A telefonos felvételek képkockasebessége ingadozhat. Ilyenkor az elemzés egy állandó képkockasebességű másolaton fut, így az események ideje pontos marad. Az eredeti fájl nem változik.</span>
+              </div>
             </div>
             <details class="sub-fold hidden" id="foldBeepOpts" style="margin-top: var(--s3)">
               <summary>Csippanás-észlelés beállításai (hangsáv)</summary>
@@ -1156,6 +1160,10 @@
                   <option value="open">Van ellenőrizetlen esemény</option>
                   <option value="done">Kész</option>
                 </select>
+              </div>
+              <div class="field">
+                <label><input type="checkbox" id="chkRevBlind"> Vak átnézés</label>
+                <span class="hint">Elrejti az állat azonosítóját és a mérési alkalmat, és véletlen sorrendben, kóddal mutatja a felvételeket. A jegyzőkönyvbe és a módszertani bekezdésbe is bekerül.</span>
               </div>
             </div>
             <details class="sub-fold" id="foldPoseBatch" style="margin-bottom: var(--s3)">
@@ -1404,7 +1412,7 @@
                     </div>
                   </details>
                 </div>
-                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · [ ]: gyanús pont · , .: képkocka · P: póz ki/be · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · ?: súgó</p>
+                <p class="keys">J: valódi · N: nem · ← →: előző / következő esemény · U: köv. nyitott · [ ]: gyanús pont · , .: képkocka · P: póz ki/be · 1–4: sebesség · Shift+←/→: másik állat · Szóköz: lejátszás · S: kézi esemény · F / H: mellső / hátsó lábhiba · Ctrl+Z: visszavonás · ?: súgó</p>
               </div>
               <div class="review-side">
             <div class="table-wrap">
@@ -2183,6 +2191,8 @@
       <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Sebesség: 0,25× / 0,5× / 1× / 2×</dd>
       <dt><kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd></dt><dd>Előző / következő állat a listából</dd>
       <dt><kbd>S</kbd></dt><dd>Kimaradt esemény felvétele az aktuális időnél</dd>
+      <dt><kbd>F</kbd> / <kbd>H</kbd></dt><dd>Kimaradt mellső / hátsó lábhiba az aktuális időnél (létra)</dd>
+      <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd></dt><dd>Az utolsó döntés vagy hozzáadás visszavonása</dd>
       <dt><kbd>?</kbd></dt><dd>Gyorsbillentyű-súgó megnyitása / bezárása</dd>
     </dl>
   </dialog>
