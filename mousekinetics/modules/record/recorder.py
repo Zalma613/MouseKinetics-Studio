@@ -230,6 +230,8 @@ class PhoneSource:
         self.requested_fps = 60.0
         self._released = False
         self._seq: Optional[int] = None
+        self.local_record = True  # the phone records the video itself; the computer only sends start/stop
+        self._cmds: list[dict[str, Any]] = []
 
     def push(self, jpeg: bytes, seq: Optional[int] = None) -> bool:
         if seq is not None:
@@ -252,6 +254,15 @@ class PhoneSource:
             del self._times[:-60]
         self._evt.set()
         return True
+
+    def command(self, cmd: dict[str, Any]) -> None:
+        with self._lock:
+            self._cmds.append(cmd)
+
+    def take_commands(self) -> list[dict[str, Any]]:
+        with self._lock:
+            out, self._cmds = self._cmds, []
+        return out
 
     def new_connection(self) -> None:
         with self._lock:
@@ -428,6 +439,16 @@ class Recording:
     fps_real: float = 0.0  # frames actually captured per second during the recording
 
 
+class _NullWriter:
+    """Stands in for the video writer when the phone records the file itself."""
+
+    def write(self, frame: Any) -> None:
+        pass
+
+    def release(self) -> None:
+        pass
+
+
 @dataclass
 class _Active:
     rec: Recording
@@ -437,6 +458,7 @@ class _Active:
     t0: float
     last_card_seen: float
     card_left: bool = False
+    local: bool = False  # the phone records and uploads this file
     t_first: Optional[float] = None  # arrival of the first / last written frame (monotonic)
     t_last: Optional[float] = None
 
@@ -719,11 +741,16 @@ class Recorder:
             self.message = "Nincs kép a kamerából."
             return
         path = self._next_name(animal, test, session)
-        writer = self._open_writer(path, (frame.shape[1], frame.shape[0]))
+        local = bool(getattr(self.source, "local_record", False))
+        if local:  # the phone films at its own full frame rate and uploads the file when we stop
+            writer: Any = _NullWriter()
+            self.source.command({"cmd": "start", "file": path.name, "animal": animal, "test": test, "session": session})
+        else:
+            writer = self._open_writer(path, (frame.shape[1], frame.shape[0]))
         rec = Recording(file=str(path.relative_to(self.settings.folder)), animal=animal, test=test, session=session,
                         trigger=trigger, started=dt.datetime.now().isoformat(timespec="seconds"),
-                        fps_file=round(float(self.fps), 3))  # the rate _open_writer gave the file
-        self.active = _Active(rec, writer, path, payload, now, now)
+                        fps_file=0.0 if local else round(float(self.fps), 3))  # the rate _open_writer gave the file
+        self.active = _Active(rec, writer, path, payload, now, now, local=local)
         self.quality.start_recording()
         self.live_analyzer.reset_recording()
         self.state = "recording"
@@ -737,13 +764,17 @@ class Recorder:
         a.rec.stop_reason = reason
         a.rec.seconds = round(a.rec.seconds, 2)
         a.rec.quality = self.quality.recording_summary()
-        a.rec.fps_real, fps_warn = frame_rate_check(a.rec.frames, a.t_first, a.t_last, a.rec.fps_file)
-        if fps_warn:
-            a.rec.quality = "; ".join(x for x in (a.rec.quality, fps_warn) if x)
+        if a.local:
+            self.source.command({"cmd": "stop"})
+            a.rec.quality = "; ".join(x for x in (a.rec.quality, "a telefon helyben rögzítette, a fájl feltöltés után jelenik meg") if x)
+        else:
+            a.rec.fps_real, fps_warn = frame_rate_check(a.rec.frames, a.t_first, a.t_last, a.rec.fps_file)
+            if fps_warn:
+                a.rec.quality = "; ".join(x for x in (a.rec.quality, fps_warn) if x)
         self.history.insert(0, a.rec)
         self._append_log(a.rec)
         threading.Thread(target=self._audit, args=(a.rec, a.path), daemon=True).start()
-        if self.settings.auto_analyze and self.settings.on_recording_saved is not None:
+        if self.settings.auto_analyze and self.settings.on_recording_saved is not None and not a.local:
             threading.Thread(target=self._trigger_auto_analysis, args=(a.rec, a.path), daemon=True).start()
         self.active = None
         if self.source is not None:

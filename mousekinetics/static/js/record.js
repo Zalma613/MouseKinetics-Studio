@@ -3,7 +3,7 @@
 "use strict";
 
 /* ---------------------------------------------------------------- phone browser as a live camera */
-const phoneLive = { stream: null, rec: null, chunks: [], started: 0, ws: null, sendTimer: 0, canvas: null, sending: false };
+const phoneLive = { stream: null, rec: null, chunks: [], started: 0, ws: null, sendTimer: 0, canvas: null, sending: false, local: null };
 
 // Sends the live picture to the computer as JPEG frames, so the Recording page can use the phone as its camera.
 function startPhoneFeed() {
@@ -12,6 +12,10 @@ function startPhoneFeed() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/api/record/phone-feed`);
   ws.binaryType = "arraybuffer";
+  ws.onmessage = (e) => {
+    if (typeof e.data !== "string") return;
+    try { phoneLocalCommand(JSON.parse(e.data)); } catch (_) { /* not a command */ }
+  };
   phoneLive.ws = ws;
   const canvas = phoneLive.canvas || document.createElement("canvas");
   phoneLive.canvas = canvas;
@@ -55,6 +59,42 @@ function startPhoneFeed() {
     else phoneLive.sendTimer = setTimeout(tick, 8);
   };
   ws.onopen = () => tick();
+}
+
+async function uploadPhoneVideo(blob, name, animal, test, session) {
+  setStatus("stRem", `Feltöltés: ${name} (${Math.round(blob.size / 1048576)} MB)…`);
+  try {
+    const q = new URLSearchParams({ filename: name, test: test || "", session: session || "", animal: animal || "" }).toString();
+    const res = await fetch(`/api/analysis/import-video?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
+    const data = await res.json();
+    setStatus("stRem", `Mentve: ${data.file}`, "ok");
+  } catch (err) {
+    setStatus("stRem", err.message, "error");
+  }
+}
+
+// The computer starts and stops a recording (ID card, button); the phone films it at its own full frame rate and uploads it.
+function phoneLocalCommand(cmd) {
+  if (cmd.cmd === "start") {
+    if (!phoneLive.stream || typeof MediaRecorder === "undefined") return;
+    if (phoneLive.local && phoneLive.local.rec.state === "recording") phoneLive.local.rec.stop();
+    const mime = phoneLiveMime();
+    const rec = new MediaRecorder(phoneLive.stream, mime ? { mimeType: mime, videoBitsPerSecond: 16000000 } : {});
+    const job = { rec, chunks: [], meta: cmd, mime: rec.mimeType || mime || "video/mp4" };
+    phoneLive.local = job;
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) job.chunks.push(e.data); };
+    rec.onstop = () => {
+      const ext = job.mime.includes("webm") ? "webm" : "mp4";
+      const stem = String(job.meta.file || "felvetel").replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_.-]/g, "_");
+      uploadPhoneVideo(new Blob(job.chunks, { type: job.mime }), `${stem}.${ext}`, job.meta.animal, job.meta.test, job.meta.session);
+      if (phoneLive.local === job) phoneLive.local = null;
+    };
+    rec.start(1000);
+    setStatus("stRem", `A telefon felvesz: ${cmd.animal || ""}`);
+  } else if (cmd.cmd === "stop" && phoneLive.local && phoneLive.local.rec.state === "recording") {
+    phoneLive.local.rec.stop();
+  }
 }
 
 function stopPhoneFeed() {
@@ -140,18 +180,7 @@ function bindPhoneLive() {
       const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
       const animal = $("selRemAnimal").value || "ismeretlen";
       const name = `${animal}_${stamp}.${ext}`.replace(/[^A-Za-z0-9_.-]/g, "_");
-      setStatus("stRem", `Feltöltés: ${name} (${Math.round(blob.size / 1048576)} MB)…`);
-      try {
-        const q = new URLSearchParams({
-          filename: name, test: $("selRemTest").value || "", session: $("selRemSession").value || "", animal: $("selRemAnimal").value || "",
-        }).toString();
-        const res = await fetch(`/api/analysis/import-video?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
-        const data = await res.json();
-        setStatus("stRem", `Mentve: ${data.file}`, "ok");
-      } catch (err) {
-        setStatus("stRem", err.message, "error");
-      }
+      await uploadPhoneVideo(blob, name, animal, $("selRemTest").value, $("selRemSession").value);
     };
     rec.start(1000);
     setLabel(b, "■ Felvétel leállítása");

@@ -984,9 +984,19 @@ def _make_source(index: int, width: int, height: int, fps: float):
 
 @app.websocket("/api/record/phone-feed")
 async def record_phone_feed(ws: WebSocket) -> None:
-    """The phone's browser sends one JPEG per message; the newest one is the camera picture."""
+    """The phone's browser sends one JPEG per message; the newest one is the camera picture.
+
+    The computer answers with start/stop commands, so the phone can film the recording itself."""
     await ws.accept()
     _PHONE.new_connection()
+
+    async def send_commands() -> None:
+        while True:
+            await asyncio.sleep(0.05)
+            for cmd in _PHONE.take_commands():
+                await ws.send_json(cmd)
+
+    sender = asyncio.create_task(send_commands())
     try:
         while True:
             msg = await ws.receive()
@@ -998,6 +1008,8 @@ async def record_phone_feed(ws: WebSocket) -> None:
                 await asyncio.to_thread(_PHONE.push, data[4:], seq)
     except WebSocketDisconnect:
         pass
+    finally:
+        sender.cancel()
 
 
 @app.get("/api/record/phone-status")

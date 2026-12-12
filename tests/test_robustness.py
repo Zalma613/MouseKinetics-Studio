@@ -312,9 +312,6 @@ class TestFrameRateCheck(_Tmp):
         self.assertIn("Valós képsebesség", log)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestTlsCert(unittest.TestCase):
     def test_self_signed_cert_per_ip(self):
@@ -382,8 +379,50 @@ class TestPhoneSource(unittest.TestCase):
         with client.websocket_connect("/api/record/phone-feed") as ws:
             for _ in range(3):
                 ws.send_bytes((7).to_bytes(4, "big") + buf.tobytes())
+            appmod._PHONE.command({"cmd": "stop"})
+            self.assertEqual(ws.receive_json(), {"cmd": "stop"})  # the computer's commands reach the phone
         st = client.get("/api/record/phone-status").json()
         self.assertTrue(st["connected"])
         self.assertEqual((st["width"], st["height"]), (64, 48))
         r = client.post("/api/record/camera", json={"index": 99})
         self.assertIn(r.status_code, (200, 409))  # 409 only because no project is open here
+
+
+class TestPhoneLocalRecording(_Tmp):
+    def test_recording_on_a_phone_source_is_a_command_not_a_file(self) -> None:
+        from mousekinetics.modules.record import recorder as rec  # noqa: PLC0415
+
+        class Phone(rec.SyntheticSource):
+            local_record = True
+
+            def __post_init__(self) -> None:
+                self.cmds: list[dict] = []
+
+            def command(self, cmd: dict) -> None:
+                self.cmds.append(cmd)
+
+        src = Phone(rate=25.0)
+        src.cmds = []
+        r = rec.Recorder(rec.RecSettings("EXP3", self.tmp), lambda s: self.tmp / "felvetelek" / s)
+        r.start(src)
+        try:
+            for _ in range(100):
+                if r.latest is not None:
+                    break
+                time.sleep(0.02)
+            r.manual_start("A1", "letra", "t0")
+            time.sleep(0.3)
+            r.stop_recording()
+        finally:
+            r.stop_camera()
+        self.assertEqual([c["cmd"] for c in src.cmds], ["start", "stop"])
+        self.assertEqual(src.cmds[0]["animal"], "A1")
+        self.assertTrue(src.cmds[0]["file"].endswith(".mp4"))
+        self.assertEqual(list((self.tmp / "felvetelek").rglob("*.mp4")), [])  # the phone uploads the file later
+        done = r.history[0]
+        self.assertEqual(done.fps_file, 0.0)
+        self.assertIn("telefon", done.quality)
+
+
+if __name__ == "__main__":
+    unittest.main()
