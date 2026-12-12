@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.9
+- **Phone browser as the program's camera (`recorder.py`, `app.py`, `record.js`, `index.html`, `i18n_en.js`)**: the live camera of the phone's browser can now send its picture to the computer (a tick box, on by default, under the live view). On the Recording page *Find cameras* then lists *Phone (browser)*; choosing it makes the phone the camera of the whole page, so the live view, ID-card start, the image check, live analysis and automatic recording work with it like with any other camera. The phone sends up to 1280 px wide JPEG frames, the recording is saved at the frame rate actually received, and the existing frame-rate check warns when it differs from the file's. The phone's own *Start recording* button (uploads the phone's video file) is unchanged. New dependency `websockets`
+
 ## v1.10.8
 - **Live phone camera in the browser, experimental (`tlscert.py`, `launcher.py`, `app.py`, `record.js`, `index.html`)**: with phone access (Wi-Fi) on, the program also opens an HTTPS port (the HTTP port + 1) with its own self-signed certificate, because a phone browser only gives the camera to HTTPS pages. Open that address on the phone (accept the browser's warning once), switch the Recording page to remote mode and turn the live camera on: the page asks the phone for 1080p at 60 fps, shows the frame rate it really got (and says when it is below 55), records in the browser and uploads the video to the chosen animal, test and session. Browsers may deliver less than 60 fps; the Camera-app button remains the sure way. New dependency `cryptography`; `.webm` videos are accepted for import
 

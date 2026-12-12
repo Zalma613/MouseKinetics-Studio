@@ -333,3 +333,45 @@ class TestTlsCert(unittest.TestCase):
             self.assertTrue(files[0].exists() and files[1].exists())
             self.assertEqual(tlscert.ensure_cert("192.168.1.20"), files)  # reused
             self.assertIsNone(tlscert.ensure_cert("not-an-ip"))
+
+
+class TestPhoneSource(unittest.TestCase):
+    def test_frames_pushed_become_camera_frames(self):
+        import cv2
+        import numpy as np
+
+        from mousekinetics.modules.record import recorder as rec
+
+        src = rec.PhoneSource()
+        self.assertFalse(src.connected)
+        self.assertEqual(src.read(), (False, None))
+        img = np.full((48, 64, 3), 90, np.uint8)
+        ok, buf = cv2.imencode(".jpg", img)
+        self.assertTrue(ok)
+        self.assertFalse(src.push(b"not a jpeg"))
+        for _ in range(12):
+            self.assertTrue(src.push(buf.tobytes()))
+        self.assertTrue(src.connected)
+        self.assertEqual((src.width, src.height), (64, 48))
+        ok, frame = src.read()
+        self.assertTrue(ok)
+        self.assertEqual(frame.shape, (48, 64, 3))
+        self.assertGreater(src.fps, 30)  # frames came in much faster than 30 per second
+
+    def test_phone_feed_websocket(self):
+        import cv2
+        import numpy as np
+        from fastapi.testclient import TestClient
+
+        from mousekinetics import app as appmod
+
+        ok, buf = cv2.imencode(".jpg", np.full((48, 64, 3), 120, np.uint8))
+        client = TestClient(appmod.app)
+        with client.websocket_connect("/api/record/phone-feed") as ws:
+            for _ in range(3):
+                ws.send_bytes(buf.tobytes())
+        st = client.get("/api/record/phone-status").json()
+        self.assertTrue(st["connected"])
+        self.assertEqual((st["width"], st["height"]), (64, 48))
+        r = client.post("/api/record/camera", json={"index": 99})
+        self.assertIn(r.status_code, (200, 409))  # 409 only because no project is open here

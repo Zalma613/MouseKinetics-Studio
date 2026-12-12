@@ -215,6 +215,68 @@ class CameraSource:
         return self._fps
 
 
+class PhoneSource:
+    """Frames pushed by a phone's browser over a WebSocket (JPEG each); same reading interface as a camera."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._evt = threading.Event()
+        self._latest: Optional[np.ndarray] = None
+        self._thumb: Optional[np.ndarray] = None
+        self._times: list[float] = []
+        self.last_t = 0.0
+        self.width = 0
+        self.height = 0
+        self.requested_fps = 60.0
+        self._released = False
+
+    def push(self, jpeg: bytes) -> bool:
+        arr = np.frombuffer(jpeg, np.uint8)
+        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if frame is None:
+            return False
+        now = time.monotonic()
+        with self._lock:
+            self._released = False
+            self._latest = frame
+            self._thumb = frame
+            self.height, self.width = int(frame.shape[0]), int(frame.shape[1])
+            self.last_t = now
+            self._times.append(now)
+            del self._times[:-60]
+        self._evt.set()
+        return True
+
+    @property
+    def connected(self) -> bool:
+        return time.monotonic() - self.last_t < 2.0
+
+    @property
+    def fps(self) -> float:
+        with self._lock:
+            t = list(self._times)
+        if len(t) >= 10 and t[-1] > t[0]:
+            return round((len(t) - 1) / (t[-1] - t[0]), 1)
+        return 30.0
+
+    def thumb(self) -> str:
+        with self._lock:
+            f = self._thumb
+        return _thumb_data_url(f) if f is not None else ""
+
+    def read(self) -> tuple[bool, Optional[np.ndarray]]:
+        if not self._evt.wait(timeout=0.2):
+            return False, None
+        with self._lock:
+            frame = self._latest
+            self._latest = None
+            self._evt.clear()
+        return (frame is not None), frame
+
+    def release(self) -> None:
+        self._released = True
+
+
 def _thumb_data_url(frame: np.ndarray, width: int = 360) -> str:
     import base64  # noqa: PLC0415
 
