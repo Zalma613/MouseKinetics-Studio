@@ -826,10 +826,10 @@ def _fit_at(p: Project, req: FrameReq):
     vp = _video_path(req.path)
     setup = _setup(p)
     try:
-        frame, idx = calib.read_frame(vp, req.t_s)
+        frames, idx = calib.read_frames(vp, req.t_s)
     except ValueError as exc:
         raise _bad(exc) from exc
-    return vp, setup, frame, idx, calib.fit_frame(frame, setup)
+    return vp, setup, frames[0], idx, calib.fit_frames(frames, setup)
 
 
 @app.post("/api/calib/detect")
@@ -1522,6 +1522,7 @@ class ReviewSave(BaseModel):
     added: list[AddedEvent] = Field(default_factory=list, max_length=500)
     types: dict[str, str] = Field(default_factory=dict)
     reviewer: str = ""
+    blind: bool = False  # reviewed in blind mode (animal ID and session hidden)
 
 
 @app.put("/api/review/subject")
@@ -1535,11 +1536,13 @@ def review_save(req: ReviewSave) -> dict[str, Any]:
             [a.model_dump() for a in req.added],
             req.reviewer,
             req.types,
+            req.blind,
         )
     except ValueError as exc:
         raise _bad(exc) from exc
     d = _review_detail(p, req.folder)
-    audit.log(p.folder, "atnezes", {"animal": d["animal"], "test": d["test"], "session": d["session"], "summary": d["summary"]},
+    audit.log(p.folder, "atnezes", {"animal": d["animal"], "test": d["test"], "session": d["session"], "summary": d["summary"],
+                                    "blind": d.get("blind", False)},
               who=req.reviewer, key=d["folder"])
     return d
 

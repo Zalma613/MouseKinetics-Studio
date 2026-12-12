@@ -2,6 +2,16 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.15
+- **Blind review mode (`review.py`, `audit.py`, `app.py`, `index.html`, `app.js`)**: a *Blind review* switch in Review hides the animal IDs and sessions, lists the recordings under random codes in random order, disables the Before–After comparison, and stores `blind: true` in `atnezes.json` and the audit log; the methods paragraph (HU / EN) states that the review was blind
+- **Undo and paw-specific manual events in Review (`app.js`, `index.html`)**: `Ctrl/⌘+Z` undoes the last decision, type change, added or deleted event (per animal, up to 100 steps); `F` / `H` add a missed forepaw / hindpaw fault at the current time (ladder), next to `S` for a generic one
+- **Frame stepping at the recording's own frame rate (`review.py`, `app.js`)**: `,` / `.` step by one real frame (the video's fps is sent with the review data) instead of assuming 60 fps when no pose data was computed
+- **More accurate and honest marker calibration (`calibrate.py`, `calib_link.py`, `app.py`, `app.js`)**:
+  - The fit uses the per-corner median of 15 consecutive frames (7 per probe point in the analysis), so detection noise averages out and a hand or the mouse briefly covering a marker does not matter
+  - New held-out check: every marker lying between the others along the ladder is predicted from the others alone; its error (*Check error*) shows how well the calibration works away from the fitted points, and is saved with the calibration
+- **Methods paragraph mentions variable-frame-rate recordings (`audit.py`)** analysed from a constant-frame-rate copy
+- **Fix: the pose model training status in Review did not load (`app.js`)** because of a wrong variable name
+
 ## v1.8.14
 - **Variable frame rate (VFR) recordings are analysed on an exact time base (`frame_timing.py`, `jobs.py`, `app.py`, `index.html`, `app.js`)**:
   - Before an analysis every recording's frame timestamps are read with FFmpeg (stream copy, no decoding) and compared with the `frame index / fps` time the engines use

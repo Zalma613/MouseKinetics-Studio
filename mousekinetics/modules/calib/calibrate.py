@@ -124,6 +124,32 @@ def read_frame(path: Path, t_s: float) -> tuple[np.ndarray, int]:
         cap.release()
 
 
+def read_frames(path: Path, t_s: float, count: int = 15) -> tuple[list[np.ndarray], int]:
+    """``count`` consecutive frames from ``t_s`` (fewer near the end), and the index of the first one."""
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise ValueError(f"a videó nem nyitható meg: {Path(path).name}")
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        idx = int(round(max(0.0, t_s) * fps))
+        if n:
+            idx = max(0, min(idx, n - count))
+        cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+        frames = []
+        for _ in range(max(1, count)):
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frames.append(frame)
+    finally:
+        cap.release()
+    if not frames:
+        frame, idx = read_frame(path, t_s)
+        frames = [frame]
+    return frames, idx
+
+
 # ------------------------------------------------------------------------------------------ markers
 def detect_markers(frame: np.ndarray, dictionary: str) -> dict[int, np.ndarray]:
     """{marker id: 4x2 image corners (TL, TR, BR, BL)}; the largest copy wins if an ID appears twice."""
@@ -167,18 +193,60 @@ class Fit:
     px_per_mm: float = math.nan
     span_mm: float = 0.0
     corners: dict[int, np.ndarray] = field(default_factory=dict)
+    frames_used: int = 1
+    # held-out check: each inner marker predicted from the others (its error is not part of its own fit)
+    check_rms_mm: float = math.nan
+    check_max_mm: float = math.nan
+    check_markers: int = 0
 
     def summary(self) -> dict[str, Any]:
         f = (lambda v: None if (v is None or (isinstance(v, float) and math.isnan(v))) else round(float(v), 3))
         return {"ok": self.ok, "message": self.message, "found_ids": self.found_ids, "used_ids": self.used_ids,
                 "unknown_ids": self.unknown_ids, "rms_mm": f(self.rms_mm), "max_err_mm": f(self.max_err_mm),
-                "px_per_mm": f(self.px_per_mm), "span_mm": f(self.span_mm),
+                "px_per_mm": f(self.px_per_mm), "span_mm": f(self.span_mm), "frames_used": self.frames_used,
+                "check_rms_mm": f(self.check_rms_mm), "check_max_mm": f(self.check_max_mm), "check_markers": self.check_markers,
                 "H_img_to_mm": None if self.H_img_to_mm is None else self.H_img_to_mm.tolist(),
                 "H_mm_to_img": None if self.H_mm_to_img is None else self.H_mm_to_img.tolist()}
 
 
 def fit_frame(frame: np.ndarray, setup: LadderSetup) -> Fit:
-    corners = detect_markers(frame, setup.dictionary)
+    return fit_corners(detect_markers(frame, setup.dictionary), setup)
+
+
+def fit_frames(frames: list[np.ndarray], setup: LadderSetup) -> Fit:
+    """Fit on the per-corner median of several frames: less detection noise than one frame, and a hand or the mouse
+    covering a marker in a few frames does not matter (a marker counts when it is seen in at least half of them)."""
+    seen: dict[int, list[np.ndarray]] = {}
+    for fr in frames:
+        for i, c in detect_markers(fr, setup.dictionary).items():
+            seen.setdefault(i, []).append(c)
+    need = max(1, (len(frames) + 1) // 2)
+    corners = {i: np.median(np.stack(cs), axis=0) for i, cs in seen.items() if len(cs) >= need}
+    fit = fit_corners(corners, setup)
+    fit.frames_used = len(frames)
+    return fit
+
+
+def _held_out_check(corners: dict[int, np.ndarray], known: dict[int, MarkerPos], used: list[int], size_mm: float) -> list[float]:
+    """Corner errors (mm) of every marker lying between the others along the ladder, predicted from the others alone."""
+    errs: list[float] = []
+    if len(used) < 3:
+        return errs
+    for i in used:
+        rest = [j for j in used if j != i]
+        xs = [known[j].x_mm for j in rest]
+        if not min(xs) < known[i].x_mm < max(xs):
+            continue  # an end marker would be an extrapolation, not a fair check
+        H, _ = cv2.findHomography(np.vstack([corners[j] for j in rest]),
+                                  np.vstack([marker_plane_corners(known[j], size_mm) for j in rest]), 0)
+        if H is None:
+            continue
+        pred = project(H, corners[i])
+        errs += [float(e) for e in np.linalg.norm(pred - marker_plane_corners(known[i], size_mm), axis=1)]
+    return errs
+
+
+def fit_corners(corners: dict[int, np.ndarray], setup: LadderSetup) -> Fit:
     known = {m.id: m for m in setup.markers}
     found = sorted(corners)
     used = [i for i in found if i in known]
@@ -204,6 +272,11 @@ def fit_frame(frame: np.ndarray, setup: LadderSetup) -> Fit:
     fit.max_err_mm = float(err.max())
     fit.px_per_mm = float(np.linalg.norm(probe[1] - probe[0]) / 10.0)
     fit.span_mm = float(span)
+    held = _held_out_check(corners, known, used, setup.marker_size_mm)
+    if held:
+        fit.check_rms_mm = float(np.sqrt(np.mean(np.square(held))))
+        fit.check_max_mm = float(max(held))
+        fit.check_markers = len(held) // 4
     length = float(setup.model.get("metadata", {}).get("length_mm", 530.0))
     if fit.rms_mm > 1.5:
         fit.message = f"pontatlan illesztés ({fit.rms_mm:.1f} mm): ellenőrizd a markerek bemért helyét".replace(".", ",", 1)

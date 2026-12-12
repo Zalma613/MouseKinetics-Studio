@@ -214,6 +214,29 @@ class TestCalibration(unittest.TestCase):
         err = np.linalg.norm(C.project(fit.H_mm_to_img, rungs) - C.project(self.syn.true_homography(), rungs), axis=1)
         self.assertLess(err.max(), 2.0)  # px
 
+    def test_multi_frame_fit_and_held_out_check(self) -> None:
+        import dataclasses  # noqa: PLC0415
+
+        C = self.C
+        frames, idx = C.read_frames(Path(self.video), 1.5)
+        self.assertEqual(len(frames), 15)
+        fit = C.fit_frames(frames, self.setup_)
+        self.assertTrue(fit.ok, fit.message)
+        self.assertEqual(fit.frames_used, 15)
+        self.assertGreaterEqual(fit.check_markers, 1)  # the middle markers are predicted from the end ones
+        self.assertLess(fit.check_rms_mm, 1.0)
+        self.assertEqual(fit.summary()["check_markers"], fit.check_markers)
+        # a marker measured 8 mm off is caught by the held-out check too
+        mid = sorted(self.setup_.markers, key=lambda m: m.x_mm)[2]
+        bad = C.LadderSetup(markers=[dataclasses.replace(m, x_mm=m.x_mm + 8.0) if m.id == mid.id else m for m in self.setup_.markers],
+                            model=self.setup_.model)
+        bfit = C.fit_frames(frames, bad)
+        self.assertGreater(bfit.check_max_mm, 6.0)
+        from mousekinetics.modules.review import review as rev  # noqa: PLC0415
+
+        self.assertAlmostEqual(rev._video_fps(Path(self.video)), C.video_info(Path(self.video))["fps"], places=2)
+        self.assertIsNone(rev._video_fps(None))
+
     def test_too_few_markers(self) -> None:
         C = self.C
         frame, _ = C.read_frame(Path(self.video), 1.5)
@@ -1101,6 +1124,19 @@ class TestReview(unittest.TestCase):
         ev = self.client.get("/api/audit").json()["events"]
         self.assertEqual([e["action"] for e in ev], ["atnezes", "projekt"])  # repeated saves update one entry
         self.assertEqual((ev[0]["who"], ev[0]["details"]["summary"]["confirmed"]), ("ZM", 1))
+        self.assertFalse(ev[0]["details"]["blind"])
+        self.assertIn("fps", a1)  # frame stepping uses the recording's own rate (None for an unreadable file)
+        # blind review: kept in atnezes.json (also after a later non-blind save) and in the methods paragraph
+        r = self.client.put("/api/review/subject", json={"folder": subs["A1"]["folder"], "decisions": {ids[0]: "ok"},
+                                                         "reviewer": "ZM", "blind": True}).json()
+        self.assertTrue(r["blind"])
+        r = self.client.put("/api/review/subject", json={"folder": subs["A1"]["folder"], "decisions": {}, "reviewer": "ZM"}).json()
+        self.assertTrue(r["blind"])
+        from mousekinetics.core import audit as audit_mod  # noqa: PLC0415
+
+        txt = audit_mod.methods_text(self.tmp / "p", lang="hu")
+        self.assertIn("vakon", txt)
+        self.assertIn("blind", audit_mod.methods_text(self.tmp / "p", lang="en"))
         bad = self.client.get("/api/review/subject", params={"folder": str(self.tmp)})
         self.assertEqual(bad.status_code, 400)
 

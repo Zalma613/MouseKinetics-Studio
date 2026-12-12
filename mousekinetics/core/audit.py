@@ -168,6 +168,13 @@ def methods_text(folder: Path, lang: str = "en") -> str:
     n_videos = sum(e["details"].get("videos", 0) for e in by.get("elemzes_kesz", []) if e["details"].get("state") == "kész")
     reviewed = {(e["details"].get("test"), e["details"].get("session"), e["details"].get("animal")) for e in by.get("atnezes", [])}
     reviewers = sorted({e.get("who", "") for e in by.get("atnezes", []) if e.get("who")})
+    last_review: dict[Any, bool] = {}
+    for e in by.get("atnezes", []):  # oldest first: the last save of a recording decides
+        d = e["details"]
+        last_review[(d.get("test"), d.get("session"), d.get("animal"))] = bool(d.get("blind"))
+    n_blind = sum(1 for b in last_review.values() if b)
+    n_vfr = len({n for e in by.get("elemzes_kesz", []) if e["details"].get("state") == "kész"
+                 for n in (e["details"].get("frame_timing") or {})})
     stats = by.get("statisztika", [])
     rec = by.get("felvetel", [])
     sv = ", ".join(studio) or "?"
@@ -181,9 +188,16 @@ def methods_text(folder: Path, lang: str = "en") -> str:
             k = {"letra": "horizontal ladder (static camera)", "letra-mozgo": "horizontal ladder (moving camera)", "hotpad": "hot plate"}
             parts.append(f"Videos ({n_videos}) were analysed with MouseKinetics Studio {sv} using the bundled MouseAnalyzer engine "
                          f"{ev_} ({', '.join(k.get(x, x) for x in kinds)}), with pose estimation on the computer's GPU.")
+        if n_vfr:
+            parts.append(f"{n_vfr} recording(s) had a variable frame rate; these were analysed from a constant-frame-rate copy "
+                         "made from their presentation timestamps, so that event times follow the real time of the recording.")
         if reviewed:
             parts.append(f"Every automatically detected event of {len(reviewed)} recordings was reviewed on the video by "
                          f"{len(reviewers) or 'one'} reviewer(s) and confirmed or rejected; missed events were added by hand.")
+            if n_blind:
+                parts.append(("The review was blind: " if n_blind == len(last_review) else f"{n_blind} of these recordings were reviewed blind: ")
+                             + "the reviewer did not see the animal's identity or the measuring session, and the recordings were "
+                             "presented in random order.")
         if stats:
             parts.append("Ladder measures were compared with linear mixed models (measure ~ time × group + (1 | animal), likelihood-ratio "
                          "test of the interaction); hot-plate latencies, right-censored at the scoring cap, with Kaplan–Meier curves and "
@@ -197,9 +211,16 @@ def methods_text(folder: Path, lang: str = "en") -> str:
         k = {"letra": "létra, álló kamera", "letra-mozgo": "létra, mozgó kamera", "hotpad": "hotpad"}
         parts.append(f"A videókat ({n_videos}) a MouseKinetics Studio {sv} verziójával, a beépített MouseAnalyzer {ev_} motorral "
                      f"elemeztük ({', '.join(k.get(x, x) for x in kinds)}); a testhelyzet-becslés a számítógép GPU-ján futott.")
+    if n_vfr:
+        parts.append(f"{n_vfr} felvétel képkockasebessége változó volt; ezeket a képkockák valódi időbélyegei alapján készített, "
+                     "állandó képkockasebességű másolaton elemeztük, így az események ideje a felvétel valódi idejét követi.")
     if reviewed:
         parts.append(f"{len(reviewed)} felvétel minden automatikusan talált eseményét a videón átnéztük ({len(reviewers) or 1} átnéző), "
                      "megerősítettük vagy elvetettük; a kimaradt eseményeket kézzel vettük fel.")
+        if n_blind:
+            parts.append(("Az átnézés vakon történt: " if n_blind == len(last_review) else f"Ebből {n_blind} felvételt vakon néztünk át: ")
+                         + "az átnéző nem látta az állat azonosítóját és a mérési alkalmat, a felvételek véletlen sorrendben követték "
+                         "egymást.")
     if stats:
         parts.append("A létra-mutatókat lineáris kevert modellel hasonlítottuk össze (mutató ~ idő × csoport + (1 | állat), a kölcsönhatás "
                      "likelihood-arány tesztje); a pontozási felső határnál cenzúrázott hotpad-időket Kaplan–Meier görbével és log-rank "
