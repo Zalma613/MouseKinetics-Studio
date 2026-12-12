@@ -268,6 +268,16 @@ def subject_detail(p: Project, folder: str) -> dict[str, Any]:
         except (OSError, ValueError, KeyError, TypeError):
             ladder = None
     types = dec.get("types") or {}
+    if ev["kind"] != "hotpad" and any(e.get("conf") is None for e in ev["events"]):
+        try:  # the ladder engine reports no confidence: derive one from the pose track, when there is one
+            from . import event_confidence  # noqa: PLC0415
+
+            derived = event_confidence.for_events(f, ev["events"])
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            derived = {}
+        for e in ev["events"]:
+            if e.get("conf") is None and e["id"] in derived:
+                e["conf"], e["conf_source"] = derived[e["id"]], "pose"
     for e in ev["events"]:
         ov = str(types.get(e["id"]) or "").upper()
         if ov and ov in CODE_LABELS:

@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.20
+- **Resume an interrupted analysis (`resume.py`, `jobs.py`, `app.py`, `analysis.js`)**: a running job leaves a marker in its results folder, removed when it finishes; after a crash, a power cut or closing the app, the Analysis page offers to continue with only the videos still missing (the newest result folder is redone, as it may have been cut off)
+- **Confidence for ladder events (`event_confidence.py`, `review.py`, `review.js`)**: the ladder engine reports none, so the studio derives one from the body-position track: the mean confidence of the paw points around the event (not found = 0, corrected by hand = 1, bridged across a gap = its low bridge value); it shows as "conf. N %" next to the event and makes the `B` key (least certain open event) work for the ladder too, once the body position is computed
+- **English interface (`i18n_en.js`)**: translations for the new texts
+
 ## v1.8.19
 - **Keyboard use (`index.html`, `styles.css`, `main.js`)**: a "skip to content" link, a visible focus frame on every button and link, and page switching without the mouse: `G` then `H` / `1`–`7` / `N` / `E` / `J` / `S` (shown in the sidebar tooltips; not active in Review or while typing)
 - **Review on phones and tablets (`styles.css`)**: the player controls form a tidy two-column grid with 44 px targets, the speed buttons span the full width, and the Confirm / Reject buttons are large enough for a finger; the keyboard-shortcut button is hidden where there is no keyboard

@@ -55,6 +55,7 @@ from .modules.analysis import hotpad_beep
 from .modules.analysis import import_results as ana_imp_res
 from .modules.analysis import inventory as ana_inv
 from .modules.analysis import jobs as ana_jobs
+from .modules.analysis import resume as ana_resume
 from .modules.calib import calibrate as calib
 from .modules.calib import lens as lens_mod
 from .modules.export import export as ex_mod
@@ -1479,6 +1480,34 @@ def analysis_run(req: RunReq) -> dict[str, Any]:
         if kind not in allowed:
             raise HTTPException(status_code=400, detail=f"Ismeretlen elemzési mód: {kind}")
         _JOBS.submit(engine, kind, test, session, items, ana_inv.out_dir(p, test, session), opts)
+    return _JOBS.status()
+
+
+@app.get("/api/analysis/interrupted")
+def analysis_interrupted() -> dict[str, Any]:
+    runs = ana_resume.interrupted(_project().folder, _JOBS.active_dirs())
+    return {"runs": [{k: v for k, v in r.items() if k not in ("videos", "options")} | {"left": len(r["videos"])} for r in runs]}
+
+
+class ResumeReq(BaseModel):
+    out_dir: str
+
+
+@app.post("/api/analysis/resume")
+def analysis_resume(req: ResumeReq) -> dict[str, Any]:
+    p = _project()
+    engine = ana_engine.find_engine()
+    if engine is None:
+        raise HTTPException(status_code=409, detail="Nem található az elemző motor")
+    if _INSTALLER.status()["state"] == "fut":
+        raise HTTPException(status_code=409, detail="Előbb várd meg, amíg a csomagok települnek")
+    run = next((r for r in ana_resume.interrupted(p.folder, _JOBS.active_dirs()) if r["out_dir"] == req.out_dir), None)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Nincs ilyen megszakadt elemzés")
+    if not run["videos"]:
+        ana_resume.clear_marker(Path(run["out_dir"]))  # nothing left to run (all done, or the video files are gone): close it
+        return _JOBS.status()
+    _JOBS.submit(engine, run["kind"], run["test"], run["session"], run["videos"], Path(run["out_dir"]), run["options"])
     return _JOBS.status()
 
 
