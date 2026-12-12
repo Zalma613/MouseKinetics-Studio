@@ -133,7 +133,8 @@ def load_events(folder: Path) -> dict[str, Any]:
                 code = (r.get("Tipus_Kod") or "").upper()
                 rung = _num(r.get("Letrafok_ID"))
                 events.append({"id": event_id(run, t, code), "run": run, "t": t, "end": None, "code": code,
-                               "label": r.get("Tipus") or CODE_LABELS.get(code, code), "conf": None,
+                               "label": r.get("Tipus") or CODE_LABELS.get(code, code),
+                               "conf": _num(r.get("Megbizhatosag")), "conf_source": "engine",  # newer engines write it
                                "rung": int(rung) if rung is not None else None, "pos_mm": _num(r.get("Pozicio_mm"))})
         for run, t in starts.items():
             if not any(x["run"] == run for x in runs):

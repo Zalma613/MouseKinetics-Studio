@@ -1,7 +1,7 @@
 {
   "name": "MouseAnalyzer",
-  "version": "v1.6.12",
-  "commit": "76cdef0e8215c4ea6b6a39699d1c876e0f9ddaca",
+  "version": "v1.6.13",
+  "commit": "7e35fdaa23332286a1e12064b00476908bf57a60",
   "files": [
     "MouseTracker.py",
     "hotpad_engine.py",

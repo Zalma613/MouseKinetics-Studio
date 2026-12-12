@@ -203,3 +203,20 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(resume.interrupted(root, {out}), [])  # a job is working on it
             resume.clear_marker(out)
             self.assertEqual(resume.interrupted(root, set()), [])
+
+
+class EngineConfidenceColumnTests(unittest.TestCase):
+    def test_review_reads_the_confidence_column_when_present(self):
+        from mousekinetics.modules.review import review
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "Egyed_A1_eredmenyek"
+            f.mkdir()
+            (f / "x_letra_hibak.csv").write_text(
+                "Futas;Esemeny;Video_Ido_mp;Tipus_Kod;Letrafok_ID;Pozicio_mm;Video_Fajl;Tipus;Megbizhatosag\n"
+                "1;START;1.0;;;;v.mp4;;\n1;HIBA;2.0;LAB;3;100;v.mp4;Lábhiba;0.731\n1;HIBA;3.0;LAB;4;120;v.mp4;Lábhiba;\n"
+                "1;CEL;8.0;;;;v.mp4;;\n", encoding="utf-8")
+            ev = review.load_events(f)["events"]
+        self.assertEqual(ev[0]["conf"], 0.731)
+        self.assertEqual(ev[0]["conf_source"], "engine")
+        self.assertIsNone(ev[1]["conf"])
