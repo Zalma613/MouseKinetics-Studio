@@ -3,7 +3,43 @@
 "use strict";
 
 /* ---------------------------------------------------------------- phone browser as a live camera */
-const phoneLive = { stream: null, rec: null, chunks: [], started: 0 };
+const phoneLive = { stream: null, rec: null, chunks: [], started: 0, ws: null, sendTimer: 0, canvas: null, sending: false };
+
+// Sends the live picture to the computer as JPEG frames, so the Recording page can use the phone as its camera.
+function startPhoneFeed() {
+  stopPhoneFeed();
+  const v = $("vidRemLive");
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/api/record/phone-feed`);
+  phoneLive.ws = ws;
+  const canvas = phoneLive.canvas || document.createElement("canvas");
+  phoneLive.canvas = canvas;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const tick = () => {
+    if (phoneLive.ws !== ws) return;
+    if (ws.readyState === 1 && $("chkRemLiveSend").checked && v.videoWidth && ws.bufferedAmount < 600000 && !phoneLive.sending) {
+      const scale = Math.min(1, 1280 / v.videoWidth);
+      canvas.width = Math.round(v.videoWidth * scale);
+      canvas.height = Math.round(v.videoHeight * scale);
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      phoneLive.sending = true;
+      canvas.toBlob((b) => {
+        phoneLive.sending = false;
+        if (b && ws.readyState === 1) ws.send(b);
+      }, "image/jpeg", 0.8);
+    }
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick);
+    else phoneLive.sendTimer = setTimeout(tick, 16);
+  };
+  ws.onopen = () => tick();
+}
+
+function stopPhoneFeed() {
+  const ws = phoneLive.ws;
+  phoneLive.ws = null;
+  clearTimeout(phoneLive.sendTimer);
+  if (ws) { try { ws.close(); } catch (_) { /* closed */ } }
+}
 
 function phoneLiveMime() {
   const opts = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
@@ -30,6 +66,8 @@ function bindPhoneLive() {
       phoneLive.stream = null;
       $("vidRemLive").classList.add("hidden");
       $("btnRemLiveRec").classList.add("hidden");
+      $("lblRemLiveSend").classList.add("hidden");
+      stopPhoneFeed();
       setLabel(btn, "Élő kamera a böngészőből (kísérleti)");
       return;
     }
@@ -47,6 +85,8 @@ function bindPhoneLive() {
       $("remLiveInfo").textContent = `Élő kép: ${st.width || "?"} × ${st.height || "?"} @ ${fps || "?"} fps` +
         (fps && fps < 55 ? " (a böngésző nem adott 60 fps-et; 60 fps-hez használd a Kamera appot)" : "");
       $("btnRemLiveRec").classList.remove("hidden");
+      $("lblRemLiveSend").classList.remove("hidden");
+      startPhoneFeed();
       setLabel(btn, "Élő kamera kikapcsolása");
     } catch (err) {
       phoneLive.stream = null;

@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -969,9 +969,38 @@ def _rec_payload(r: Optional[rec.Recorder] = None) -> dict[str, Any]:
     return {**base, "selection": sel, "project_code": proj.code if proj else ""}
 
 
+PHONE_CAMERA_INDEX = 99  # the phone's browser as a camera (frames arrive on /api/record/phone-feed)
+_PHONE = rec.PhoneSource()
+
+
 def _make_source(index: int, width: int, height: int, fps: float):
     """Camera frame source (replaced by a synthetic source in tests)."""
+    if index == PHONE_CAMERA_INDEX:
+        if not _PHONE.connected:
+            raise HTTPException(status_code=409, detail="A telefon még nem küld képet. Kapcsold be rajta az élő kamerát.")
+        return _PHONE
     return rec.CameraSource(index, width, height, fps)
+
+
+@app.websocket("/api/record/phone-feed")
+async def record_phone_feed(ws: WebSocket) -> None:
+    """The phone's browser sends one JPEG per message; the newest one is the camera picture."""
+    await ws.accept()
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            data = msg.get("bytes")
+            if data:
+                await asyncio.to_thread(_PHONE.push, data)
+    except WebSocketDisconnect:
+        pass
+
+
+@app.get("/api/record/phone-status")
+def record_phone_status() -> dict[str, Any]:
+    return {"connected": _PHONE.connected, "width": _PHONE.width, "height": _PHONE.height, "fps": _PHONE.fps if _PHONE.connected else 0}
 
 
 def _release_camera() -> None:
@@ -997,11 +1026,14 @@ def record_cameras() -> dict[str, Any]:
         cams = rec.list_cameras()
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Kamera keresési hiba: {exc}") from exc
+    if _PHONE.connected:
+        cams = [*cams, {"index": PHONE_CAMERA_INDEX, "label": "Telefon (böngésző)", "width": _PHONE.width,
+                        "height": _PHONE.height, "fps": _PHONE.fps, "max_fps": _PHONE.fps, "thumb": _PHONE.thumb()}]
     return {"cameras": cams}
 
 
 class CameraReq(BaseModel):
-    index: int = Field(default=0, ge=0, le=16)
+    index: int = Field(default=0, ge=0, le=99)
     width: int = Field(default=1920, ge=160, le=7680)
     height: int = Field(default=1080, ge=120, le=4320)
     fps: float = Field(default=60.0, ge=1, le=240)
