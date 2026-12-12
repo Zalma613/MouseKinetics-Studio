@@ -2,7 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## Unreleased
+## v1.8.16
+- **Subtle microanimations for feedback (`styles.css`, `static/js/*`)**: buttons and cards respond to presses and hover, status lines confirm success with a drawn check and errors with one short shake, changed home counters and finished steps are highlighted, state buttons fade to their new label; only transform / opacity animate, and `prefers-reduced-motion` turns every animation off
+- **Interface code split into per-page scripts (`static/js/`)**: the former single `app.js` is now one script per page with the same behaviour, which makes later changes safer
+- **README**: module overview brought up to date with the current features
 - **Fix: after an update the browser could mix new and old UI files (`app.py`)**: the page now loads its stylesheet and scripts with the version in the URL and every UI file is revalidated (`Cache-Control: no-cache`), so panels no longer slide over each other and new settings such as the layout skins take effect right after an update
 - **Layout fixes (`styles.css`, `index.html`)**: the *Clinical* skin's top bar wraps the steps onto their own row instead of hiding them behind an invisible scrollbar; the API key field in Settings is styled like the other fields; spacing under *Find cameras* in Recording; the note under the Statistics data table sits below the table instead of inside its border; page headers with an opened guide keep their buttons beside the title
 - **Animal table import fixes (`animals.py`)**: rows with more cells than the header no longer crash the import; the delimiter is chosen from the header row, so notes with commas keep a `;` table intact; a BOM or blank lines above the header are tolerated
