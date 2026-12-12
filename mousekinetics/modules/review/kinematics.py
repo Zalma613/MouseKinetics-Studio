@@ -62,6 +62,10 @@ def project_point(
         for s in segs:
             if float(s["t0"]) <= t:
                 H = s["H_img_to_mm"]
+    if H is not None and cal.get("lens"):
+        from ..calib import lens as lens_mod  # noqa: PLC0415
+
+        x, y = (float(v) for v in lens_mod.undistort_px([[x, y]], cal["lens"])[0])
     if H is not None:
         w = float(H[2][0]) * x + float(H[2][1]) * y + float(H[2][2])
         if abs(w) < 1e-9:

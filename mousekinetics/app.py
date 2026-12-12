@@ -54,6 +54,7 @@ from .modules.analysis import import_results as ana_imp_res
 from .modules.analysis import inventory as ana_inv
 from .modules.analysis import jobs as ana_jobs
 from .modules.calib import calibrate as calib
+from .modules.calib import lens as lens_mod
 from .modules.export import export as ex_mod
 from .modules.journal import journal as jr
 from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
@@ -747,7 +748,9 @@ def _ladder_model(p: Project) -> tuple[dict[str, Any], str]:
 
 def _setup(p: Project) -> calib.LadderSetup:
     model, _ = _ladder_model(p)
-    return calib.LadderSetup.from_json(p.ladder, model) if p.ladder else calib.LadderSetup.default(model)
+    setup = calib.LadderSetup.from_json(p.ladder, model) if p.ladder else calib.LadderSetup.default(model)
+    setup.lenses = lens_mod.load(p.folder / CALIB_DIR)
+    return setup
 
 
 def _calib_json(p: Project) -> dict[str, Any]:
@@ -767,7 +770,9 @@ def _calib_json(p: Project) -> dict[str, Any]:
     meta = model.get("metadata", {})
     return {"setup": setup.to_json(), "model": {"name": meta.get("name"), "length_mm": meta.get("length_mm"),
                                                 "rung_count": len(model.get("rungs", [])), "source": source},
-            "saved": saved, "video_exts": calib.VIDEO_EXTS}
+            "saved": saved, "video_exts": calib.VIDEO_EXTS,
+            "lenses": [{k: v for k, v in x.items() if k not in ("K", "dist")} for x in setup.lenses],
+            "lens_board": lens_mod.BOARD}
 
 
 @app.get("/api/calib")
@@ -889,6 +894,34 @@ def calib_save(req: SaveReq) -> dict[str, Any]:
     out = calib.save_calibration(p.folder / CALIB_DIR, calib.video_info(vp), req.t_s, idx, fit, setup, drift, card)
     audit.log(p.folder, "kalibracio", {"video": vp.name, "file": out.name, "rms_mm": fit.summary()["rms_mm"], "frame": idx})
     return {"file": out.name, "drift": drift, **_calib_json(p)}
+
+
+@app.post("/api/calib/lens/board.pdf")
+def calib_lens_board() -> Response:
+    return Response(content=lens_mod.board_pdf(), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="lencse_tabla.pdf"'})
+
+
+@app.post("/api/calib/lens")
+def calib_lens(req: PathReq) -> dict[str, Any]:
+    p = _project()
+    vp = _video_path(req.path)
+    try:
+        prof = lens_mod.calibrate_video(vp)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    lens_mod.save(p.folder / CALIB_DIR, prof)
+    audit.log(p.folder, "lencse", {"video": vp.name, "size": f"{prof['width']}x{prof['height']}", "rms_px": prof["rms_px"],
+                                   "frames": prof["frames"], "max_correction_px": prof["max_correction_px"]})
+    return _calib_json(p)
+
+
+@app.delete("/api/calib/lens")
+def calib_lens_remove(width: int, height: int) -> dict[str, Any]:
+    p = _project()
+    lens_mod.remove(p.folder / CALIB_DIR, width, height)
+    audit.log(p.folder, "lencse", {"size": f"{width}x{height}", "removed": True})
+    return _calib_json(p)
 
 
 # ------------------------------------------------------------------------------------- recording

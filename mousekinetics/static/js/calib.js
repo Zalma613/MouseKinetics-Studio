@@ -67,7 +67,67 @@ function renderCalib(data) {
   $("inpMarkerSize").value = data.setup.marker_size_mm;
   if ($("selCalDict").options.length) $("selCalDict").value = data.setup.dictionary;
   renderSaved();
+  renderLenses(data.lenses || []);
   updateGates();
+}
+
+function renderLenses(lenses) {
+  const body = $("tblLens").tBodies[0];
+  body.innerHTML = "";
+  $("lensWrap").classList.toggle("hidden", !lenses.length);
+  for (const l of lenses) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = `${l.width}×${l.height}`;
+    tr.insertCell().textContent = String(l.frames);
+    const err = tr.insertCell();
+    err.textContent = `${fmtNum(l.rms_px, 2)} px`;
+    err.className = l.rms_px > 1.0 ? "badge-warn" : "badge-ok";
+    tr.insertCell().textContent = `${fmtNum(l.max_correction_px, 1)} px`;
+    tr.insertCell().textContent = (l.created || "").replace("T", " ");
+    const del = el("button", { className: "btn btn-quiet", type: "button", textContent: "Törlés" });
+    del.addEventListener("click", async () => {
+      try {
+        const q = new URLSearchParams({ width: String(l.width), height: String(l.height) });
+        renderCalib(await (await api(`/api/calib/lens?${q}`, { method: "DELETE" })).json());
+        setStatus("stLens", "Lencseprofil törölve.", "ok");
+      } catch (err2) {
+        setStatus("stLens", err2.message, "error");
+      }
+    });
+    tr.insertCell().appendChild(del);
+  }
+}
+
+async function measureLens() {
+  const p = $("inpLensVideo").value.trim();
+  if (!p) {
+    setStatus("stLens", "Válassz videót.", "error");
+    return;
+  }
+  $("btnLens").disabled = true;
+  setStatus("stLens", "Bemérés… (fél perc videónál kb. fél perc)");
+  try {
+    const data = await (await api("/api/calib/lens", { method: "POST", body: JSON.stringify({ path: p }) })).json();
+    renderCalib(data);
+    setStatus("stLens", "A lencseprofil elmentve. Az új bemérések és elemzések már ezzel számolnak.", "ok");
+  } catch (err) {
+    setStatus("stLens", err.message, "error");
+  } finally {
+    $("btnLens").disabled = false;
+  }
+}
+
+function bindLens() {
+  $("btnLensBoard").addEventListener("click", () => downloadPdf("/api/calib/lens/board.pdf", {}, "stLensBoard", "lencse_tabla.pdf"));
+  $("btnBrowseLens").addEventListener("click", async () => {
+    try {
+      const p = await browse("file", "Válaszd ki a táblás videót", cal.exts);
+      if (p) $("inpLensVideo").value = p;
+    } catch (err) {
+      setStatus("stLens", err.message, "error");
+    }
+  });
+  $("btnLens").addEventListener("click", measureLens);
 }
 
 function renderSaved() {
@@ -127,6 +187,7 @@ const refreshFrame = debounce(async () => {
         : `${fmtNum(f.check_rms_mm, 2)} mm (${f.check_markers} marker)`, f.check_rms_mm > 2.5 ? "badge-warn" : ""],
       ["Felbontás a fokoknál", f.px_per_mm === null ? "–" : `${fmtNum(f.px_per_mm, 2)} px/mm`],
       ["Átlagolt képkockák", String(f.frames_used || 1)],
+      ["Lencsekorrekció", f.lens ? "bekapcsolva" : "nincs"],
     ]);
     const unknown = f.unknown_ids.length ? ` A ${f.unknown_ids.join(", ")} azonosítójú marker nincs a táblázatban.` : "";
     setStatus("stFit", (f.message.charAt(0).toUpperCase() + f.message.slice(1)) + "." + unknown, f.ok && f.message === "rendben" ? "ok" : (f.ok ? "" : "error"));

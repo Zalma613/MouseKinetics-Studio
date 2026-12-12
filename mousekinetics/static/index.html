@@ -815,6 +815,41 @@
           <div></div>
         </div>
 
+        <details class="section wide fold-card" id="secLens">
+          <summary>
+            <div class="fold-head">
+              <h2>Lencsetorzítás</h2>
+              <p class="fold-sub">Nem kötelező: kameránként egyszer, a kép széli torzításának kiegyenlítésére</p>
+            </div>
+          </summary>
+          <div class="fold-body">
+            <p class="lead">A telefonok és akciókamerák lencséje a kép szélén meghajlítja az egyenes vonalakat, ezért a létra távoli fokai és a kapuk néhány milliméterrel elcsúszhatnak. Nyomtasd ki a táblát, ragaszd merev lapra, és vegyél fel vele fél percet ugyanazzal a kamerával és felbontással: lassan mozgasd, döntsd meg, és vidd a kép széleire és sarkaiba is. A bemérés után a program minden markert és testpontot kiegyenesít a mm-re váltás előtt. A profil a felbontásához tartozik, és minden ilyen felbontású videóra érvényes.</p>
+            <div class="actions">
+              <button class="btn" type="button" id="btnLensBoard">Tábla letöltése (PDF)</button>
+            </div>
+            <p class="status" id="stLensBoard" role="status"></p>
+            <div class="fields">
+              <div class="field span-2">
+                <label for="inpLensVideo">A táblás videó</label>
+                <div class="path-row">
+                  <input type="text" id="inpLensVideo" placeholder="a videófájl teljes útvonala" autocomplete="off">
+                  <button class="btn" type="button" id="btnBrowseLens">Tallózás</button>
+                </div>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" type="button" id="btnLens">Lencse bemérése</button>
+            </div>
+            <p class="status" id="stLens" role="status"></p>
+            <div class="table-wrap narrow hidden" id="lensWrap">
+              <table class="grid-table" id="tblLens">
+                <thead><tr><th scope="col">Felbontás</th><th scope="col">Képkockák</th><th scope="col">Visszavetítési hiba</th><th scope="col">Legnagyobb korrekció a kép szélén</th><th scope="col">Mentve</th><th scope="col"><span class="hidden">Törlés</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+
         <div class="section">
           <div>
             <h2>Felvétel</h2>

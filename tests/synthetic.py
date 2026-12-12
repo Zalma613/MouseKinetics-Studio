@@ -43,3 +43,43 @@ def make_video(path: str, setup: LadderSetup, card: qr_cards.Card | None = None,
             fr[20:20 + qr.shape[0], 20:20 + qr.shape[1]] = cv2.cvtColor(qr, cv2.COLOR_GRAY2BGR)
         vw.write(fr)
     vw.release()
+
+
+# a camera with a clearly bent (barrel) lens, for the lens-distortion tests
+LENS_SIZE = (640, 480)
+LENS_K = np.array([[560.0, 0.0, 322.0], [0.0, 560.0, 238.0], [0.0, 0.0, 1.0]])
+LENS_DIST = np.array([-0.28, 0.09, 0.0, 0.0, 0.0])
+
+
+def bend_image(img: np.ndarray, K: np.ndarray = LENS_K, dist: np.ndarray = LENS_DIST) -> np.ndarray:
+    """What the bent lens would show of a picture taken by a straight one (same camera matrix)."""
+    h, w = img.shape[:2]
+    grid = np.stack(np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64)), axis=-1).reshape(-1, 1, 2)
+    src = cv2.undistortPoints(grid, K, dist, P=K).reshape(h, w, 2).astype(np.float32)
+    return cv2.remap(img, src[..., 0], src[..., 1], cv2.INTER_LINEAR, borderValue=(90, 90, 90))
+
+
+def make_lens_video(path: str, frames: int = 24, fps: int = 8) -> None:
+    """The ChArUco board of lens.py in many tilted positions, seen through the bent lens."""
+    from mousekinetics.modules.calib import lens  # noqa: PLC0415
+
+    b = lens.BOARD
+    w_mm, h_mm = b["squares_x"] * b["square_mm"], b["squares_y"] * b["square_mm"]
+    ppm = 4.0
+    board_img = lens.board().generateImage((int(w_mm * ppm), int(h_mm * ppm)), marginSize=0, borderBits=1)
+    pad = 40
+    board_img = cv2.copyMakeBorder(board_img, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
+    plane = np.array([[-pad / ppm, -pad / ppm, 0], [w_mm + pad / ppm, -pad / ppm, 0], [w_mm + pad / ppm, h_mm + pad / ppm, 0],
+                      [-pad / ppm, h_mm + pad / ppm, 0]], np.float64)
+    src = np.float32([[0, 0], [board_img.shape[1], 0], [board_img.shape[1], board_img.shape[0]], [0, board_img.shape[0]]])
+    rng = np.random.default_rng(7)
+    vw = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), fps, LENS_SIZE)
+    for _ in range(frames):
+        rvec = np.array([rng.uniform(-0.45, 0.45), rng.uniform(-0.45, 0.45), rng.uniform(-0.3, 0.3)])
+        z = rng.uniform(380, 520)
+        tvec = np.array([-w_mm / 2 + rng.uniform(-90, 90), -h_mm / 2 + rng.uniform(-60, 60), z])
+        img_pts, _ = cv2.projectPoints(plane, rvec, tvec, LENS_K, np.zeros(5))
+        M = cv2.getPerspectiveTransform(src, img_pts.reshape(-1, 2).astype(np.float32))
+        straight = cv2.warpPerspective(cv2.cvtColor(board_img, cv2.COLOR_GRAY2BGR), M, LENS_SIZE, borderValue=(90, 90, 90))
+        vw.write(bend_image(straight))
+    vw.release()

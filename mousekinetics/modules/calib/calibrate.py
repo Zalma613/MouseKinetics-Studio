@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from ..prep.aruco_sheet import DICTIONARIES
+from . import lens as lens_mod
 from ..prep.qr_cards import Card, parse_card_payload
 
 VIDEO_EXTS = ["mov", "mp4", "m4v", "avi", "mkv", "mts", "m2ts"]
@@ -40,6 +41,12 @@ class LadderSetup:
     marker_size_mm: float = 25.0
     markers: list[MarkerPos] = field(default_factory=list)
     model: dict[str, Any] = field(default_factory=dict)
+    # lens profiles of the project (one per frame size, see lens.py); kept in their own file, not in to_json
+    lenses: list[dict[str, Any]] = field(default_factory=list)
+
+    def lens_for(self, frame: np.ndarray) -> dict[str, Any] | None:
+        h, w = frame.shape[:2]
+        return lens_mod.compact(lens_mod.for_size(self.lenses, w, h))
 
     @classmethod
     def default(cls, model: dict[str, Any]) -> "LadderSetup":
@@ -198,6 +205,8 @@ class Fit:
     check_rms_mm: float = math.nan
     check_max_mm: float = math.nan
     check_markers: int = 0
+    # the lens profile the corners were straightened with (then the homographies work on straightened pixels)
+    lens: dict[str, Any] | None = None
 
     def summary(self) -> dict[str, Any]:
         f = (lambda v: None if (v is None or (isinstance(v, float) and math.isnan(v))) else round(float(v), 3))
@@ -205,12 +214,27 @@ class Fit:
                 "unknown_ids": self.unknown_ids, "rms_mm": f(self.rms_mm), "max_err_mm": f(self.max_err_mm),
                 "px_per_mm": f(self.px_per_mm), "span_mm": f(self.span_mm), "frames_used": self.frames_used,
                 "check_rms_mm": f(self.check_rms_mm), "check_max_mm": f(self.check_max_mm), "check_markers": self.check_markers,
+                "lens": self.lens,
                 "H_img_to_mm": None if self.H_img_to_mm is None else self.H_img_to_mm.tolist(),
                 "H_mm_to_img": None if self.H_mm_to_img is None else self.H_mm_to_img.tolist()}
 
 
+def _straight(corners: dict[int, np.ndarray], lens: dict[str, Any] | None) -> dict[int, np.ndarray]:
+    if not lens:
+        return corners
+    return {i: lens_mod.undistort_px(c, lens).astype(np.float32) for i, c in corners.items()}
+
+
+def _fit_lens(corners: dict[int, np.ndarray], setup: LadderSetup, lens: dict[str, Any] | None) -> Fit:
+    """Fit on the straightened corners; the fit keeps the picture corners for drawing."""
+    fit = fit_corners(_straight(corners, lens), setup)
+    fit.corners = corners
+    fit.lens = lens
+    return fit
+
+
 def fit_frame(frame: np.ndarray, setup: LadderSetup) -> Fit:
-    return fit_corners(detect_markers(frame, setup.dictionary), setup)
+    return _fit_lens(detect_markers(frame, setup.dictionary), setup, setup.lens_for(frame))
 
 
 def fit_frames(frames: list[np.ndarray], setup: LadderSetup) -> Fit:
@@ -222,7 +246,7 @@ def fit_frames(frames: list[np.ndarray], setup: LadderSetup) -> Fit:
             seen.setdefault(i, []).append(c)
     need = max(1, (len(frames) + 1) // 2)
     corners = {i: np.median(np.stack(cs), axis=0) for i, cs in seen.items() if len(cs) >= need}
-    fit = fit_corners(corners, setup)
+    fit = _fit_lens(corners, setup, setup.lens_for(frames[0]) if frames else None)
     fit.frames_used = len(frames)
     return fit
 
@@ -302,11 +326,15 @@ def draw_overlay(frame: np.ndarray, fit: Fit, setup: LadderSetup) -> np.ndarray:
     if fit.H_mm_to_img is not None:
         rungs = setup.model.get("rungs", [])
         length = float(setup.model.get("metadata", {}).get("length_mm", 530.0))
-        line = project(fit.H_mm_to_img, np.array([[0.0, 0.0], [length, 0.0]])).astype(np.int32)
-        cv2.line(out, tuple(line[0]), tuple(line[1]), (255, 255, 255), th, cv2.LINE_AA)
+
+        def to_img(pts_mm: np.ndarray) -> np.ndarray:  # with a lens profile the straight ladder is bent like the picture
+            return lens_mod.distort_px(project(fit.H_mm_to_img, pts_mm), fit.lens).astype(np.int32)
+
+        line = to_img(np.column_stack([np.linspace(0.0, length, 41), np.zeros(41)]))
+        cv2.polylines(out, [line.reshape(-1, 1, 2)], False, (255, 255, 255), th, cv2.LINE_AA)
         for r in rungs:
             x = float(r["x_mm"])
-            seg = project(fit.H_mm_to_img, np.array([[x, -6.0], [x, 6.0]])).astype(np.int32)
+            seg = to_img(np.array([[x, -6.0], [x, 6.0]]))
             cv2.line(out, tuple(seg[0]), tuple(seg[1]), (190, 192, 91), th + 1, cv2.LINE_AA)
     return out
 
@@ -336,7 +364,7 @@ def check_drift(path: Path, setup: LadderSetup, ref: Fit, samples: int = 12) -> 
             frame, _ = read_frame(path, t)
         except ValueError:
             continue
-        corners = detect_markers(frame, setup.dictionary)
+        corners = _straight(detect_markers(frame, setup.dictionary), ref.lens)
         shifts = []
         for i, c in corners.items():
             if i in known:

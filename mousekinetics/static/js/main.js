@@ -70,6 +70,7 @@ function bind() {
       setStatus("stMarkers", err.message, "error");
     }
   });
+  bindLens();
   $("btnBrowseVideo").addEventListener("click", async () => {
     try {
       const p = await browse("file", "Válaszd ki a videót", cal.exts);

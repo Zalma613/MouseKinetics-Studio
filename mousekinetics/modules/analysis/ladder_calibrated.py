@@ -44,6 +44,28 @@ def project(H, pts) -> np.ndarray:
     return cv2.perspectiveTransform(a, np.asarray(H, np.float64)).reshape(-1, 2)
 
 
+def straighten(cal: dict, pts) -> np.ndarray:
+    """Picture pixels -> lens-straightened pixels when the calibration has a lens profile (as calib/lens.py)."""
+    a = np.asarray(pts, np.float64).reshape(-1, 2)
+    lens = cal.get("lens")
+    if not lens or not len(a):
+        return a
+    K = np.asarray(lens["K"], np.float64)
+    return cv2.undistortPoints(a.reshape(-1, 1, 2), K, np.asarray(lens["dist"], np.float64), P=K).reshape(-1, 2)
+
+
+def bend(cal: dict, pts) -> np.ndarray:
+    """Straightened pixels -> picture pixels (the inverse of ``straighten``)."""
+    a = np.asarray(pts, np.float64).reshape(-1, 2)
+    lens = cal.get("lens")
+    if not lens or not len(a):
+        return a
+    K = np.asarray(lens["K"], np.float64)
+    norm = np.column_stack([(a[:, 0] - K[0, 2]) / K[0, 0], (a[:, 1] - K[1, 2]) / K[1, 1], np.ones(len(a))])
+    out, _ = cv2.projectPoints(norm, np.zeros(3), np.zeros(3), K, np.asarray(lens["dist"], np.float64))
+    return out.reshape(-1, 2)
+
+
 def nearest_rung(rungs: list[dict], x_mm: float) -> tuple[int | str, float | str]:
     if not rungs:
         return "", ""
@@ -52,7 +74,7 @@ def nearest_rung(rungs: list[dict], x_mm: float) -> tuple[int | str, float | str
 
 
 def gates_px(cal: dict) -> tuple[int, int]:
-    pts = project(cal["H_mm_to_img"], [[cal["start_gate_mm"], 0.0], [cal["end_gate_mm"], 0.0]])
+    pts = bend(cal, project(cal["H_mm_to_img"], [[cal["start_gate_mm"], 0.0], [cal["end_gate_mm"], 0.0]]))
     xs = sorted(float(p[0]) for p in pts)
     return int(round(xs[0])), int(round(xs[1]))
 
@@ -95,7 +117,7 @@ def write_positions(res: dict, cal: dict, rungs: list[dict], writer_fn) -> None:
     for r in res.get("runs", []):
         dips = []
         for k, d in enumerate([d for d in r.get("dips", []) if d.get("valid", True)], 1):
-            x_mm, y_mm = project(H_at(cal, d.get("sec")), [[float(d["x"]), float(d["y"])]])[0]
+            x_mm, y_mm = project(H_at(cal, d.get("sec")), straighten(cal, [[float(d["x"]), float(d["y"])]]))[0]
             rid, dist = nearest_rung(rungs, float(x_mm))
             dips.append({**d, "fault_num": k, "x_mm": f"{x_mm:.1f}", "y_mm": round(float(y_mm), 1), "rung_id": rid,
                          "dist_to_rung_mm": dist})
@@ -110,8 +132,9 @@ def write_positions(res: dict, cal: dict, rungs: list[dict], writer_fn) -> None:
             tr = r.get("trajectory") or []
             if not tr:
                 continue
-            mm = [project(H_at(cal, p[2]), [[p[0], p[1]]])[0] for p in tr] if cal.get("segments") else \
-                project(cal["H_img_to_mm"], [[p[0], p[1]] for p in tr])
+            flat = straighten(cal, [[p[0], p[1]] for p in tr])
+            mm = [project(H_at(cal, p[2]), [q])[0] for p, q in zip(tr, flat, strict=True)] if cal.get("segments") else \
+                project(cal["H_img_to_mm"], flat)
             for (x, y, t), (xm, ym) in zip(tr, mm, strict=True):
                 w.writerow([r["run_num"], f"{float(t):.3f}", int(x), int(y), f"{xm:.1f}", f"{ym:.1f}"])
     with open(os.path.join(out, f"egyed_{sid}_kalibracio.json"), "w", encoding="utf-8") as fh:

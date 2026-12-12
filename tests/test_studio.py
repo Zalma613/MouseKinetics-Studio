@@ -3577,3 +3577,107 @@ class TestQualityAndThreshold(unittest.TestCase):
         self.client.put("/api/review/threshold", json={"depth_px": None, "depth_mm": None})
         self.assertFalse((self.tmp / "p" / kinematics.THRESHOLD_FILE).exists())
         self.assertEqual(kinematics.depth_thresholds(self.subj, "px"), (12.0, 22.0))
+
+
+class TestLensDistortion(unittest.TestCase):
+    """One-time lens calibration from a ChArUco video; marker corners and tracked points are straightened before
+    the homography."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(ROOT / "tests"))
+        import synthetic  # noqa: PLC0415
+
+        from mousekinetics.modules.calib import calibrate as C  # noqa: PLC0415
+
+        cls.syn, cls.C = synthetic, C
+        cls.tmp = Path(tempfile.mkdtemp(prefix="mks_lens_"))
+        cls.board_video = cls.tmp / "tabla.avi"
+        synthetic.make_lens_video(str(cls.board_video))
+        model = json.loads((ROOT / "mousekinetics" / "assets" / "ladder_model_default.json").read_text(encoding="utf-8"))
+        cls.setup_ = C.LadderSetup.default(C.validate_model(model))
+        ladder = cls.tmp / "letra.avi"
+        synthetic.make_video(str(ladder), cls.setup_)
+        frame, _ = C.read_frame(ladder, 1.5)
+        cls.bent = synthetic.bend_image(cv2.resize(frame, synthetic.LENS_SIZE, interpolation=cv2.INTER_AREA))
+        cls.true_lens = {"width": 640, "height": 480, "K": synthetic.LENS_K.tolist(), "dist": synthetic.LENS_DIST.tolist()}
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_calibrate_from_board_video(self) -> None:
+        from mousekinetics.modules.calib import lens  # noqa: PLC0415
+
+        prof = lens.calibrate_video(self.board_video)
+        self.assertEqual((prof["width"], prof["height"]), (640, 480))
+        self.assertGreaterEqual(prof["frames"], lens.MIN_FRAMES)
+        self.assertLess(prof["rms_px"], 0.6)
+        self.assertAlmostEqual(prof["dist"][0], self.syn.LENS_DIST[0], delta=0.04)
+        self.assertGreater(prof["max_correction_px"], 30.0)
+        # straightening, then bending again, gives back the picture point
+        pts = np.array([[20.0, 15.0], [600.0, 460.0], [320.0, 240.0]])
+        back = lens.distort_px(lens.undistort_px(pts, prof), prof)
+        self.assertLess(float(np.max(np.abs(back - pts))), 0.05)
+        # a blank video is refused with a clear reason
+        blank = self.tmp / "ures.avi"
+        w = cv2.VideoWriter(str(blank), cv2.VideoWriter_fourcc(*"MJPG"), 8, (320, 240))
+        for _ in range(10):
+            w.write(np.full((240, 320, 3), 200, np.uint8))
+        w.release()
+        with self.assertRaises(ValueError):
+            lens.calibrate_video(blank)
+
+    def test_fit_and_points_use_the_lens(self) -> None:
+        import dataclasses  # noqa: PLC0415
+
+        from mousekinetics.modules.analysis import ladder_calibrated as lc  # noqa: PLC0415
+        from mousekinetics.modules.calib import lens  # noqa: PLC0415
+        from mousekinetics.modules.review import kinematics  # noqa: PLC0415
+
+        C = self.C
+        plain = C.fit_frame(self.bent, self.setup_)
+        self.assertIsNone(plain.lens)
+        self.assertGreater(plain.rms_mm, 5.0)  # a straight-line model cannot follow the bent picture
+        setup = dataclasses.replace(self.setup_, lenses=[self.true_lens])
+        fit = C.fit_frame(self.bent, setup)
+        self.assertTrue(fit.ok, fit.message)
+        self.assertLess(fit.rms_mm, 1.0)
+        self.assertEqual(fit.summary()["lens"]["dist"], self.true_lens["dist"])
+        self.assertEqual(C.draw_overlay(self.bent, fit, setup).shape, self.bent.shape)
+        # another frame size does not use this profile
+        self.assertIsNone(setup.lens_for(np.zeros((720, 1280, 3), np.uint8)))
+        # a picture point of the rung line maps to y = 0 mm in the review and in the engine-side script alike
+        rung = np.array([[265.0, 0.0]])
+        px = lens.distort_px(C.project(fit.H_mm_to_img, rung), fit.lens)[0]
+        cal = {"H_img_to_mm": fit.H_img_to_mm.tolist(), "H_mm_to_img": fit.H_mm_to_img.tolist(), "lens": fit.lens,
+               "start_gate_mm": 0.0, "end_gate_mm": 530.0}
+        xm, ym = kinematics.project_point(float(px[0]), float(px[1]), 0, cal)
+        self.assertAlmostEqual(xm, 265.0, delta=0.5)
+        self.assertAlmostEqual(ym, 0.0, delta=0.5)
+        self.assertLess(float(np.max(np.abs(lc.straighten(cal, [px]) - lens.undistort_px([px], fit.lens)))), 1e-6)
+        self.assertLess(float(np.max(np.abs(lc.bend(cal, [[300.0, 200.0]]) - lens.distort_px([[300.0, 200.0]], fit.lens)))), 1e-6)
+
+    def test_api(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        app_mod._STATE["project"] = None
+        client = TestClient(app_mod.app)
+        client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "L", "code": "EXP5",
+                                                 "tests": ["letra"], "sessions": [{"name": "t0"}]})
+        pdf = client.post("/api/calib/lens/board.pdf", json={})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        r = client.post("/api/calib/lens", json={"path": str(self.board_video)})
+        self.assertEqual(r.status_code, 200, r.text)
+        lenses = r.json()["lenses"]
+        self.assertEqual((len(lenses), lenses[0]["width"]), (1, 640))
+        self.assertNotIn("K", lenses[0])
+        self.assertEqual(len(app_mod._setup(app_mod._project()).lenses), 1)
+        self.assertEqual(client.get("/api/calib").json()["saved"], [])  # the profile is not taken for a calibration
+        log = client.get("/api/audit").json()["events"]
+        self.assertTrue(any(e["action"] == "lencse" and "640x480" in e["text"] for e in log))
+        r = client.delete("/api/calib/lens", params={"width": 640, "height": 480})
+        self.assertEqual(r.json()["lenses"], [])

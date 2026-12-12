@@ -218,6 +218,26 @@ function drawPoseOverlay(mediaTime) {
 }
 
 /* --- plane (mm) or pixel coordinates for the replay */
+// lens-distortion correction (OpenCV model k1 k2 p1 p2 k3): picture pixel -> straightened pixel, by fixed-point
+// iteration like cv2.undistortPoints
+function undistortPx(lens, x, y) {
+  const K = lens.K;
+  const [k1, k2, p1, p2, k3 = 0] = lens.dist;
+  const x0 = (x - K[0][2]) / K[0][0];
+  const y0 = (y - K[1][2]) / K[1][1];
+  let u = x0;
+  let v = y0;
+  for (let i = 0; i < 8; i++) {
+    const r2 = u * u + v * v;
+    const rad = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2;
+    const dx = 2 * p1 * u * v + p2 * (r2 + 2 * u * u);
+    const dy = p1 * (r2 + 2 * v * v) + 2 * p2 * u * v;
+    u = (x0 - dx) / rad;
+    v = (y0 - dy) / rad;
+  }
+  return [u * K[0][0] + K[0][2], v * K[1][1] + K[1][2]];
+}
+
 function homography(H, x, y) {
   const w = H[2][0] * x + H[2][1] * y + H[2][2];
   return [(H[0][0] * x + H[0][1] * y + H[0][2]) / w, (H[1][0] * x + H[1][1] * y + H[1][2]) / w];
@@ -241,7 +261,10 @@ function replayFrame() {
       return H;
     };
     const toPlane = cal.H_img_to_mm
-      ? (p, frameIdx) => homography(hAt(frameIdx), p.x, p.y)
+      ? (p, frameIdx) => {
+          const [x, y] = cal.lens ? undistortPx(cal.lens, p.x, p.y) : [p.x, p.y];
+          return homography(hAt(frameIdx), x, y);
+        }
       : (p, frameIdx) => {
           const e = cal.frame_mm[frameIdx];
           if (!e) return null;
