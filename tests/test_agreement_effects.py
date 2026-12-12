@@ -128,3 +128,24 @@ class IntegrityAndBundleTests(unittest.TestCase):
                 z.unlink()
             self.assertIn("tabla.csv", names)
             self.assertIn("modszertan_en.txt", names)
+
+
+class RerunDiffTests(unittest.TestCase):
+    def _write(self, folder, times):
+        folder.mkdir(parents=True, exist_ok=True)
+        rows = "Futas;Esemeny;Video_Ido_mp;Tipus_Kod;Letrafok_ID;Pozicio_mm;Video_Fajl;Tipus\n1;START;0.5;;;;v.mp4;\n"
+        rows += "".join(f"1;HIBA;{t};LAB;3;100;v.mp4;Lábhiba\n" for t in times)
+        (folder / "v_letra_hibak.csv").write_text(rows + "1;CEL;9.0;;;;v.mp4;\n", encoding="utf-8")
+
+    def test_added_and_removed_events(self):
+        from mousekinetics.modules.analysis import rerun_diff
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            self._write(out / "Egyed_A1_eredmenyek", [2.0, 3.0, 4.0])
+            before = rerun_diff.snapshot(out)
+            self._write(out / "Egyed_A1_eredmenyek", [2.1, 4.0, 6.0])  # 2.0 stays (within tolerance), 3.0 gone, 6.0 new
+            diff = rerun_diff.compare(before, rerun_diff.snapshot(out))
+            self.assertEqual(diff, [{"animal": "A1", "before": 3, "after": 3, "removed": 1, "added": 1}])
+            self.assertIn("+1 új", rerun_diff.summary_lines(diff)[0])
+            self.assertEqual(rerun_diff.compare(before, before), [])

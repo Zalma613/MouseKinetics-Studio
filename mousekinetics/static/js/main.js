@@ -22,10 +22,42 @@ async function loadHealth() {
 }
 
 
+/* G, then a key, switches page without the mouse: H home, 1-7 the steps, N journal, E export, J log, S settings.
+ * Off on the Review page (its own keys) and while typing. */
+const PAGE_CHORDS = { h: "home", 1: "projekt", 2: "elokeszites", 3: "felvetel", 4: "kalibracio", 5: "elemzes", 6: "atnezes", 7: "statisztika",
+  n: "naplo", e: "export", j: "jegyzokonyv", s: "beallitasok" };
+
+function bindPageChords() {
+  let armed = 0;
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+    const onReview = !$("page-atnezes").classList.contains("hidden");
+    const k = e.key.toLowerCase();
+    if (!armed || Date.now() - armed > 1500) {
+      armed = 0;
+      if (k === "g" && !onReview) armed = Date.now();
+      return;
+    }
+    armed = 0;
+    if (PAGE_CHORDS[k] && !onReview) {
+      e.preventDefault();
+      showPage(PAGE_CHORDS[k]);
+    }
+  });
+  const keys = Object.entries(PAGE_CHORDS);
+  for (const btn of document.querySelectorAll(".step[data-page]")) {
+    const hit = keys.find(([, page]) => page === btn.dataset.page);
+    if (hit) btn.title = `G, majd ${hit[0].toUpperCase()}`;
+  }
+}
+
 function bind() {
   bindBackup();
   for (const btn of document.querySelectorAll(".step, .mob-tab")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto, { openFold: btn.dataset.openFold || "" }));
+  bindPageChords();
   const railScroll = document.querySelector(".rail-scroll");
   if (railScroll) {
     railScroll.addEventListener("scroll", updateRailFade, { passive: true });

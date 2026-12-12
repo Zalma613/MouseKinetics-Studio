@@ -4865,3 +4865,52 @@ details.sub-fold[open] > summary::after {
 
 .job-progress { width: 100%; height: 8px; accent-color: var(--accent); margin-top: var(--s2); }
 .job-eta { margin: var(--s1) 0 0; color: var(--text-dim); font-size: var(--fs-xs); }
+
+/* ---------------------------------------------------------------- keyboard use */
+.skip-link {
+  position: absolute;
+  left: var(--s3);
+  top: -48px;
+  z-index: 1000;
+  padding: var(--s2) var(--s3);
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus { top: var(--s3); }
+.content:focus { outline: none; }
+
+/* every control shows where the keyboard is, not only the ones listed above */
+button:focus-visible,
+a:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible,
+.home-card:focus-visible,
+.matrix-cell-btn:focus-visible,
+.mob-tab:focus-visible,
+.suggested-card button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- phones and tablets: Review */
+@media (max-width: 860px) {
+  .player-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .player-bar .btn,
+  .player-bar .speed {
+    width: 100%;
+    min-height: 44px;
+  }
+  .player-bar .speed { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); }
+  .player-bar .speed button { min-height: 44px; }
+  .player-bar output { grid-column: 1 / -1; margin-left: 0; text-align: center; }
+  #btnRevKeys { display: none; } /* there is no keyboard to look the shortcuts up for */
+}
+@media (pointer: coarse) {
+  .decide button { min-width: 48px; min-height: 44px; padding: 6px 10px; }
+  .matrix-cell-btn { min-height: 44px; }
+}

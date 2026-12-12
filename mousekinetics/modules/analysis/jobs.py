@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from . import frame_timing
+from . import frame_timing, rerun_diff
 from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem
 
@@ -51,6 +51,7 @@ class Job:
     record: dict[str, Any] = field(default_factory=dict)
     timing: dict[str, Any] = field(default_factory=dict)  # staged name -> frame-timing check (VFR)
     log: collections.deque = field(default_factory=lambda: collections.deque(maxlen=400))
+    before: dict = field(default_factory=dict, repr=False)  # events of the earlier results, see rerun_diff
     engine: Optional[Engine] = field(default=None, repr=False)  # the engine chosen when the job was queued
 
     def progress(self) -> dict[str, Any]:
@@ -284,6 +285,11 @@ class JobRunner:
             self._end(job, "hiba", f"Nem indult el: {exc}")
             return
         job.record = self._record(job, engine)
+        try:
+            before = rerun_diff.snapshot(job.out_dir)  # earlier results of this session, for the comparison at the end
+        except Exception:  # noqa: BLE001 - the comparison is a courtesy, never a reason not to analyse
+            before = {}
+        job.before = before
         vfr = {n: t for n, t in job.timing.items() if t.get("vfr")}
         if vfr:
             job.record["frame_timing"] = vfr
@@ -336,9 +342,26 @@ class JobRunner:
         elif rc == 0:
             ncal = len(job.record.get("calibration") or {})
             extra = f" ({ncal} kalibrálva, a hibák fokra és mm-re számolva)" if ncal else ""
+            changes = self._changes(job)
+            if changes:
+                extra += f". Az előző futáshoz képest {len(changes)} állatnál változtak az események (lásd a naplót)"
             self._end(job, "kész", f"Kész: {len(names)} videó{extra}. Eredmények: {job.out_dir.name}")
         else:
             self._end(job, "hiba", f"Az elemző hibával állt le (kód {rc}). A részletek a naplóban: {log_path.name}")
+
+    @staticmethod
+    def _changes(job: Job) -> list[dict[str, Any]]:
+        if not job.before:
+            return []
+        try:
+            diff = rerun_diff.compare(job.before, rerun_diff.snapshot(job.out_dir))
+        except Exception:  # noqa: BLE001
+            return []
+        if diff:
+            job.log.append("Eltérések az előző futáshoz képest:")
+            job.log.extend("  " + line for line in rerun_diff.summary_lines(diff))
+            job.record["changes_vs_previous"] = diff
+        return diff
 
     def _end(self, job: Job, state: str, message: str) -> None:
         with self.lock:
