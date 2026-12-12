@@ -2,6 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.8.19
+- **Keyboard use (`index.html`, `styles.css`, `main.js`)**: a "skip to content" link, a visible focus frame on every button and link, and page switching without the mouse: `G` then `H` / `1`–`7` / `N` / `E` / `J` / `S` (shown in the sidebar tooltips; not active in Review or while typing)
+- **Review on phones and tablets (`styles.css`)**: the player controls form a tidy two-column grid with 44 px targets, the speed buttons span the full width, and the Confirm / Reject buttons are large enough for a finger; the keyboard-shortcut button is hidden where there is no keyboard
+- **Re-analysis comparison (`rerun_diff.py`, `jobs.py`)**: when a session is analysed again, the job log lists per animal how many events appeared or vanished compared with the earlier results, and the analysis record keeps the list; so an engine update or changed settings never alters results unnoticed
+- **English interface (`i18n_en.js`)**: translations for the new texts
+
 ## v1.8.18
 - **Next step on the home screen (`app.py`, `nav.js`, `index.html`, `styles.css`)**: a highlighted card works out from the project's state what to do next (enter animals, record, analyse, review, run the statistics, export) and takes you there with one button
 - **Sidebar (`styles.css`, `nav.js`, `main.js`)**: a soft fade at the bottom shows when more steps are scrolled out of view; on lower windows the spacing is tighter so more of the list fits
