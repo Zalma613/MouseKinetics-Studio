@@ -12,6 +12,7 @@ Feature-level summary of each release. Experimental data, recordings and results
 - **Recorder robustness (`recorder.py`)**: an error while starting a card-triggered recording, in an image check or in the live AI preview no longer stops card watching silently
 - **Updater (`updater.py`)**: the downloaded installer is checked against the release asset's SHA-256 digest when GitHub provides one
 - **API errors (`app.py`)**: pose endpoints answer 400 instead of 500 for a folder outside the project; a preview that cannot start FFmpeg reports an error instead of staying "running"; restoring a backup clears the recording selection
+- **Post-hoc pairwise p-values corrected (`explorer.py`)**: with three or more groups the pairwise comparisons in the instant comparison now carry a Holm-adjusted `p_adj`, and their significance stars follow it (the raw `p_value` is kept)
 - **English interface (`i18n_en.js`)**: 42 missing translations, including the mixed "New project létrehozása" on the home screen
 
 ## v1.8.13

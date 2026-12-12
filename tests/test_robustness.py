@@ -247,5 +247,29 @@ class TestApiErrors(_Tmp):
             self.assertEqual(a._stats_packages(Engine(folder=self.tmp, python="py")), ["matplotlib"])
 
 
+class TestPairwiseHolm(unittest.TestCase):
+    def test_holm(self) -> None:
+        from mousekinetics.modules.stats.explorer import _holm  # noqa: PLC0415
+
+        rows = [{"p_value": 0.01}, {"p_value": 0.04}, {"p_value": 0.03}]
+        _holm(rows)
+        self.assertEqual([r["p_adj"] for r in rows], [0.03, 0.06, 0.06])
+        self.assertEqual([r["sig"] for r in rows], ["*", "ns", "ns"])
+
+    def test_three_groups_are_corrected(self) -> None:
+        try:
+            import scipy.stats as sc  # noqa: PLC0415
+        except ImportError:
+            self.skipTest("scipy missing")
+        from mousekinetics.modules.stats.explorer import _between_test  # noqa: PLC0415
+
+        vals = {"A": [1.0, 1.1, 0.9, 1.2, 1.0], "B": [1.5, 1.6, 1.4, 1.7, 1.5], "C": [1.05, 1.0, 1.1, 0.95, 1.15]}
+        res = _between_test(sc, ["A", "B", "C"], vals, "parametric")
+        self.assertEqual(len(res["pairwise"]), 3)
+        for r in res["pairwise"]:
+            self.assertGreaterEqual(r["p_adj"], r["p_value"])
+            self.assertEqual(r["adjust"], "Holm")
+
+
 if __name__ == "__main__":
     unittest.main()
