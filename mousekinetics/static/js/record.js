@@ -1,0 +1,384 @@
+/* MouseKinetics Studio UI: Recording page.
+ * Classic script: shares the page's global scope with the other files in js/, loaded in order by index.html. */
+"use strict";
+
+/* ---------------------------------------------------------------- recording */
+const rc = { status: null, timer: null, liveOn: false, camIndex: null, remote: false, remoteLiveOn: false, wakeLock: null, lastSelKey: "" };
+
+function fillRecAnimals() {
+  const ids = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r) && animalStatus(r) === "el").map((r) => r.Egyed_ID.trim());
+  const items = ids.map((a) => ({ value: a, label: a }));
+  fillSelect($("selRecAnimal"), items);
+  if ($("selRemAnimal")) fillSelect($("selRemAnimal"), items);
+}
+
+function fmtDuration(s) {
+  const t = Math.round(Number(s) || 0);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+}
+
+function syncSelectVal(id, val) {
+  const sel = $(id);
+  if (!sel || !val || document.activeElement === sel) return;
+  if ([...sel.options].some((o) => o.value === val)) sel.value = val;
+}
+
+async function requestWakeLock() {
+  if (!rc.remote || rc.wakeLock || !navigator.wakeLock) return;
+  try { rc.wakeLock = await navigator.wakeLock.request("screen"); } catch (_) { /* optional */ }
+}
+
+function releaseWakeLock() {
+  if (!rc.wakeLock) return;
+  try { rc.wakeLock.release(); } catch (_) { /* ignore */ }
+  rc.wakeLock = null;
+}
+
+function setRemoteMode(on) {
+  rc.remote = Boolean(on);
+  const page = $("page-felvetel");
+  if (page) page.classList.toggle("remote-mode", rc.remote);
+  if ($("recRemoteDeck")) $("recRemoteDeck").classList.toggle("hidden", !rc.remote);
+  if ($("btnRecRemote")) $("btnRecRemote").setAttribute("aria-pressed", String(rc.remote));
+  if (rc.remote) {
+    requestWakeLock();
+    pollRec();
+  } else {
+    releaseWakeLock();
+  }
+  if (rc.status) renderRec(rc.status);
+}
+
+async function pushRecSelection(fromRemote = false) {
+  if (!state.project) return;
+  const animal = $(fromRemote ? "selRemAnimal" : "selRecAnimal").value;
+  const test = $(fromRemote ? "selRemTest" : "selRecTest").value;
+  const session = $(fromRemote ? "selRemSession" : "selRecSession").value;
+  syncSelectVal(fromRemote ? "selRecAnimal" : "selRemAnimal", animal);
+  syncSelectVal(fromRemote ? "selRecTest" : "selRemTest", test);
+  syncSelectVal(fromRemote ? "selRecSession" : "selRemSession", session);
+  rc.lastSelKey = `${animal}|${test}|${session}`;
+  try {
+    renderRec(await (await api("/api/record/selection", { method: "PUT", body: JSON.stringify({ animal, test, session }) })).json());
+  } catch (_) { /* ignore */ }
+}
+
+function renderQualityList(ql, st) {
+  ql.innerHTML = "";
+  for (const c of (st.quality && st.quality.checks) || []) {
+    const li = el("li");
+    li.dataset.state = c.state;
+    li.append(el("b", { textContent: `${c.label}:` }), document.createTextNode(` ${c.text}`));
+    ql.appendChild(li);
+  }
+}
+
+function renderLiveAiList(bar, s, la) {
+  bar.classList.toggle("hidden", !s.live_analysis);
+  bar.innerHTML = "";
+  if (!s.live_analysis) return;
+  const addPill = (text, stateVal) => {
+    const li = el("li", { textContent: text });
+    li.dataset.state = stateVal;
+    bar.appendChild(li);
+  };
+  if (la.error) {
+    addPill(`Élő AI: ${la.error}`, "bad");
+  } else {
+    addPill(la.ready ? "Élő AI: aktív" : "Élő AI: várakozás", la.ready ? "ok" : "warn");
+    addPill(la.mouse_detected ? "Egér: látható" : "Egér: keresés…", la.mouse_detected ? "active" : "warn");
+    if (la.spine_deg !== null && la.spine_deg !== undefined) addPill(`Gerinc: ${la.spine_deg}°`, "ok");
+    if (la.mode === "ladder") addPill(`Mélynyúlás (becsült): ${la.dips_est || 0}`, la.paw_dip ? "bad" : "ok");
+    if (la.ai_fps > 0) addPill(`Sebesség: ${la.ai_fps} fps`, "ok");
+  }
+}
+
+function renderRec(st) {
+  rc.status = st;
+  const on = st.state !== "off";
+  const recording = st.state === "recording";
+  const sel = st.selection || {};
+  const selKey = `${sel.animal || ""}|${sel.test || ""}|${sel.session || ""}`;
+  if (selKey !== "||" && selKey !== rc.lastSelKey) {
+    rc.lastSelKey = selKey;
+    for (const id of ["selRecAnimal", "selRemAnimal"]) syncSelectVal(id, sel.animal);
+    for (const id of ["selRecTest", "selRemTest"]) syncSelectVal(id, sel.test);
+    for (const id of ["selRecSession", "selRemSession"]) syncSelectVal(id, sel.session);
+  }
+  $("btnCamStop").classList.toggle("hidden", !on);
+  for (const id of ["btnFindCameras", "selCamSize", "selCamFps"]) $(id).disabled = recording;
+  for (const c of document.querySelectorAll(".cam-card")) {
+    c.disabled = recording;
+    c.setAttribute("aria-checked", String(on && Number(c.dataset.index) === rc.camIndex));
+  }
+  for (const id of ["secLive", "secManual"]) $(id).classList.toggle("hidden", !on);
+  const wantDesktopLive = on && !rc.remote;
+  const wantRemoteLive = on && rc.remote;
+  if (wantDesktopLive && !rc.liveOn) {
+    $("imgLive").src = `/api/record/stream.mjpg?t=${Date.now()}`;
+    rc.liveOn = true;
+  } else if (!wantDesktopLive && rc.liveOn) {
+    $("imgLive").removeAttribute("src");
+    rc.liveOn = false;
+  }
+  if ($("imgRemoteLive")) {
+    if (wantRemoteLive && !rc.remoteLiveOn) {
+      $("imgRemoteLive").src = `/api/record/stream.mjpg?t=${Date.now()}`;
+      rc.remoteLiveOn = true;
+    } else if (!wantRemoteLive && rc.remoteLiveOn) {
+      $("imgRemoteLive").removeAttribute("src");
+      rc.remoteLiveOn = false;
+    }
+  }
+  $("recState").dataset.state = st.state;
+  $("recMessage").textContent = st.message || "";
+  $("recWarning").textContent = st.warning || "";
+  const unk = st.unknown_animal || "";
+  $("recUnknown").classList.toggle("hidden", !unk);
+  if (unk && $("recUnknownId").textContent !== unk) {
+    $("recUnknownId").textContent = unk;
+    $("inpUnknownGroup").value = "";
+  }
+  $("btnWatch").textContent = st.watching ? "Kártyafigyelés leállítása" : "Kártyafigyelés indítása";
+  $("btnWatch").classList.toggle("btn-primary", !st.watching);
+  $("btnRecStop").disabled = !recording;
+  $("btnRecReference").classList.toggle("hidden", Boolean(st.settings && st.settings.moving_camera));
+  const s = st.settings || {};
+  $("chkRecLiveAi").checked = Boolean(s.live_analysis);
+  if (s.live_mode) $("selRecLiveMode").value = s.live_mode;
+  $("chkRecAutoAnalyze").checked = Boolean(s.auto_analyze);
+  $("rowRecLiveMode").classList.toggle("hidden", !$("chkRecLiveAi").checked);
+  if (on && st.width && st.fps) {
+    const reqFps = Number(st.requested_fps || st.fps);
+    $("camFpsHint").textContent = (reqFps >= 55 && Number(st.fps) < 40)
+      ? `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps (a telefonos Continuity Camera / USB-kamera hardveresen 30 fps-re van korlátozva; 60/120 fps-hez USB kamera 720p módban vagy telefonos nagy sebességű felvétel importja javasolt).`
+      : `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps`;
+  }
+  renderQualityList($("recQuality"), st);
+  const la = st.live_analysis || {};
+  renderLiveAiList($("recLiveAiStatus"), s, la);
+  if ($("remQuality")) renderQualityList($("remQuality"), st);
+  if ($("remLiveAi")) renderLiveAiList($("remLiveAi"), s, la);
+  const autoMsg = $("recAutoJobMsg");
+  autoMsg.classList.toggle("hidden", !st.last_auto_job);
+  autoMsg.textContent = st.last_auto_job ? `Automatikus elemzés sorba állítva: ${st.last_auto_job}` : "";
+  $("btnRecStop").classList.toggle("btn-primary", recording);
+  const r = st.recording;
+  $("recFacts").classList.toggle("hidden", !r);
+  if (r) {
+    factsHtml($("recFacts"), [
+      ["Fájl", r.file.split(/[\\/]/).pop()], ["Állat", r.animal], ["Teszt", TEST_LABELS[r.test] || r.test],
+      ["Hossz", fmtDuration(r.seconds)], ["Indító", r.trigger],
+    ]);
+  }
+  if ($("recRemoteDeck")) {
+    $("remCamOff").classList.toggle("hidden", on);
+    $("remStateText").textContent = st.message || "";
+    $("remDot").style.background = recording ? "var(--danger)" : (on ? "var(--accent)" : "var(--text-dim)");
+    $("remTimer").textContent = r ? fmtDuration(r.seconds) : "0:00";
+    $("remTimer").dataset.recording = String(recording);
+    const btnRec = $("btnRemRecord");
+    btnRec.disabled = !on;
+    btnRec.dataset.recording = String(recording);
+    btnRec.textContent = recording ? "■ Felvétel leállítása" : "● Felvétel indítása";
+    $("btnRemWatch").setAttribute("aria-pressed", String(Boolean(st.watching)));
+    $("btnRemWatch").disabled = !on;
+    $("btnRemLiveAi").setAttribute("aria-pressed", String(Boolean(s.live_analysis)));
+    $("btnRemLiveAi").disabled = !on;
+    $("btnRemAutoAna").setAttribute("aria-pressed", String(Boolean(s.auto_analyze)));
+    $("btnRemAutoAna").disabled = !on;
+  }
+  const hist = st.history || [];
+  $("secRecHistory").classList.toggle("hidden", !hist.length);
+  const body = $("tblRecHistory").tBodies[0];
+  body.innerHTML = "";
+  for (const h of hist) {
+    const tr = el("tr");
+    for (const v of [h.file.split(/[\\/]/).pop(), h.animal, h.session, fmtDuration(h.seconds), h.trigger, h.stop_reason]) tr.appendChild(el("td", { textContent: v }));
+    tr.appendChild(el("td", { className: h.quality ? "state-unknown" : "", textContent: h.quality || "rendben" }));
+    body.appendChild(tr);
+  }
+  updateGates();
+}
+
+async function pollRec() {
+  clearTimeout(rc.timer);
+  try {
+    renderRec(await (await api("/api/record/status")).json());
+  } catch (_) { /* server busy: try again */ }
+  const onPage = $("page-felvetel") && !$("page-felvetel").classList.contains("hidden");
+  if ((rc.status && rc.status.state !== "off") || onPage) {
+    rc.timer = setTimeout(pollRec, rc.status && rc.status.state !== "off" ? 500 : 1500);
+  }
+}
+
+function recSettingsBody() {
+  return {
+    stop_on_same_card: $("chkRecSameStop").checked,
+    moving_camera: $("chkRecMoving").checked,
+    max_seconds: Math.max(1, Number($("inpRecMax").value) || 10) * 60,
+    live_analysis: $("chkRecLiveAi").checked,
+    live_mode: $("selRecLiveMode").value,
+    auto_analyze: $("chkRecAutoAnalyze").checked,
+  };
+}
+
+// Opens the chosen camera as a live preview; the card search waits for the assistant.
+async function startPreview(index) {
+  const [w, h] = $("selCamSize").value.split("x").map(Number);
+  rc.camIndex = index;
+  setStatus("stCamera", "Kamera megnyitása…");
+  try {
+    const body = { index, width: w, height: h, fps: Number($("selCamFps").value), watch: false, ...recSettingsBody() };
+    rc.liveOn = false; // a new camera needs a new stream
+    renderRec(await (await api("/api/record/camera", { method: "POST", body: JSON.stringify(body) })).json());
+    setStatus("stCamera", "");
+    pollRec();
+  } catch (err) {
+    setStatus("stCamera", err.message, "error");
+    pollRec();
+  }
+}
+
+function renderCameras(cameras) {
+  const grid = $("camGrid");
+  grid.innerHTML = "";
+  for (const c of cameras) {
+    const card = el("button", { type: "button", className: "cam-card" });
+    card.dataset.index = String(c.index);
+    card.setAttribute("role", "radio");
+    card.setAttribute("aria-checked", "false");
+    const img = el("img", { src: c.thumb, alt: `${c.label} képe a kereséskor` });
+    const label = el("span", { textContent: c.label });
+    const size = el("small", { textContent: `${c.width} × ${c.height}${c.max_fps >= 60 ? ` · max ${c.max_fps} fps` : ""}` });
+    card.append(img, label, size);
+    card.addEventListener("click", () => startPreview(c.index));
+    grid.appendChild(card);
+  }
+}
+
+function bindRecording() {
+  $("btnFindCameras").addEventListener("click", async () => {
+    setStatus("stCamera", "Kamerák keresése…");
+    try {
+      if (rc.status && rc.status.state !== "off") {
+        await api("/api/record/camera", { method: "DELETE" }); // a camera in use cannot be probed
+        await pollRec();
+      }
+      const { cameras } = await (await api("/api/record/cameras")).json();
+      renderCameras(cameras);
+      setStatus("stCamera", cameras.length ? "Kattints arra a kamerára, amelyikkel felveszel." : "Nem található kamera. Csatlakoztasd, és engedélyezd a kamerahozzáférést.", cameras.length ? "" : "error");
+      if (cameras.length === 1) startPreview(cameras[0].index);
+    } catch (err) {
+      setStatus("stCamera", err.message, "error");
+    }
+  });
+  $("selCamFps").addEventListener("change", () => {
+    const fps = Number($("selCamFps").value);
+    if (fps >= 120) {
+      if ($("selCamSize").value === "1920x1080" || $("selCamSize").value === "3840x2160") $("selCamSize").value = "1280x720";
+      $("camFpsHint").textContent = "120 fps módban a 720p/480p felbontás ajánlott a stabil képsebességhez (ha a kamera támogatja).";
+    } else if (!rc.status || rc.status.state === "off") {
+      $("camFpsHint").textContent = "";
+    }
+    if (rc.status && rc.status.state !== "off" && rc.camIndex !== null) startPreview(rc.camIndex);
+  });
+  $("selCamSize").addEventListener("change", () => {
+    if (rc.status && rc.status.state !== "off" && rc.camIndex !== null) startPreview(rc.camIndex);
+  });
+  $("chkRecLiveAi").addEventListener("change", () => {
+    $("rowRecLiveMode").classList.toggle("hidden", !$("chkRecLiveAi").checked);
+  });
+  $("btnCamStop").addEventListener("click", async () => {
+    try {
+      await api("/api/record/camera", { method: "DELETE" });
+    } catch (err) {
+      setStatus("stCamera", err.message, "error");
+    }
+    pollRec();
+  });
+  for (const id of ["chkRecSameStop", "inpRecMax", "chkRecMoving", "chkRecLiveAi", "selRecLiveMode", "chkRecAutoAnalyze"]) {
+    $(id).addEventListener("change", async () => {
+      if (!rc.status || rc.status.state === "off") return;
+      try {
+        renderRec(await (await api("/api/record/settings", { method: "POST", body: JSON.stringify(recSettingsBody()) })).json());
+      } catch (err) {
+        setStatus("stCamera", err.message, "error");
+      }
+    });
+  }
+  $("btnWatch").addEventListener("click", async () => {
+    try {
+      renderRec(await (await api("/api/record/watch", { method: "POST", body: JSON.stringify({ on: !rc.status.watching }) })).json());
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
+  $("btnRecReference").addEventListener("click", async () => {
+    try {
+      renderRec(await (await api("/api/record/reference", { method: "POST" })).json());
+      setStatus("stRecManual", "A mostani látkép a viszonyítási alap.", "ok");
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
+  $("btnRecStop").addEventListener("click", async () => {
+    try {
+      renderRec(await (await api("/api/record/stop", { method: "POST" })).json());
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
+  $("btnRecManual").addEventListener("click", async () => {
+    const body = { animal: $("selRecAnimal").value, test: $("selRecTest").value, session: $("selRecSession").value };
+    try {
+      renderRec(await (await api("/api/record/start", { method: "POST", body: JSON.stringify(body) })).json());
+      setStatus("stRecManual", "");
+    } catch (err) {
+      setStatus("stRecManual", err.message, "error");
+    }
+  });
+  for (const id of ["selRecAnimal", "selRecTest", "selRecSession"]) {
+    $(id).addEventListener("change", () => pushRecSelection(false));
+  }
+  if ($("btnRecRemote")) {
+    $("btnRecRemote").addEventListener("click", () => setRemoteMode(!rc.remote));
+    $("btnRemExit").addEventListener("click", () => setRemoteMode(false));
+    $("btnRemStartCam").addEventListener("click", () => startPreview(rc.camIndex !== null ? rc.camIndex : 0));
+    for (const id of ["selRemAnimal", "selRemTest", "selRemSession"]) {
+      $(id).addEventListener("change", () => pushRecSelection(true));
+    }
+    const stepAnimal = (delta) => {
+      const sel = $("selRemAnimal");
+      if (!sel || !sel.options.length) return;
+      const cur = sel.selectedIndex < 0 ? 0 : sel.selectedIndex;
+      sel.selectedIndex = (cur + delta + sel.options.length) % sel.options.length;
+      pushRecSelection(true);
+    };
+    $("btnRemPrevAnimal").addEventListener("click", () => stepAnimal(-1));
+    $("btnRemNextAnimal").addEventListener("click", () => stepAnimal(1));
+    $("btnRemRecord").addEventListener("click", async () => {
+      const recording = rc.status && rc.status.state === "recording";
+      setStatus("stRem", "");
+      try {
+        if (recording) {
+          renderRec(await (await api("/api/record/stop", { method: "POST" })).json());
+        } else {
+          const body = { animal: $("selRemAnimal").value, test: $("selRemTest").value, session: $("selRemSession").value };
+          renderRec(await (await api("/api/record/start", { method: "POST", body: JSON.stringify(body) })).json());
+        }
+      } catch (err) {
+        setStatus("stRem", err.message, "error");
+      }
+    });
+    $("btnRemWatch").addEventListener("click", () => $("btnWatch").click());
+    $("btnRemLiveAi").addEventListener("click", () => {
+      $("chkRecLiveAi").checked = !$("chkRecLiveAi").checked;
+      $("chkRecLiveAi").dispatchEvent(new Event("change"));
+    });
+    $("btnRemAutoAna").addEventListener("click", () => {
+      $("chkRecAutoAnalyze").checked = !$("chkRecAutoAnalyze").checked;
+      $("chkRecAutoAnalyze").dispatchEvent(new Event("change"));
+    });
+  }
+}
