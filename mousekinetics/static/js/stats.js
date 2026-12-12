@@ -593,7 +593,7 @@ function _buildChartSvg(forExport = false) {
         const yB = Math.max(pad.t + 12, topMost - 16);
         const pTxt = `p=${bt.p_value < 0.001 ? "<0.001" : bt.p_value.toFixed(3)} ${bt.sig}`;
         drawBracket(xCenters[0], xCenters[xCenters.length - 1], yB, pTxt);
-        note += `${sn}: ${bt.method} ${pTxt} · `;
+        note += `${sn}: ${bt.method} ${pTxt}${effectNote(bt)} · `;
       }
     });
   } else if (ctype === "line") {
@@ -632,7 +632,7 @@ function _buildChartSvg(forExport = false) {
         if (!bt) return;
         const pTxt = bt.sig !== "ns" ? bt.sig : `p=${bt.p_value.toFixed(2)}`;
         out.push(`<text x="${xAt(si).toFixed(1)}" y="${pad.t + 14}" fill="${fg}" font-size="11" font-weight="600" text-anchor="middle">${_escSvg(pTxt)}</text>`);
-        note += `${sn}: ${bt.method} p=${bt.p_value.toFixed(4)} (${bt.sig}) · `;
+        note += `${sn}: ${bt.method} p=${bt.p_value.toFixed(4)} (${bt.sig})${effectNote(bt)} · `;
       });
     }
   } else if (ctype === "before_after") {
@@ -665,7 +665,7 @@ function _buildChartSvg(forExport = false) {
       if (showSig && ct) {
         const pTxt = `${ct.p_value < 0.001 ? "p<0.001" : `p=${ct.p_value.toFixed(3)}`} ${ct.sig}`;
         out.push(`<text x="${((xL + xR) / 2).toFixed(1)}" y="${pad.t + 14}" fill="${fg}" font-size="11" font-weight="600" text-anchor="middle">${_escSvg(pTxt)}</text>`);
-        note += `${g}: ${ct.method} ${pTxt} · `;
+        note += `${g}: ${ct.method} ${pTxt}${effectNote(ct)} · `;
       }
     });
   } else if (ctype === "delta") {
@@ -705,7 +705,7 @@ function _buildChartSvg(forExport = false) {
       const yB = Math.max(pad.t + 12, topMost - 16);
       const pTxt = `Δ ${dbt.p_value < 0.001 ? "p<0.001" : `p=${dbt.p_value.toFixed(3)}`} ${dbt.sig}`;
       drawBracket(xCenters[0], xCenters[xCenters.length - 1], yB, pTxt);
-      note = `Between-group Δ: ${dbt.method} ${pTxt}`;
+      note = `Between-group Δ: ${dbt.method} ${pTxt}${effectNote(dbt)}`;
     }
   } else if (ctype === "scatter") {
     const pts = [];
@@ -892,11 +892,23 @@ const saveStatSettings = debounce(async () => {
   }
 }, 400);
 
+/* Effect size and the reason for the chosen test, appended to the chart notes. */
+function effectNote(t) {
+  if (!t) return "";
+  const parts = [];
+  const e = t.effect;
+  if (e && e.g !== undefined) parts.push(`g = ${e.g.toFixed(2)} [${e.lo.toFixed(2)}; ${e.hi.toFixed(2)}]`);
+  else if (e && e.dz !== undefined) parts.push(`dz = ${e.dz.toFixed(2)} [${e.lo.toFixed(2)}; ${e.hi.toFixed(2)}]`);
+  if (t.eta_sq !== null && t.eta_sq !== undefined) parts.push(`η² = ${t.eta_sq.toFixed(2)}`);
+  if (t.why) parts.push(t.why);
+  return parts.length ? ` (${parts.join("; ")})` : "";
+}
+
 function renderStats() {
   const d = sx.data;
   const s = d.settings;
   $("statMissing").classList.toggle("hidden", !d.missing.length);
-  $("statMissingText").textContent = `A statisztikához hiányzik néhány Python-csomag (${d.missing.join(", ")}). Az Elemzés lépésben egy kattintással telepíthetők.`;
+  $("statMissingText").textContent = `A statisztikához hiányzik néhány Python-csomag (${d.missing.join(", ")}). Egy kattintással telepíthetők.`;
   const life = d.life_events || [];
   $("statLife").classList.toggle("hidden", !life.length);
   $("statLife").textContent = life.length
@@ -1036,6 +1048,7 @@ async function pollStats() {
 }
 
 function bindStats() {
+  bindPackageInstall("btnStatInstall", "stStatPkg", loadStats);
   for (const id of ["selStatColor", "selStatFacet", "chkStatReview", "selStatCov"]) $(id).addEventListener("change", saveStatSettings);
   if ($("chkStatReview")) $("chkStatReview").addEventListener("change", () => { loadRungProfile(); loadStatExplorer(); });
   if ($("selRungMetric")) $("selRungMetric").addEventListener("change", () => sx.rungProfile && renderRungProfile(sx.rungProfile));

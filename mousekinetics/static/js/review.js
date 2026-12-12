@@ -75,6 +75,7 @@ function renderReviewHeading() {
 const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
 
 async function loadReviewSubjects() {
+  loadAgreement();
   try {
     const { subjects } = await (await api("/api/review/subjects")).json();
     rv.subjects = subjects;
@@ -901,4 +902,32 @@ function bindThreshold() {
     saveThreshold(body, "Mentve. A gyanús mancsbelépéseket mostantól ezzel a küszöbbel jelöli.");
   });
   $("btnThrReset").addEventListener("click", () => saveThreshold({ depth_mm: null, depth_px: null }, "Visszaállítva az alapértelmezett küszöbre."));
+}
+
+/* Agreement between reviewers (Cohen's kappa), shown only when an animal was reviewed by two different people. */
+const KAPPA_WORDS = { poor: "gyenge", slight: "csekély", fair: "mérsékelt", moderate: "közepes", substantial: "jelentős", "almost perfect": "közel tökéletes" };
+
+async function loadAgreement() {
+  const box = $("secAgree");
+  if (!box) return;
+  try {
+    const d = await (await api("/api/review/agreement")).json();
+    box.classList.toggle("hidden", !d.subjects.length);
+    if (!d.subjects.length) return;
+    const o = d.overall;
+    $("agreeSummary").textContent = o.kappa === null
+      ? `${o.n} közös esemény, a kappa nem értelmezhető`
+      : `κ = ${o.kappa.toFixed(2)} (${KAPPA_WORDS[o.label] || o.label}) · ${Math.round(o.observed * 100)} % egyezés · ${o.n} esemény`;
+    const tbody = $("tblAgree").tBodies[0];
+    tbody.innerHTML = "";
+    for (const s of d.subjects) {
+      const diffs = s.differences.map((x) => `${x.t.toFixed(2)} s`).join(", ");
+      const tr = el("tr");
+      for (const text of [s.animal, TEST_LABELS[s.test] || s.test, sessionLabel(s.session), s.reviewers.join(" / "), String(s.n),
+        s.observed === null ? "–" : `${Math.round(s.observed * 100)} %`, s.kappa === null ? "–" : s.kappa.toFixed(2), diffs || "–"]) {
+        tr.appendChild(el("td", { textContent: text }));
+      }
+      tbody.appendChild(tr);
+    }
+  } catch (_) { /* optional card */ }
 }

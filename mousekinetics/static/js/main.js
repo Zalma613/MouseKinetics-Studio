@@ -26,6 +26,14 @@ function bind() {
   bindBackup();
   for (const btn of document.querySelectorAll(".step, .mob-tab")) btn.addEventListener("click", () => showPage(btn.dataset.page));
   for (const btn of document.querySelectorAll("[data-goto]")) btn.addEventListener("click", () => showPage(btn.dataset.goto, { openFold: btn.dataset.openFold || "" }));
+  const railScroll = document.querySelector(".rail-scroll");
+  if (railScroll) {
+    railScroll.addEventListener("scroll", updateRailFade, { passive: true });
+    window.addEventListener("resize", updateRailFade);
+    requestAnimationFrame(updateRailFade);
+    window.addEventListener("load", updateRailFade);
+  }
+  if ($("btnHomeNext")) $("btnHomeNext").addEventListener("click", () => showPage($("btnHomeNext").dataset.goto));
   if ($("btnMobileMenu")) $("btnMobileMenu").addEventListener("click", () => setRailOpen(!$("appRail").classList.contains("open")));
   if ($("btnCloseRail")) $("btnCloseRail").addEventListener("click", () => setRailOpen(false));
   if ($("railBackdrop")) $("railBackdrop").addEventListener("click", () => setRailOpen(false));

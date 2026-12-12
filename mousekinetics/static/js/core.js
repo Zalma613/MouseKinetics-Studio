@@ -191,3 +191,28 @@ function updateGates() {
     }
   }
 }
+
+/* One-click install of the analysis packages from any page that needs them (Export, Statistics). */
+function bindPackageInstall(btnId, statusId, onDone) {
+  const btn = $(btnId);
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await api("/api/analysis/engine/install", { method: "POST" });
+      setStatus(statusId, "A csomagok települnek… (a napló az Elemzés lépésben látszik)");
+      const wait = async () => {
+        const r = await (await api("/api/analysis/engine")).json();
+        if (r.installer.state === "fut") return setTimeout(wait, 2000);
+        btn.disabled = false;
+        const failed = r.installer.state === "hiba";
+        setStatus(statusId, failed ? "A telepítés nem sikerült; a napló az Elemzés lépésben." : "A csomagok telepítve.", failed ? "error" : "ok");
+        if (onDone) onDone();
+      };
+      wait();
+    } catch (err) {
+      btn.disabled = false;
+      setStatus(statusId, err.message, "error");
+    }
+  });
+}

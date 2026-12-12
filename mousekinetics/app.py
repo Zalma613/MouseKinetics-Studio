@@ -61,7 +61,7 @@ from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, ma
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
-from .modules.review import pose_ai, pose_train, review, thresholds
+from .modules.review import agreement, pose_ai, pose_train, review, thresholds
 from .modules.stats import explorer as st_exp
 from .modules.stats import quality_check as st_qc
 from .modules.stats import rung_profile as st_rung
@@ -349,7 +349,7 @@ def home_summary() -> dict[str, Any]:
     if p is None:
         return {
             "open": False, "animals": 0, "recordings": 0, "analyzed": 0,
-            "reviewed": 0, "calibrations": 0, "active_jobs": 0, "steps": {},
+            "reviewed": 0, "unreviewed": 0, "calibrations": 0, "active_jobs": 0, "steps": {},
         }
     _, rows = p.animals()
     animals_n = len(included(rows))
@@ -383,6 +383,7 @@ def home_summary() -> dict[str, Any]:
         "recordings": rec_n,
         "analyzed": ana_n,
         "reviewed": rev_n,
+        "unreviewed": len(rev_subs) - rev_n,
         "calibrations": calibs,
         "active_jobs": active_jobs,
         "steps": steps,
@@ -1573,6 +1574,11 @@ def _review_detail(p: Project, folder: str) -> dict[str, Any]:
         raise _bad(exc) from exc
     d["preview_state"] = _PREVIEWS.get(d["folder"], "")
     return d
+
+
+@app.get("/api/review/agreement")
+def review_agreement() -> dict[str, Any]:
+    return agreement.compute(_project())
 
 
 @app.get("/api/review/subject")

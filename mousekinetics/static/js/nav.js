@@ -63,6 +63,31 @@ function applyStepStates(steps = {}) {
   }
 }
 
+/* The one thing to do next, worked out from the project's counts (first unmet condition wins). */
+function nextStepFor(s) {
+  const toAnalyze = Math.max(0, (s.recordings || 0) - (s.analyzed || 0));
+  if (!s.animals) return { page: "projekt", title: "Írd be az állatokat", desc: "Az állattábla még üres, a kártyák, a felvétel és az elemzés ebből dolgoznak.", cta: "Projekt megnyitása" };
+  if (!s.recordings) return { page: "felvetel", title: "Még nincs felvétel", desc: "Nyomtasd ki az ID-kártyákat, és vegyél fel, vagy add hozzá a meglévő videók mappáját az Elemzésben.", cta: "Ugrás a Felvételhez" };
+  if (s.active_jobs) return { page: "elemzes", title: `Fut az elemzés (${s.active_jobs} aktív)`, desc: "Az Elemzés lépésben látod az élő naplót.", cta: "Elemzés megnyitása" };
+  if (toAnalyze) return { page: "elemzes", title: `${toAnalyze} felvétel még nincs elemezve`, desc: "Jelöld ki őket, és indítsd el a kötegelt elemzést.", cta: "Ugrás az Elemzéshez" };
+  if ((s.unreviewed || 0) > 0) return { page: "atnezes", title: `${s.unreviewed} állat átnézése vár`, desc: "Ellenőrizd a talált eseményeket, mielőtt a statisztikát futtatod.", cta: "Átnézés megnyitása" };
+  if (!(s.steps && s.steps.statisztika === "done")) return { page: "statisztika", title: "Minden átnézve: jöhet a statisztika", desc: "A csoportok összehasonlítása és a PDF-jelentés.", cta: "Ugrás a Statisztikához" };
+  if (!(s.steps && s.steps.export === "done")) return { page: "export", title: "A statisztika kész: exportálhatsz", desc: "Excel, OriginPro-táblák és ábrák cikkhez.", cta: "Ugrás az Exporthoz" };
+  return null;
+}
+
+function renderNextStep(s) {
+  const box = $("homeNext");
+  if (!box) return;
+  const n = nextStepFor(s);
+  box.classList.toggle("hidden", !n);
+  if (!n) return;
+  setLabel($("homeNextTitle"), n.title);
+  $("homeNextDesc").textContent = n.desc;
+  $("btnHomeNext").textContent = n.cta;
+  $("btnHomeNext").dataset.goto = n.page;
+}
+
 function renderSuggestedList(container, projects) {
   container.innerHTML = "";
   for (const proj of projects) {
@@ -235,6 +260,15 @@ async function loadHomeSummary() {
     $("homeBadgeRev").textContent = String(s.reviewed || 0);
     $("homeBadgeAna").textContent = s.active_jobs ? `${s.active_jobs} aktív` : `${s.analyzed || 0}/${s.recordings || 0}`;
     applyStepStates(s.steps || {});
+    renderNextStep(s);
   } catch (_) { /* ignore */ }
   loadHomeMatrix();
+}
+
+/* Sidebar: a soft fade at the bottom shows that more steps are scrolled out of view. */
+function updateRailFade() {
+  const sc = document.querySelector(".rail-scroll");
+  if (!sc) return;
+  const more = sc.scrollHeight - sc.scrollTop - sc.clientHeight > 4;
+  sc.dataset.more = more ? "1" : "0";
 }
