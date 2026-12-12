@@ -1339,7 +1339,9 @@
             <div class="ai-verdict-bar hidden" id="revAiBar">
               <button class="btn btn-quiet" type="button" id="btnAiVerdict" title="Az AI vision minden nyitott lenyúlásnál megnézi az esemény körüli képkockákat, és javaslatot ad. A döntésedet nem írja felül.">AI-ellenőrzés a nyitott eseményekre</button>
               <button class="btn btn-quiet" type="button" id="btnAiAccept" title="A biztos (75 % feletti) AI-javaslatokat döntésként rögzíti a nyitott eseményeknél; a Visszavonás (Z) visszaveszi.">Biztos javaslatok elfogadása</button>
+              <button class="btn btn-quiet" type="button" id="btnLocalTrain" title="Offline osztályozó a már eldöntött eseményeidből (a testhelyzet-adatokból tanul). Ha elég pontos, a nyilvánvaló eseteket helyben dönti el, csak a bizonytalanok mennek az AI vision-nek.">Helyi modell tanítása</button>
               <span class="status" id="stAiVerdict" role="status"></span>
+              <span class="status" id="stLocalModel" role="status"></span>
             </div>
             <div class="review-grid">
               <div class="review-player">

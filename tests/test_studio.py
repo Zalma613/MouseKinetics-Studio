@@ -1694,6 +1694,65 @@ print("progress 20/20", flush=True)
                 self.assertEqual(run_export.main(), 0)
             self.assertTrue((self.tmp / "p" / "export" / "origin" / "poz_Gerinc_Szog_fok.csv").is_file())
 
+    def test_local_model_hybrid(self) -> None:
+        import json as _json  # noqa: PLC0415
+        from unittest import mock  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from mousekinetics.modules.review import ai_verdict, local_model, review  # noqa: PLC0415
+
+        proj = app_mod._STATE["project"]
+        a2 = self.lt / "Egyed_A2_eredmenyek"
+        vid = self.lt / "_bemenet" / "A2.avi"
+        # features come from a real pose file: finite numbers, one vector per event
+        from mousekinetics.modules.review import pose  # noqa: PLC0415
+
+        rows = []
+        for i in range(40):
+            pts = [f"{20.0 + i:.2f};{60.0:.2f};0.90" for _ in pose.POINTS]
+            rows.append(f"{i};{i / 10.0};" + ";".join(pts))
+        (a2 / pose.POSE_FILE).write_text(
+            "Kepkocka;Ido_mp;" + ";".join(f"{q}_{c}" for q in pose.POINTS for c in ("x", "y", "c")) + "\n"
+            + "#;fps=10.0000;meret=160x120;kivagas=0,0,160,120;mod=static;motor=test\n" + "\n".join(rows) + "\n", encoding="utf-8")
+        real_feats = local_model.features(a2)
+        self.assertEqual(len(real_feats), 2)
+        self.assertTrue(all(len(v) == len(local_model.NAMES) and np.isfinite(v).all() for v in real_feats.values()))
+        # too few decisions: the message says how many are missing
+        with self.assertRaises(ValueError) as cm:
+            local_model.train(proj)
+        self.assertIn("kell még 20 valódi és 20 elvetett", str(cm.exception))
+        rng = np.random.default_rng(1)
+        n = len(local_model.NAMES)
+        real = rng.normal(0.0, 0.3, (40, n)); real[:, 0] += 3.0
+        fake = rng.normal(0.0, 0.3, (40, n)); fake[:, 0] += 0.2
+        x = np.vstack([real, fake]); y = np.r_[np.ones(40), np.zeros(40)]
+        with mock.patch.object(local_model, "training_set", return_value=(x, y)):
+            st = local_model.train(proj)
+        self.assertTrue(st["model"]["active"])
+        self.assertGreaterEqual(st["model"]["cv"]["accuracy_sure"], 0.9)
+        ids = [e["id"] for e in review.load_events(a2)["events"]]
+        clear_real = [3.0] + [0.0] * (n - 1)
+        feats = {ids[0]: clear_real, ids[1]: [1.6] + [0.0] * (n - 1)}
+        with mock.patch.object(local_model, "features", return_value=feats):
+            pred = local_model.predict(proj, a2)
+        self.assertEqual(pred[ids[0]]["verdict"], "ok")
+        self.assertEqual(pred[ids[1]]["verdict"], "unsure")
+        # hybrid: the clear event is decided locally, only the unclear one goes to the vision model
+        sent: list[int] = []
+
+        def fake_http(url: str, headers: dict[str, str], payload: dict[str, object], _t: int) -> dict[str, object]:
+            sent.append(1)
+            return {"choices": [{"message": {"content": _json.dumps({"verdict": "REJECT", "seen": "NONE", "confidence": 0.9, "note": "x"})}}]}
+
+        self.client.put("/api/ai/settings", json={"provider": "openai", "api_key": "sk-test1234", "model": "gpt-4.1-mini"})
+        with mock.patch.object(local_model, "features", return_value=feats):
+            res = ai_verdict.verify_events(a2, vid, project=proj, confirm_upload=True, _http_override=fake_http)
+        self.assertEqual((res["local"], res["checked"], len(sent)), (1, 1, 1))
+        v = ai_verdict.load(a2)["verdicts"]
+        self.assertEqual((v[ids[0]]["model"], v[ids[0]]["verdict"]), ("helyi", "ok"))
+        self.assertEqual(v[ids[1]]["verdict"], "no")
+        self.assertEqual(self.client.get("/api/review/local-model").status_code, 200)
+
     def test_ai_verdict_flow(self) -> None:
         import json as _json  # noqa: PLC0415
         from unittest import mock  # noqa: PLC0415
