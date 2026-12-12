@@ -314,3 +314,22 @@ class TestFrameRateCheck(_Tmp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTlsCert(unittest.TestCase):
+    def test_self_signed_cert_per_ip(self):
+        import tempfile
+        from unittest import mock
+
+        from mousekinetics.core import tlscert
+
+        try:
+            import cryptography  # noqa: F401
+        except ImportError:
+            self.skipTest("cryptography is not installed")
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": d}):
+            files = tlscert.ensure_cert("192.168.1.20")
+            self.assertIsNotNone(files)
+            self.assertTrue(files[0].exists() and files[1].exists())
+            self.assertEqual(tlscert.ensure_cert("192.168.1.20"), files)  # reused
+            self.assertIsNone(tlscert.ensure_cert("not-an-ip"))

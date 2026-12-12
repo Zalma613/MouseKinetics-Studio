@@ -218,6 +218,16 @@ def update_install() -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+def _tls_listening(port: int) -> bool:
+    import socket  # noqa: PLC0415
+
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+            return True
+    except OSError:
+        return False
+
+
 @app.get("/api/network/info")
 def network_info(request: Request) -> dict[str, Any]:
     from . import launcher  # noqa: PLC0415
@@ -225,10 +235,18 @@ def network_info(request: Request) -> dict[str, Any]:
     lan_enabled = bool(ana_settings.load().get("lan_access", False))
     ip = launcher.detect_lan_ip()
     port = int(request.url.port or 8010)
+    tls_port = port + 1
+    https_url = ""
+    if request.url.scheme == "https":  # asked through the HTTPS port itself
+        tls_port, port = port, port - 1
+        https_url = f"https://{ip}:{tls_port}/" if ip else ""
+    elif lan_enabled and ip and _tls_listening(tls_port):
+        https_url = f"https://{ip}:{tls_port}/"
     return {
         "lan_enabled": lan_enabled,
         "lan_ip": ip,
         "port": port,
+        "https_url": https_url,
         "lan_url": f"http://{ip}:{port}/" if ip else "",
         "local_url": f"http://127.0.0.1:{port}/",
     }

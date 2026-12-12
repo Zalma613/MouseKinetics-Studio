@@ -2,6 +2,97 @@
  * Classic script: shares the page's global scope with the other files in js/, loaded in order by index.html. */
 "use strict";
 
+/* ---------------------------------------------------------------- phone browser as a live camera */
+const phoneLive = { stream: null, rec: null, chunks: [], started: 0 };
+
+function phoneLiveMime() {
+  const opts = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+  return typeof MediaRecorder === "undefined" ? "" : (opts.find((m) => MediaRecorder.isTypeSupported(m)) || "");
+}
+
+function bindPhoneLive() {
+  const btn = $("btnRemLiveCam");
+  if (!btn) return;
+  const secure = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+  if (!secure) {
+    $("btnRemLiveRec").classList.add("hidden");
+    fetch("/api/network/info").then((r) => r.json()).then((d) => {
+      $("remLiveInfo").textContent = d.https_url
+        ? `Élő kamerához nyisd meg ezt a címet a telefonon (egyszer el kell fogadni a figyelmeztetést): ${d.https_url}`
+        : "Élő kamerához a telefon-hozzáférést (Wi-Fi) be kell kapcsolni, és HTTPS-címen kell megnyitni az oldalt.";
+    }).catch(() => {});
+    btn.disabled = true;
+    return;
+  }
+  btn.addEventListener("click", async () => {
+    if (phoneLive.stream) {
+      phoneLive.stream.getTracks().forEach((t) => t.stop());
+      phoneLive.stream = null;
+      $("vidRemLive").classList.add("hidden");
+      $("btnRemLiveRec").classList.add("hidden");
+      setLabel(btn, "Élő kamera a böngészőből (kísérleti)");
+      return;
+    }
+    try {
+      phoneLive.stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, min: 30 } },
+      });
+      const v = $("vidRemLive");
+      v.srcObject = phoneLive.stream;
+      v.classList.remove("hidden");
+      await v.play().catch(() => {});
+      const st = phoneLive.stream.getVideoTracks()[0].getSettings();
+      const fps = Math.round(Number(st.frameRate) || 0);
+      $("remLiveInfo").textContent = `Élő kép: ${st.width || "?"} × ${st.height || "?"} @ ${fps || "?"} fps` +
+        (fps && fps < 55 ? " (a böngésző nem adott 60 fps-et; 60 fps-hez használd a Kamera appot)" : "");
+      $("btnRemLiveRec").classList.remove("hidden");
+      setLabel(btn, "Élő kamera kikapcsolása");
+    } catch (err) {
+      phoneLive.stream = null;
+      setStatus("stRem", `A kamera nem indítható: ${err.message}`, "error");
+    }
+  });
+  $("btnRemLiveRec").addEventListener("click", () => {
+    const b = $("btnRemLiveRec");
+    if (phoneLive.rec && phoneLive.rec.state === "recording") { phoneLive.rec.stop(); return; }
+    if (!phoneLive.stream || typeof MediaRecorder === "undefined") {
+      setStatus("stRem", "Ez a böngésző nem tud videót rögzíteni.", "error");
+      return;
+    }
+    const mime = phoneLiveMime();
+    const rec = new MediaRecorder(phoneLive.stream, mime ? { mimeType: mime, videoBitsPerSecond: 16000000 } : {});
+    phoneLive.rec = rec;
+    phoneLive.chunks = [];
+    phoneLive.started = Date.now();
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) phoneLive.chunks.push(e.data); };
+    rec.onstop = async () => {
+      setLabel(b, "● Felvétel indítása");
+      const type = rec.mimeType || mime || "video/mp4";
+      const ext = type.includes("webm") ? "webm" : "mp4";
+      const blob = new Blob(phoneLive.chunks, { type });
+      phoneLive.chunks = [];
+      const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+      const animal = $("selRemAnimal").value || "ismeretlen";
+      const name = `${animal}_${stamp}.${ext}`.replace(/[^A-Za-z0-9_.-]/g, "_");
+      setStatus("stRem", `Feltöltés: ${name} (${Math.round(blob.size / 1048576)} MB)…`);
+      try {
+        const q = new URLSearchParams({
+          filename: name, test: $("selRemTest").value || "", session: $("selRemSession").value || "", animal: $("selRemAnimal").value || "",
+        }).toString();
+        const res = await fetch(`/api/analysis/import-video?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
+        const data = await res.json();
+        setStatus("stRem", `Mentve: ${data.file}`, "ok");
+      } catch (err) {
+        setStatus("stRem", err.message, "error");
+      }
+    };
+    rec.start(1000);
+    setLabel(b, "■ Felvétel leállítása");
+  });
+}
+
 /* ---------------------------------------------------------------- recording */
 const rc = { status: null, timer: null, liveOn: false, camIndex: null, remote: false, remoteLiveOn: false, wakeLock: null, lastSelKey: "" };
 
@@ -373,6 +464,7 @@ function bindRecording() {
         setStatus("stRem", err.message, "error");
       }
     });
+    bindPhoneLive();
     if ($("btnRemPhoneCam")) {
       $("btnRemPhoneCam").addEventListener("click", () => $("inpRemPhoneVideo").click());
       $("inpRemPhoneVideo").addEventListener("change", async (ev) => {

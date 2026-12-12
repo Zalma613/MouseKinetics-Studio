@@ -639,7 +639,11 @@
               <button class="btn" type="button" id="btnRemPhoneCam">Felvétel a telefon kamerájával (60 fps)</button>
               <input type="file" id="inpRemPhoneVideo" accept="video/*" capture="environment" hidden>
               <p class="hint">Megnyílik a telefon Kamera appja, és a kész videó rögtön a kiválasztott állathoz kerül. 60 fps-hez iPhone-on: Beállítások › Kamera › Videófelvétel › 1080p HD, 60 fps.</p>
-            </div>
+                          <p class="hint" id="remLiveInfo"></p>
+              <video id="vidRemLive" class="rem-live hidden" playsinline muted></video>
+              <button class="btn" type="button" id="btnRemLiveCam">Élő kamera a böngészőből (kísérleti)</button>
+              <button class="btn btn-primary hidden" type="button" id="btnRemLiveRec">● Felvétel indítása</button>
+</div>
             <p class="status" id="stRem" role="status"></p>
           </div>
         </section>
