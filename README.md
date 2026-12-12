@@ -16,16 +16,20 @@ CUDA). Experimental data stays in your own project folders and is never part of 
 
 | Tab | Status | What it does |
 |---|---|---|
-| Projekt | ✅ | open / create a project (one experiment), measurement sessions, animal table with spreadsheet-style entry (`allatok.csv`) |
-| Előkészítés | ✅ | ID cards with a QR code (PDF), ArUco marker sheet at exact size (PDF), recording file-name scheme |
-| Felvétel | ✅ | records from a connected camera (pick it by its picture, live preview, live image checks: focus, light, shake, frame rate, set-up); once card watching is started, recording starts when an ID card is shown, names the file from the card, stops on the same card again, the next animal's card, a button or a maximum length |
-| Kalibráció | optional | ArUco-based ladder calibration from a recording (mm accuracy, rung overlay, camera-movement check), ID-card detection; without markers the analysis finds the ladder from its rungs as before |
-| Elemzés | ✅ | batch ladder (static / moving camera) and hot-plate analysis with the bundled MouseAnalyzer engine on the GPU (one-click install of its packages); recordings identified by file name or by the ID card at their start; jobs with live log |
-| Átnézés | ✅ | review of the events found: video with timeline, confirm / reject / add missed events with the keyboard, per-session summary for the statistics |
+| Főmenü | ✅ | overview of the project: counts, a measurement matrix (animal × session × test: recorded / analysed / reviewed) and the steps in order |
+| Projekt | ✅ | open / create a project (one experiment), recent and discovered projects, measurement sessions, animal table with spreadsheet-style entry (`allatok.csv`), automatic backup |
+| Előkészítés | ✅ | ID cards with a QR code (PDF, two sizes), ArUco marker sheet at exact size (PDF), recording file-name scheme |
+| Felvétel | ✅ | records from a connected camera (pick it by its picture, live preview, live image checks: focus, light, shake, frame rate, set-up, optional live pose preview); once card watching is started, recording starts when an ID card is shown, names the file from the card, stops on the same card again, the next animal's card, a button or a maximum length; can be driven from a phone |
+| Kalibráció | optional | ArUco-based ladder calibration from a recording: fit on the median of several frames, mm accuracy with a held-out check (each inner marker predicted from the others), rung overlay, camera-movement check, ID-card detection; without markers the analysis finds the ladder from its rungs |
+| Elemzés | ✅ | batch ladder (static / moving camera) and hot-plate analysis (video, or start / stop beeps in the sound track) with the bundled MouseAnalyzer engine on the GPU (one-click install of its packages); recordings identified by file name or by the ID card at their start, also by drag and drop; variable-frame-rate (phone) recordings analysed from a constant-frame-rate copy so event times stay exact; import of earlier MouseAnalyzer results; jobs with live log |
+| Átnézés | ✅ | review of the events found: video with timeline, confirm / reject / reclassify / add missed events with the keyboard (with undo), blind mode (animal and session hidden, random order), hot-plate endpoint choice; body position (pose) of the mouse frame by frame with paw-depth curve, suspect dips, kinematics and correction by mouse, optional AI-vision check and fine-tuning of an own pose model from the corrections; before–after comparison of two sessions |
 | Napló | ✅ | regular measurements per animal (e.g. weekly body weight): quick-entry table, previous value, warnings, time series, CSV; usable as a covariate in the statistics |
-| Jegyzőkönyv | ✅ | log of every recording, analysis, review, statistics run and journal entry (who, when, versions, settings, video fingerprints); methods paragraph in Hungarian / English |
-| Export | ✅ | Excel workbook of all results, OriginPro tables, publication figures (SVG / PDF / PNG 300 dpi) |
-| Statisztika | ✅ | mixed models (ladder), Kaplan–Meier + log-rank (hot plate), FDR, figures, PDF report and blinded validation sheet, with the review's decisions |
+| Jegyzőkönyv | ✅ | log of every recording, calibration, analysis, review, statistics run and journal entry (who, when, versions, settings, video fingerprints); methods paragraph in Hungarian / English |
+| Export | ✅ | Excel workbook of all results, OriginPro tables (chart-ready layouts, summary statistics, LabTalk script), publication figures (SVG / PDF / PNG 300 dpi) |
+| Statisztika | ✅ | data-quality check before the run, mixed models (ladder), Kaplan–Meier + log-rank (hot plate), FDR, rung heatmap, change from baseline with p values, interactive chart builder, figures, PDF report and blinded validation sheet, with the review's decisions |
+| Beállítások | ✅ | appearance (layouts, colour themes, light / dark, Hungarian / English), AI-vision providers, phone access over Wi-Fi (QR code, installable as an app), updates |
+
+The program checks GitHub for a newer release and can update itself from the sidebar.
 
 ## Install
 
@@ -75,7 +79,8 @@ advanced option.
   jegyzokonyv.jsonl            the project log (one JSON event per line)
   export/                      Excel workbook, origin/*.csv, abrak/*.svg|pdf|png
   statisztika/                 tables, figures (abrak/), PDF report, validation sheet; statisztika_beallitas.json = its settings
-  kalibracio/<video>.json      saved calibrations: homography image <-> ladder plane (mm), accuracy, camera check
+  kalibracio/<video>.json      saved calibrations: homography image <-> ladder plane (mm), accuracy, held-out check, camera check
+  tanitas/<ladder|hotpad>/     own pose model fine-tuned from the corrections made in Átnézés (best.pt, meta.json)
 ```
 
 Ladder plane: millimetres on the camera-facing side, `x` along the ladder from the start end, `y` downward, `y = 0` = rung line.
