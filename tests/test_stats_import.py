@@ -293,7 +293,8 @@ class TestImportResults(unittest.TestCase):
     def test_detect_subject_folders(self) -> None:
         test, dirs = imp.detect_subject_folders(self.src)
         self.assertEqual(test, "letra")
-        self.assertEqual([d.name for d in dirs], ["Egyed_Z9_p2_eredmenyek", "Egyed_a1_eredmenyek"])
+        # Windows paths sort case-insensitively, so only the set of folders is checked
+        self.assertCountEqual([d.name for d in dirs], ["Egyed_Z9_p2_eredmenyek", "Egyed_a1_eredmenyek"])
         self.assertEqual(imp.detect_subject_folders(self.src / "Egyed_H1_hotpad"), ("hotpad", [self.src / "Egyed_H1_hotpad"]))
         empty = self.tmp / "empty"
         empty.mkdir()
