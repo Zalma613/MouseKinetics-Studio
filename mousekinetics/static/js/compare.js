@@ -224,7 +224,8 @@ function refreshCompareOptions() {
   cmp.groups = groups;
   const multi = Object.entries(groups).filter(([, arr]) => arr.length >= 2);
   btn.disabled = rv.subjects.length < 2 || rv.blind;  // the comparison names the animals and sessions
-  btn.title = rv.blind ? "Vak átnézés közben nem érhető el" : "";
+  btn.title = rv.blind ? "Vak átnézés közben nem érhető el"
+    : rv.subjects.length < 2 ? "Legalább két elemzett felvétel kell az összehasonlításhoz" : "";
   if ((rv.subjects.length < 2 || rv.blind) && cmp.open) {
     cmp.open = false;
     $("secCompare").classList.add("hidden");

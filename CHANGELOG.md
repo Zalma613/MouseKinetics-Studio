@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## Unreleased
+- **Interface polish after a UI-glossary review (`styles.css`, `compare.js`, `i18n_en.js`)**: the engine summary on Analysis no longer wraps into the box below; empty Journal cells look like input fields; the phone top bar drops the home icon that duplicated the Home tab; long stat tiles wrap instead of being cut off; the "Before–After" button explains why it is inactive; the "Back" and "Home" buttons read as secondary buttons
+
 ## v1.8.19
 - **Keyboard use (`index.html`, `styles.css`, `main.js`)**: a "skip to content" link, a visible focus frame on every button and link, and page switching without the mouse: `G` then `H` / `1`–`7` / `N` / `E` / `J` / `S` (shown in the sidebar tooltips; not active in Review or while typing)
 - **Review on phones and tablets (`styles.css`)**: the player controls form a tidy two-column grid with 44 px targets, the speed buttons span the full width, and the Confirm / Reject buttons are large enough for a finger; the keyboard-shortcut button is hidden where there is no keyboard
