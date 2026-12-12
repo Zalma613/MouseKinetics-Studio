@@ -1558,6 +1558,14 @@
           <p class="status" id="stStatPkg" role="status"></p>
         </div>
 
+        <div class="stat-tabs" role="tablist" aria-label="Statisztika szakaszai">
+          <button class="stat-tab" type="button" role="tab" id="tabStatOverview" aria-controls="panStatOverview" aria-selected="true" data-stat-tab="overview">Áttekintés</button>
+          <button class="stat-tab" type="button" role="tab" id="tabStatChart" aria-controls="panStatChart" aria-selected="false" data-stat-tab="chart">Grafikon</button>
+          <button class="stat-tab" type="button" role="tab" id="tabStatSetup" aria-controls="panStatSetup" aria-selected="false" data-stat-tab="setup">Beállítás <span class="stat-tab-badge" id="badgeStatSetup"></span></button>
+          <button class="stat-tab" type="button" role="tab" id="tabStatResults" aria-controls="panStatResults" aria-selected="false" data-stat-tab="results">Eredmények és jelentés <span class="stat-tab-badge" id="badgeStatResults"></span></button>
+        </div>
+
+        <div class="stat-panel" role="tabpanel" id="panStatOverview" aria-labelledby="tabStatOverview" data-stat-panel="overview">
         <details class="section wide fold-card" id="secStatQC">
           <summary>
             <div class="fold-head">
@@ -1577,57 +1585,11 @@
           </div>
         </details>
 
-        <details class="section wide fold-card" id="secRungHeatmap">
-          <summary>
-            <div class="fold-head">
-              <h2>Létrafok-hőtérkép és mellső / hátsó mancs bontás</h2>
-              <p class="fold-sub">Fokra pontos hiba-sűrűség csoportonként és a mellső vs. hátsó mancs hibák aránya</p>
-            </div>
-            <div class="fold-right">
-              <div class="qc-summary" id="rungProfileSummary"></div>
-            </div>
-          </summary>
-          <div class="fold-body">
-            <div class="rung-toolbar">
-              <label>Érték:
-                <select id="selRungMetric" style="width: auto">
-                  <option value="per_run" selected>Hibák / futás</option>
-                  <option value="count">Összes hiba (db)</option>
-                </select>
-              </label>
-              <button class="btn btn-quiet" type="button" id="btnRungRefresh">Frissítés</button>
-              <a class="btn" id="lnkRungCsv" href="/api/stats/rung-profile.csv?use_review=1" download>OriginPro CSV letöltése</a>
-            </div>
-            <p class="empty hidden" id="rungEmpty">Még nincs elemezhető létra-adat a projektben.</p>
-            <p class="hint-line hidden" id="rungNoRungsNote">Fok-azonosító (<code>Letrafok_ID</code>) jelenleg csak kalibrált vagy újabb felvételekből érhető el; a mellső / hátsó mancs bontás lent látható.</p>
-            <div class="rung-hotspots hidden" id="rungHotspots"></div>
-            <div class="rung-hm-wrap hidden" id="rungHeatmapBox"></div>
-
-            <div class="hidden" id="pawBreakdownBox" style="margin-top: var(--s4)">
-              <h3 class="side-h">Mellső vs. hátsó mancs hibabontás</h3>
-              <div class="paw-legend">
-                <span><i class="paw-dot paw-seg-fore"></i> Mellső mancs</span>
-                <span><i class="paw-dot paw-seg-hind"></i> Hátsó mancs</span>
-                <span><i class="paw-dot paw-seg-gen"></i> Általános mancs / csúszás</span>
-              </div>
-              <div class="paw-bars" id="pawBars"></div>
-              <div class="table-wrap" style="margin-top: var(--s3)">
-                <table class="grid-table" id="tblPawBreakdown">
-                  <thead><tr>
-                    <th scope="col">Csoport</th><th scope="col">Alkalom</th><th scope="col">Állatok</th><th scope="col">Futások</th>
-                    <th scope="col">Mellső (db / %)</th><th scope="col">Hátsó (db / %)</th><th scope="col">Egyéb mancs</th>
-                    <th scope="col">Összes mancs / futás</th><th scope="col">Orr lenézés</th>
-                  </tr></thead>
-                  <tbody></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </details>
+        <div class="stat-kpis" id="statKpis" aria-live="polite"></div>
 
         <div class="section wide" id="secStatExplorer">
           <div>
-            <h2>Azonnali összehasonlítás és változás (p-értékek)</h2>
+            <h2>Változások és p-értékek</h2>
             <p class="lead">Minden elérhető mutató (létra, hotpad, póz és napló) egyben, az előtte→utána változással (Δ, %) és Origin-szintű szignifikancia-próbákkal. Kattints egy sorra a grafikonhoz.</p>
             <div class="explorer-bar">
               <label>Csoportosítás
@@ -1639,6 +1601,9 @@
               <label>Utána (cél)
                 <select id="selExpComp"></select>
               </label>
+              <label class="inline-check"><input type="checkbox" id="chkExpOnlyChanged" checked> Csak a változó mutatók</label>
+              <details class="more-opts">
+                <summary>További beállítások</summary>
               <label>Statisztikai próba
                 <select id="selExpStatTest">
                   <option value="auto" selected>Automatikus (Shapiro)</option>
@@ -1652,9 +1617,11 @@
                   <option value="sessions">Összes alkalom átlaga</option>
                 </select>
               </label>
+              </details>
               <button class="btn btn-quiet" type="button" id="btnExpRefresh">Frissítés</button>
               <a class="btn" id="lnkExpCsv" href="/api/stats/explore.csv" download>Összesítő CSV</a>
             </div>
+            <p class="hint-line hidden" id="expHiddenNote"></p>
             <p class="empty hidden" id="expEmpty">Még nincs összehasonlítható mérési adat ebben a projektben.</p>
             <div class="table-wrap" style="margin-top: var(--s3)">
               <table class="grid-table clickable" id="tblExpAll">
@@ -1664,7 +1631,9 @@
             </div>
           </div>
         </div>
+        </div>
 
+        <div class="stat-panel hidden" role="tabpanel" id="panStatChart" aria-labelledby="tabStatChart" data-stat-panel="chart">
         <div class="section wide hidden" id="secChartBuilder">
           <div>
             <h2>Interaktív grafikonkészítő</h2>
@@ -1725,6 +1694,57 @@
           </div>
         </div>
 
+        <details class="section wide fold-card" id="secRungHeatmap">
+          <summary>
+            <div class="fold-head">
+              <h2>Létrafok-hőtérkép és mellső / hátsó mancs bontás</h2>
+              <p class="fold-sub">Fokra pontos hiba-sűrűség csoportonként és a mellső vs. hátsó mancs hibák aránya</p>
+            </div>
+            <div class="fold-right">
+              <div class="qc-summary" id="rungProfileSummary"></div>
+            </div>
+          </summary>
+          <div class="fold-body">
+            <div class="rung-toolbar">
+              <label>Érték:
+                <select id="selRungMetric" style="width: auto">
+                  <option value="per_run" selected>Hibák / futás</option>
+                  <option value="count">Összes hiba (db)</option>
+                </select>
+              </label>
+              <button class="btn btn-quiet" type="button" id="btnRungRefresh">Frissítés</button>
+              <a class="btn" id="lnkRungCsv" href="/api/stats/rung-profile.csv?use_review=1" download>OriginPro CSV letöltése</a>
+            </div>
+            <p class="empty hidden" id="rungEmpty">Még nincs elemezhető létra-adat a projektben.</p>
+            <p class="hint-line hidden" id="rungNoRungsNote">Fok-azonosító (<code>Letrafok_ID</code>) jelenleg csak kalibrált vagy újabb felvételekből érhető el; a mellső / hátsó mancs bontás lent látható.</p>
+            <div class="rung-hotspots hidden" id="rungHotspots"></div>
+            <div class="rung-hm-wrap hidden" id="rungHeatmapBox"></div>
+            <div class="hidden" id="pawBreakdownBox" style="margin-top: var(--s4)">
+              <h3 class="side-h">Mellső vs. hátsó mancs hibabontás</h3>
+              <div class="paw-legend">
+                <span><i class="paw-dot paw-seg-fore"></i> Mellső mancs</span>
+                <span><i class="paw-dot paw-seg-hind"></i> Hátsó mancs</span>
+                <span><i class="paw-dot paw-seg-gen"></i> Általános mancs / csúszás</span>
+              </div>
+              <div class="paw-bars" id="pawBars"></div>
+              <div class="table-wrap" style="margin-top: var(--s3)">
+                <table class="grid-table" id="tblPawBreakdown">
+                  <thead><tr>
+                    <th scope="col">Csoport</th><th scope="col">Alkalom</th><th scope="col">Állatok</th><th scope="col">Futások</th>
+                    <th scope="col">Mellső (db / %)</th><th scope="col">Hátsó (db / %)</th><th scope="col">Egyéb mancs</th>
+                    <th scope="col">Összes mancs / futás</th><th scope="col">Orr lenézés</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </details>
+        </div>
+
+        <div class="stat-panel hidden" role="tabpanel" id="panStatSetup" aria-labelledby="tabStatSetup" data-stat-panel="setup">
+        <p class="lead stat-setup-lead">Egyszeri beállítás: mely mérési alkalmak és állattábla-oszlopok kerüljenek a teljes számításba (p-értékek, PDF-jelentés). Az Áttekintés fül ezektől függetlenül, azonnal számol.</p>
+
         <div class="section wide">
           <div>
             <h2>Adatok</h2>
@@ -1780,6 +1800,10 @@
           </div>
           <div></div>
         </div>
+        </div>
+
+        <div class="stat-panel hidden" role="tabpanel" id="panStatResults" aria-labelledby="tabStatResults" data-stat-panel="results">
+        <p class="empty" id="statNoResults">Még nem futott a teljes számítás. A Beállítás fülön indíthatod, az eredmények itt jelennek meg.</p>
 
         <div class="section wide hidden" id="secStatResults">
           <div>
@@ -1798,6 +1822,7 @@
             <p class="lead">Zöld: q &lt; 0,05 (a többszörös tesztelés után is szignifikáns). Sárga: csak korrekció nélkül p &lt; 0,05. A validációhoz a program vak pontozólapot is készít (validacios_pontozolap.csv).</p>
             <div class="fig-grid" id="statFigs"></div>
           </div>
+        </div>
         </div>
 
         <nav class="page-foot" aria-label="Lépések">
