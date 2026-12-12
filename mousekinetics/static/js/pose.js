@@ -1152,6 +1152,7 @@ function bindReview() {
   bindHotpadEndpoint();
   bindThreshold();
   $("btnAiVerdict").addEventListener("click", runAiVerdict);
+  $("btnLocalTrain").addEventListener("click", trainLocalModel);
   $("btnAiAccept").addEventListener("click", acceptAiVerdicts);
   bindHotpadBeep();
   for (const id of ["selRevTest", "selRevSession", "selRevState", "selRevOrder"]) $(id).addEventListener("change", renderReviewSubjects);

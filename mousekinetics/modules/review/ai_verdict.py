@@ -162,6 +162,7 @@ def verify_events(
     only_open: bool = True,
     confirm_upload: bool = False,
     limit: int = 40,
+    project: Any = None,
     provider: Optional[str] = None,
     model: Optional[str] = None,
     base_url: Optional[str] = None,
@@ -178,6 +179,35 @@ def verify_events(
     eff_url = (base_url if base_url is not None else pose_ai.current_base_url(eff_provider)).strip()
     if eff_provider in ("openai", "anthropic", "openai_compat") and not eff_url:
         eff_url = pose_ai.PROVIDERS[eff_provider]["default_base_url"]
+    dec = review.load_decisions(folder)["decisions"]
+    wanted = set(event_ids) if event_ids else None
+    todo = [e for e in ev["events"] if (wanted is None or e["id"] in wanted) and not (only_open and e["id"] in dec)]
+    todo = todo[: max(1, min(int(limit), 200))]
+
+    local: dict[str, dict[str, Any]] = {}
+    if project is not None:
+        try:
+            from . import local_model  # noqa: PLC0415
+
+            local = local_model.predict(project, folder)
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            local = {}
+    data = load(folder)
+    n_local = 0
+    for e in list(todo):
+        lv = local.get(e["id"])
+        if lv and lv["verdict"] != "unsure":
+            data["verdicts"][e["id"]] = lv
+            if e["id"] in data["accepted"]:
+                data["accepted"].remove(e["id"])
+            todo.remove(e)
+            n_local += 1
+    if not todo:
+        data["updated"] = dt.datetime.now().isoformat(timespec="seconds")
+        _save(folder, data)
+        return {"checked": 0, "local": n_local, "skipped": 0, "remaining": 0, "provider": "", "model": "helyi", "ai": data}
+    if n_local:
+        _save(folder, data)
     key, _ = pose_ai.get_api_key(eff_provider)
     key_opt = bool(eff_provider == "openai_compat" and pose_ai._is_local_url(eff_url))  # noqa: SLF001
     if not key and not key_opt and _client_override is None and _http_override is None:
@@ -187,11 +217,6 @@ def verify_events(
             "Az ellenőrzéshez az eseményeknél készült, az egérre vágott képkockák egy külső szolgáltatóhoz kerülnek. "
             "Erősítsd meg, hogy ezt engedélyezed."
         )
-
-    dec = review.load_decisions(folder)["decisions"]
-    wanted = set(event_ids) if event_ids else None
-    todo = [e for e in ev["events"] if (wanted is None or e["id"] in wanted) and not (only_open and e["id"] in dec)]
-    todo = todo[: max(1, min(int(limit), 200))]
 
     pose_data = pose.read_pose(folder)
     mode = (pose_data or {}).get("mode") or "static"
@@ -207,7 +232,6 @@ def verify_events(
     if not cap.isOpened():
         raise ValueError("A videó nem nyitható meg.")
     fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or float((pose_data or {}).get("fps") or 30.0)
-    data = load(folder)
     done = 0
     skipped = 0
     try:
@@ -241,7 +265,7 @@ def verify_events(
         cap.release()
     data["updated"] = dt.datetime.now().isoformat(timespec="seconds")
     _save(folder, data)
-    return {"checked": done, "skipped": skipped, "remaining": max(0, len([
+    return {"checked": done, "local": n_local, "skipped": skipped, "remaining": max(0, len([
         x for x in ev["events"] if not (only_open and x["id"] in dec) and x["id"] not in data["verdicts"]
     ])), "provider": eff_provider, "model": eff_model, "ai": data}
 

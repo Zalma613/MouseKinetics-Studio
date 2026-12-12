@@ -204,12 +204,40 @@ function renderAiBar() {
   const d = rv.cur;
   $("revAiBar").classList.toggle("hidden", !d || d.kind === "hotpad" || !d.video);
   if (!d) return;
+  if (!rv.localModel) loadLocalModel();
   const vs = d.ai_verdicts || {};
   const n = Object.keys(vs).length;
   if (n) {
     const cmp = rv.aiCompare;
     const tail = cmp && cmp.n ? ` · egyezés a te döntéseiddel: ${cmp.agree}/${cmp.n}` : "";
     setStatus("stAiVerdict", `${n} esemény AI-javaslattal${tail}`, "");
+  }
+}
+
+function localModelText(st) {
+  if (!st) return "";
+  const m = st.model;
+  if (m && m.active) return `Helyi modell aktív: a biztos válaszai ${Math.round(m.cv.accuracy_sure * 100)} %-ban helyesek (keresztvalidáció), az esetek ${Math.round(m.cv.coverage * 100)} %-át dönti el. A nyitott eseményeknél ezt használja először.`;
+  if (st.need_real || st.need_rejected) return `Helyi modell: még ${st.need_real} valódi és ${st.need_rejected} elvetett döntés kell (testhelyzet-számítással). Most ${st.real} / ${st.rejected}.`;
+  if (m) return `Helyi modell még nem elég pontos (biztos válaszai ${Math.round(m.cv.accuracy_sure * 100)} %-ban helyesek, kell legalább 90 %); több döntéssel újra taníthatod.`;
+  return `Helyi modell: ${st.real} valódi és ${st.rejected} elvetett döntés van, taníthatod.`;
+}
+
+async function loadLocalModel() {
+  try {
+    rv.localModel = await (await api("/api/review/local-model")).json();
+    $("stLocalModel").textContent = localModelText(rv.localModel);
+  } catch (_) { /* optional */ }
+}
+
+async function trainLocalModel() {
+  try {
+    setStatus("stLocalModel", "Tanítás…", "");
+    const st = await (await api("/api/review/local-model/train", { method: "POST", body: "{}" })).json();
+    rv.localModel = st;
+    setStatus("stLocalModel", localModelText(st), st.model && st.model.active ? "ok" : "");
+  } catch (err) {
+    setStatus("stLocalModel", err.message, "error");
   }
 }
 
@@ -322,7 +350,7 @@ function renderReview() {
     if (e.rung) tdType.appendChild(el("span", { className: "hint", textContent: ` · ${e.rung}. fok` }));
     const av = (d.ai_verdicts || {})[e.id];
     if (av) {
-      const lbl = av.verdict === "ok" ? "AI: valódi" : av.verdict === "no" ? "AI: nem valódi" : "AI: bizonytalan";
+      const lbl = av.model === "helyi" ? (av.verdict === "ok" ? "Helyi: valódi" : av.verdict === "no" ? "Helyi: nem valódi" : "Helyi: bizonytalan") : av.verdict === "ok" ? "AI: valódi" : av.verdict === "no" ? "AI: nem valódi" : "AI: bizonytalan";
       tdType.appendChild(el("span", { className: `ai-chip ai-${av.verdict}`, textContent: `${lbl} ${Math.round(av.confidence * 100)} %`, title: `${av.note || ""} (${av.model || "AI"}; csak javaslat)` }));
     }
     if ((e.conf_source === "pose" || e.conf_source === "engine") && e.conf !== null && e.conf !== undefined) {

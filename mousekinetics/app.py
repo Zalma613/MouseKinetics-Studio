@@ -64,7 +64,7 @@ from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, ma
 from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
-from .modules.review import agreement, ai_verdict, pose_ai, pose_train, review, thresholds
+from .modules.review import agreement, ai_verdict, local_model, pose_ai, pose_train, review, thresholds
 from .modules.stats import explorer as st_exp
 from .modules.stats import quality_check as st_qc
 from .modules.stats import rung_profile as st_rung
@@ -1866,14 +1866,15 @@ def review_ai_verdict_get(folder: str) -> dict[str, Any]:
 
 @app.post("/api/review/ai-verdict")
 def review_ai_verdict(req: AIVerdictReq) -> dict[str, Any]:
-    d = _review_detail(_project(), req.folder)
+    proj = _project()
+    d = _review_detail(proj, req.folder)
     if not d["video"]:
         raise HTTPException(status_code=404, detail="A videó nem található")
     f = Path(d["folder"])
     try:
         res = ai_verdict.verify_events(
             f, Path(d["video"]), event_ids=req.event_ids, only_open=req.only_open, confirm_upload=req.confirm_upload,
-            limit=6, provider=req.provider, model=req.model, base_url=req.base_url,
+            limit=6, project=proj, provider=req.provider, model=req.model, base_url=req.base_url,
         )
     except ai_verdict.ConsentRequired as exc:
         return {"needs_consent": True, "message": str(exc)}
@@ -1882,6 +1883,19 @@ def review_ai_verdict(req: AIVerdictReq) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"AI hiba: {exc}") from exc
     return {**res, "compare": ai_verdict.compare(f)}
+
+
+@app.get("/api/review/local-model")
+def review_local_model_status() -> dict[str, Any]:
+    return local_model.status(_project())
+
+
+@app.post("/api/review/local-model/train")
+def review_local_model_train() -> dict[str, Any]:
+    try:
+        return local_model.train(_project())
+    except ValueError as exc:
+        raise _bad(exc) from exc
 
 
 class AIAcceptReq(BaseModel):
