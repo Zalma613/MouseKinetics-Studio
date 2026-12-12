@@ -5173,3 +5173,6 @@ a:focus-visible,
 .explorer-bar .more-opts[open] { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: flex-end; }
 .explorer-bar .more-opts[open] > summary { flex-basis: 100%; }
 @media (max-width: 860px) { .stat-tab { padding: 9px 10px; font-size: var(--fs-sm, 0.9rem); } }
+
+.rem-phone { display: grid; gap: 6px; margin-top: 8px; }
+.rem-phone .hint { margin: 0; font-size: 0.85em; opacity: 0.8; }
