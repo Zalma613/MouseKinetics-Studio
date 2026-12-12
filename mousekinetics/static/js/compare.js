@@ -101,7 +101,7 @@ function pauseCompare() {
   $("vidCmpL").pause();
   $("vidCmpR").pause();
   cancelAnimationFrame(cmp.raf);
-  $("btnCmpPlay").textContent = "Lejátszás";
+  setLabel($("btnCmpPlay"), "Lejátszás");
 }
 
 function seekCompare(relT) {
@@ -289,7 +289,7 @@ function bindCompare() {
     vR.playbackRate = cmp.speed;
     if (cmp.srcL) vL.play().catch(() => {});
     if (cmp.srcR) vR.play().catch(() => {});
-    $("btnCmpPlay").textContent = "Szünet";
+    setLabel($("btnCmpPlay"), "Szünet");
     cmpLoop();
   });
   $("btnCmpRestart").addEventListener("click", () => {
@@ -329,7 +329,7 @@ function bindCompare() {
     const v = $(vId);
     v.addEventListener("loadedmetadata", () => seekCompare(0));
     v.addEventListener("pause", () => {
-      if ($("vidCmpL").paused && $("vidCmpR").paused) $("btnCmpPlay").textContent = "Lejátszás";
+      if ($("vidCmpL").paused && $("vidCmpR").paused) setLabel($("btnCmpPlay"), "Lejátszás");
     });
   }
 }
