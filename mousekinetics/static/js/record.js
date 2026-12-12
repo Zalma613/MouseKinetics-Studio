@@ -151,7 +151,7 @@ function renderRec(st) {
   if (on && st.width && st.fps) {
     const reqFps = Number(st.requested_fps || st.fps);
     $("camFpsHint").textContent = (reqFps >= 55 && Number(st.fps) < 40)
-      ? `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps (a telefonos Continuity Camera / USB-kamera hardveresen 30 fps-re van korlátozva; 60/120 fps-hez USB kamera 720p módban vagy telefonos nagy sebességű felvétel importja javasolt).`
+      ? `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps (a telefonos Continuity Camera / USB-kamera hardveresen 30 fps-re van korlátozva; 60 fps-hez használd a Távirányító mód „Felvétel a telefon kamerájával” gombját, USB kamerát 720p módban, vagy importálj telefonos felvételt).`
       : `Aktív jel: ${st.width} × ${st.height} @ ${st.fps} fps`;
   }
   renderQualityList($("recQuality"), st);
@@ -373,6 +373,37 @@ function bindRecording() {
         setStatus("stRem", err.message, "error");
       }
     });
+    if ($("btnRemPhoneCam")) {
+      $("btnRemPhoneCam").addEventListener("click", () => $("inpRemPhoneVideo").click());
+      $("inpRemPhoneVideo").addEventListener("change", async (ev) => {
+        const f = ev.target.files && ev.target.files[0];
+        ev.target.value = "";
+        if (!f) return;
+        setStatus("stRem", `Feltöltés: ${f.name}…`);
+        try {
+          const q = new URLSearchParams({
+            filename: f.name,
+            test: $("selRemTest").value || "",
+            session: $("selRemSession").value || "",
+            animal: $("selRemAnimal").value || "",
+          }).toString();
+          const res = await fetch(`/api/analysis/import-video?${q}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: f,
+          });
+          if (!res.ok) {
+            const j = await res.json().catch(() => ({}));
+            throw new Error(j.detail || `HTTP ${res.status}`);
+          }
+          const data = await res.json();
+          setStatus("stRem", `Mentve: ${data.file}${data.animal ? ` (${data.animal})` : ""}`, "ok");
+          if (typeof loadHomeSummary === "function") loadHomeSummary();
+        } catch (err) {
+          setStatus("stRem", err.message, "error");
+        }
+      });
+    }
     $("btnRemWatch").addEventListener("click", () => $("btnWatch").click());
     $("btnRemLiveAi").addEventListener("click", () => {
       $("chkRecLiveAi").checked = !$("chkRecLiveAi").checked;

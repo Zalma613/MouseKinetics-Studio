@@ -635,6 +635,11 @@
               <button class="btn btn-quiet" type="button" id="btnRemLiveAi" aria-pressed="false">Élő AI</button>
               <button class="btn btn-quiet" type="button" id="btnRemAutoAna" aria-pressed="false">Auto-elemzés</button>
             </div>
+            <div class="rem-phone">
+              <button class="btn" type="button" id="btnRemPhoneCam">Felvétel a telefon kamerájával (60 fps)</button>
+              <input type="file" id="inpRemPhoneVideo" accept="video/*" capture="environment" hidden>
+              <p class="hint">Megnyílik a telefon Kamera appja, és a kész videó rögtön a kiválasztott állathoz kerül. 60 fps-hez iPhone-on: Beállítások › Kamera › Videófelvétel › 1080p HD, 60 fps.</p>
+            </div>
             <p class="status" id="stRem" role="status"></p>
           </div>
         </section>
