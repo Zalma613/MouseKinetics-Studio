@@ -214,6 +214,42 @@ class TestCalibration(unittest.TestCase):
         err = np.linalg.norm(C.project(fit.H_mm_to_img, rungs) - C.project(self.syn.true_homography(), rungs), axis=1)
         self.assertLess(err.max(), 2.0)  # px
 
+    def test_camera_motion_segments(self) -> None:
+        from mousekinetics.modules.analysis import ladder_calibrated as lc  # noqa: PLC0415
+        from mousekinetics.modules.review import kinematics  # noqa: PLC0415
+
+        C = self.C
+        self.assertEqual(C.fit_segments(Path(self.video), self.setup_), [])  # a still camera needs one homography
+        segs = C.fit_segments(Path(self.moved), self.setup_)
+        self.assertEqual(len(segs), 2)
+        self.assertEqual(segs[0]["t0"], 0.0)
+        self.assertAlmostEqual(segs[1]["t0"], 1.5, delta=0.15)  # found by halving between the probes
+        # the same image point is a different ladder point before and after the move: 15 px ~ 7 mm along the ladder
+        cal = {"H_img_to_mm": segs[0]["H_img_to_mm"], "segments": segs}
+        px = C.project(np.asarray(segs[0]["H_mm_to_img"]), np.array([[265.0, 0.0]]))[0]
+        a = kinematics.project_point(float(px[0]), float(px[1]), 0, cal, t=0.5)
+        b = kinematics.project_point(float(px[0]), float(px[1]), 0, cal, t=2.5)
+        self.assertAlmostEqual(a[0], 265.0, delta=1.0)
+        self.assertGreater(abs(b[0] - a[0]), 4.0)
+        # after the move, the moved point maps back to the same ladder point
+        px2 = C.project(np.asarray(segs[1]["H_mm_to_img"]), np.array([[265.0, 0.0]]))[0]
+        b2 = kinematics.project_point(float(px2[0]), float(px2[1]), 0, cal, t=2.5)
+        self.assertAlmostEqual(b2[0], 265.0, delta=1.0)
+        self.assertIs(lc.H_at(cal, 2.0), segs[1]["H_img_to_mm"])
+        self.assertIs(lc.H_at(cal, None), cal["H_img_to_mm"])
+        self.assertIs(C.homography_at(cal, 0.2), segs[0]["H_img_to_mm"])
+        # the analysis gets the pieces with the video's calibration
+        from mousekinetics.core.project import create_project  # noqa: PLC0415
+        from mousekinetics.modules.analysis import calib_link  # noqa: PLC0415
+
+        p = create_project(self.tmp / "pseg", "Kal", "EXP3", ["letra"], [{"name": "Kiindulás"}])
+        logs: list[str] = []
+        cals = calib_link.resolve(p, self.setup_, "Kiindulas", {"m.avi": Path(self.moved), "r.avi": Path(self.video)},
+                                  p.folder / "kalibracio", log=logs.append)
+        self.assertEqual(len(cals["m.avi"]["segments"]), 2)
+        self.assertNotIn("segments", cals["r.avi"])
+        self.assertTrue(any("a kamera elmozdult" in m for m in logs))
+
     def test_multi_frame_fit_and_held_out_check(self) -> None:
         import dataclasses  # noqa: PLC0415
 
@@ -3399,3 +3435,254 @@ class TestFrameRateIndependence(unittest.TestCase):
         self.assertTrue(np.isnan(pose_track._postprocess_tracks(track(60, gap), smooth=False, fps=60.0)[24, 0, 0]))
         sm = pose_track._postprocess_tracks(track(60, set()), smooth=True, fps=120.0)
         self.assertAlmostEqual(float(sm[30, 0, 0]), 130.0, places=3)  # a straight line stays straight
+
+
+class TestPoseTrainingValidation(unittest.TestCase):
+    """Validation frames come from other videos (or a later block), and a new model is adopted only if not worse."""
+
+    def test_splits(self):
+        from mousekinetics.modules.review import pose_train as pt  # noqa: PLC0415
+
+        few = [(Path("a.mp4"), i) for i in range(5)]
+        self.assertEqual(pt.assign_splits(few), (["train"] * 5, "nincs"))
+        many = [(Path(f"v{v}.mp4"), i) for v in range(6) for i in range(4)]
+        splits, how = pt.assign_splits(many)
+        self.assertEqual(how, "videó")
+        by_vid = {}
+        for (v, _), sp in zip(many, splits, strict=True):
+            by_vid.setdefault(v, set()).add(sp)
+        self.assertTrue(all(len(s) == 1 for s in by_vid.values()))  # a video is never split between train and val
+        self.assertEqual(sum(1 for s in by_vid.values() if s == {"val"}), 1)
+        one = [(Path("a.mp4"), i * 10) for i in range(10)]
+        splits, how = pt.assign_splits(one)
+        self.assertEqual(how, "időblokk")
+        self.assertEqual(splits, ["train"] * 8 + ["val"] * 2)  # the last block, not every fifth frame
+
+    def test_decision_and_eval_line(self):
+        from mousekinetics.modules.review import pose_train as pt  # noqa: PLC0415
+
+        ev = pt.parse_eval_line("eval new err=6.21 miss=0.05 n=40")
+        self.assertEqual(ev, {"model": "new", "err": 6.21, "miss": 0.05, "n": 40.0})
+        self.assertIsNone(pt.parse_eval_line("epoch 3/15"))
+        ok, msg = pt.decide({"err": 5.0}, {"err": 7.5}, True)
+        self.assertTrue(ok)
+        self.assertIn("alapmodell", msg)
+        ok, msg = pt.decide({"err": 9.0}, {"err": 7.5}, False)
+        self.assertFalse(ok)
+        self.assertIn("eddigi saját modell marad", msg)
+        self.assertTrue(pt.decide(None, None, True)[0])
+
+    def test_score(self):
+        sys.path.insert(0, str(ROOT / "mousekinetics" / "modules" / "review"))
+        import train_pose_cli as cli  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        lbl = tmp / "a.txt"
+        lbl.write_text("0 0.5 0.5 0.5 0.5 0.5 0.5 2 0.25 0.25 2 0 0 0\n", encoding="utf-8")
+        items = [("a.jpg", str(lbl), 100, 100)]
+        perfect = cli.score(items, lambda _p: [(50.0, 50.0), (25.0, 25.0), None])
+        self.assertEqual(perfect["err"], 0.0)
+        off = cli.score(items, lambda _p: [(53.0, 54.0), (25.0, 25.0), (1.0, 1.0)])  # 5 px and 0 px; invisible ignored
+        self.assertAlmostEqual(off["err"], 2.5)
+        miss = cli.score(items, lambda _p: None)
+        self.assertEqual(miss["miss"], 1.0)
+        self.assertGreater(miss["err"], 30.0)
+
+
+class TestQualityAndThreshold(unittest.TestCase):
+    """Per-recording reliability score, and the paw-depth threshold suggested from the review decisions."""
+
+    def setUp(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from mousekinetics.modules.review import pose  # noqa: PLC0415
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_qt_"))
+        app_mod._STATE["project"] = None
+        self.client = TestClient(app_mod.app)
+        self.client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "P", "code": "EXP4",
+                                                      "tests": ["letra"], "sessions": [{"name": "t0"}]})
+        self.subj = self.tmp / "p" / "eredmenyek" / "letra" / "t0" / "Egyed_A1_eredmenyek"
+        self.subj.mkdir(parents=True)
+        rows = ["Egyed_ID;Video_Fajl;Futas;Esemeny;Sorszam;Tipus_Kod;Tipus;Video_Ido_mp;Starttol_mp;Letrafok_ID;Pozicio_mm",
+                "A1;A1.mp4;1;START;;;start;0.500;0;;"]
+        rows += [f"A1;A1.mp4;1;HIBA;{i};FOREPAW;lábhiba;{i}.000;{i};;" for i in range(1, 13)]
+        rows.append("A1;A1.mp4;1;CEL;;;cél;13.000;12.5;;")
+        (self.subj / "egyed_A1_letra_hibak.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        self.pose = pose
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _write_pose(self, missing_every: int = 0) -> None:
+        hdr = "Kepkocka;Ido_mp;" + ";".join(f"{p}_{c}" for p in self.pose.POINTS for c in ("x", "y", "c"))
+        lines = [hdr]
+        for i in range(120):
+            t = 1.0 + i * 0.1
+            if missing_every and i % missing_every == 0:
+                vals = ";".join("" for _ in range(3 * len(self.pose.POINTS)))
+            else:
+                vals = ";".join(f"{10 + k};{20 + k};0.90" for k in range(len(self.pose.POINTS)))
+            lines.append(f"{i};{t:.3f};{vals}")
+        (self.subj / self.pose.POSE_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def test_quality_score_and_reasons(self) -> None:
+        from mousekinetics.modules.review import quality  # noqa: PLC0415
+
+        q = quality.compute(self.subj)
+        self.assertEqual(q["score"], 85)  # no marker calibration; no pose yet costs nothing
+        self.assertIn("még nincs testhelyzet-számítás", q["reasons"])
+        self._write_pose(missing_every=2)  # the mouse is missing in half of the run frames
+        q = quality.subject_quality(self.subj)
+        self.assertEqual(q["score"], 45)
+        self.assertTrue(any("nem található" in r for r in q["reasons"]))
+        (self.subj / "egyed_A1_kalibracio.json").write_text('{"check_rms_mm": 0.4}', encoding="utf-8")
+        self.assertEqual(quality.subject_quality(self.subj)["score"], 60)  # the cache sees the new file
+        subs = self.client.get("/api/review/subjects").json()["subjects"]
+        self.assertEqual((subs[0]["quality"], len(subs[0]["quality_reasons"])), (60, 1))
+
+    def test_threshold_rule(self) -> None:
+        from mousekinetics.modules.review import thresholds  # noqa: PLC0415
+
+        pos, neg = [6.0, 7.0, 8.0, 9.0, 10.0], [1.0, 2.0, 3.0, 4.0, 4.5]
+        self.assertAlmostEqual(thresholds.best_threshold(pos, neg), 5.25)
+        self.assertEqual(thresholds.rates(pos, neg, 5.25), (1.0, 1.0))
+        self.assertEqual(thresholds.rates(pos, neg, 12.0), (0.0, 1.0))
+        self.assertIsNone(thresholds.best_threshold(pos, []))
+
+    def test_suggest_apply_and_reset(self) -> None:
+        from mousekinetics.modules.review import kinematics, review  # noqa: PLC0415
+
+        self._write_pose()
+        ev = review.load_events(self.subj)["events"]
+        decisions = {e["id"]: ("ok" if e["t"] <= 6 else "no") for e in ev}
+        (self.subj / review.REVIEW_FILE).write_text(json.dumps({"decisions": decisions, "added": []}), encoding="utf-8")
+        # real faults go 8 px deep, rejected flags only 3 px
+        track = [(i / 10.0, 8.0 if i / 10.0 <= 6.2 else 3.0) for i in range(0, 140)]
+        with mock.patch.object(kinematics, "depth_track", return_value=("px", track)):
+            s = self.client.get("/api/review/threshold").json()
+        row = s["units"]["px"]
+        self.assertEqual((row["real"], row["rejected"], row["in_use"]), (6, 6, 12.0))
+        self.assertEqual(row["suggested"], 5.5)
+        self.assertEqual(row["suggested_rates"], {"sensitivity": 1.0, "specificity": 1.0})
+        self.assertEqual(row["in_use_rates"]["sensitivity"], 0.0)  # the default 12 px misses every real one here
+
+        self.assertEqual(kinematics.depth_thresholds(self.subj, "px"), (12.0, 22.0))
+        r = self.client.put("/api/review/threshold", json={"depth_px": 5.5, "who": "QA"})
+        self.assertEqual(r.status_code, 200)
+        thr, deep = kinematics.depth_thresholds(self.subj, "px")
+        self.assertEqual(thr, 5.5)
+        self.assertAlmostEqual(deep, 5.5 * 22.0 / 12.0)
+        self.assertEqual(kinematics.depth_thresholds(self.subj, "mm"), (5.0, 9.0))  # the other unit is untouched
+        log = self.client.get("/api/audit").json()
+        self.assertIn("küszöb: 5,5 px", [e["text"] for e in log["events"] if e["action"] == "kuszob"])
+        self.assertEqual(self.client.put("/api/review/threshold", json={"depth_px": -1}).status_code, 400)
+        self.client.put("/api/review/threshold", json={"depth_px": None, "depth_mm": None})
+        self.assertFalse((self.tmp / "p" / kinematics.THRESHOLD_FILE).exists())
+        self.assertEqual(kinematics.depth_thresholds(self.subj, "px"), (12.0, 22.0))
+
+
+class TestLensDistortion(unittest.TestCase):
+    """One-time lens calibration from a ChArUco video; marker corners and tracked points are straightened before
+    the homography."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        sys.path.insert(0, str(ROOT / "tests"))
+        import synthetic  # noqa: PLC0415
+
+        from mousekinetics.modules.calib import calibrate as C  # noqa: PLC0415
+
+        cls.syn, cls.C = synthetic, C
+        cls.tmp = Path(tempfile.mkdtemp(prefix="mks_lens_"))
+        cls.board_video = cls.tmp / "tabla.avi"
+        synthetic.make_lens_video(str(cls.board_video))
+        model = json.loads((ROOT / "mousekinetics" / "assets" / "ladder_model_default.json").read_text(encoding="utf-8"))
+        cls.setup_ = C.LadderSetup.default(C.validate_model(model))
+        ladder = cls.tmp / "letra.avi"
+        synthetic.make_video(str(ladder), cls.setup_)
+        frame, _ = C.read_frame(ladder, 1.5)
+        cls.bent = synthetic.bend_image(cv2.resize(frame, synthetic.LENS_SIZE, interpolation=cv2.INTER_AREA))
+        cls.true_lens = {"width": 640, "height": 480, "K": synthetic.LENS_K.tolist(), "dist": synthetic.LENS_DIST.tolist()}
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_calibrate_from_board_video(self) -> None:
+        from mousekinetics.modules.calib import lens  # noqa: PLC0415
+
+        prof = lens.calibrate_video(self.board_video)
+        self.assertEqual((prof["width"], prof["height"]), (640, 480))
+        self.assertGreaterEqual(prof["frames"], lens.MIN_FRAMES)
+        self.assertLess(prof["rms_px"], 0.6)
+        self.assertAlmostEqual(prof["dist"][0], self.syn.LENS_DIST[0], delta=0.04)
+        self.assertGreater(prof["max_correction_px"], 30.0)
+        # straightening, then bending again, gives back the picture point
+        pts = np.array([[20.0, 15.0], [600.0, 460.0], [320.0, 240.0]])
+        back = lens.distort_px(lens.undistort_px(pts, prof), prof)
+        self.assertLess(float(np.max(np.abs(back - pts))), 0.05)
+        # a blank video is refused with a clear reason
+        blank = self.tmp / "ures.avi"
+        w = cv2.VideoWriter(str(blank), cv2.VideoWriter_fourcc(*"MJPG"), 8, (320, 240))
+        for _ in range(10):
+            w.write(np.full((240, 320, 3), 200, np.uint8))
+        w.release()
+        with self.assertRaises(ValueError):
+            lens.calibrate_video(blank)
+
+    def test_fit_and_points_use_the_lens(self) -> None:
+        import dataclasses  # noqa: PLC0415
+
+        from mousekinetics.modules.analysis import ladder_calibrated as lc  # noqa: PLC0415
+        from mousekinetics.modules.calib import lens  # noqa: PLC0415
+        from mousekinetics.modules.review import kinematics  # noqa: PLC0415
+
+        C = self.C
+        plain = C.fit_frame(self.bent, self.setup_)
+        self.assertIsNone(plain.lens)
+        self.assertGreater(plain.rms_mm, 5.0)  # a straight-line model cannot follow the bent picture
+        setup = dataclasses.replace(self.setup_, lenses=[self.true_lens])
+        fit = C.fit_frame(self.bent, setup)
+        self.assertTrue(fit.ok, fit.message)
+        self.assertLess(fit.rms_mm, 1.0)
+        self.assertEqual(fit.summary()["lens"]["dist"], self.true_lens["dist"])
+        self.assertEqual(C.draw_overlay(self.bent, fit, setup).shape, self.bent.shape)
+        # another frame size does not use this profile
+        self.assertIsNone(setup.lens_for(np.zeros((720, 1280, 3), np.uint8)))
+        # a picture point of the rung line maps to y = 0 mm in the review and in the engine-side script alike
+        rung = np.array([[265.0, 0.0]])
+        px = lens.distort_px(C.project(fit.H_mm_to_img, rung), fit.lens)[0]
+        cal = {"H_img_to_mm": fit.H_img_to_mm.tolist(), "H_mm_to_img": fit.H_mm_to_img.tolist(), "lens": fit.lens,
+               "start_gate_mm": 0.0, "end_gate_mm": 530.0}
+        xm, ym = kinematics.project_point(float(px[0]), float(px[1]), 0, cal)
+        self.assertAlmostEqual(xm, 265.0, delta=0.5)
+        self.assertAlmostEqual(ym, 0.0, delta=0.5)
+        self.assertLess(float(np.max(np.abs(lc.straighten(cal, [px]) - lens.undistort_px([px], fit.lens)))), 1e-6)
+        self.assertLess(float(np.max(np.abs(lc.bend(cal, [[300.0, 200.0]]) - lens.distort_px([[300.0, 200.0]], fit.lens)))), 1e-6)
+
+    def test_api(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        app_mod._STATE["project"] = None
+        client = TestClient(app_mod.app)
+        client.post("/api/project/create", json={"folder": str(self.tmp / "p"), "name": "L", "code": "EXP5",
+                                                 "tests": ["letra"], "sessions": [{"name": "t0"}]})
+        pdf = client.post("/api/calib/lens/board.pdf", json={})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        r = client.post("/api/calib/lens", json={"path": str(self.board_video)})
+        self.assertEqual(r.status_code, 200, r.text)
+        lenses = r.json()["lenses"]
+        self.assertEqual((len(lenses), lenses[0]["width"]), (1, 640))
+        self.assertNotIn("K", lenses[0])
+        self.assertEqual(len(app_mod._setup(app_mod._project()).lenses), 1)
+        self.assertEqual(client.get("/api/calib").json()["saved"], [])  # the profile is not taken for a calibration
+        log = client.get("/api/audit").json()["events"]
+        self.assertTrue(any(e["action"] == "lencse" and "640x480" in e["text"] for e in log))
+        r = client.delete("/api/calib/lens", params={"width": 640, "height": 480})
+        self.assertEqual(r.json()["lenses"], [])

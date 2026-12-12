@@ -50,11 +50,22 @@ def project_point(
     frame_rel_idx: int,
     cal: Optional[dict[str, Any]],
     frame_w: int = 0,
+    t: Optional[float] = None,
 ) -> Optional[tuple[float, float]]:
-    """Projects a pixel point (x, y) into physical ladder mm coordinates (x_mm, y_mm), or None."""
+    """Projects a pixel point (x, y) into physical ladder mm coordinates (x_mm, y_mm), or None. ``t`` (video time)
+    picks the homography of the camera-motion piece when the calibration has several."""
     if not cal:
         return None
     H = cal.get("H_img_to_mm")
+    segs = cal.get("segments") or []
+    if H is not None and segs and t is not None:
+        for s in segs:
+            if float(s["t0"]) <= t:
+                H = s["H_img_to_mm"]
+    if H is not None and cal.get("lens"):
+        from ..calib import lens as lens_mod  # noqa: PLC0415
+
+        x, y = (float(v) for v in lens_mod.undistort_px([[x, y]], cal["lens"])[0])
     if H is not None:
         w = float(H[2][0]) * x + float(H[2][1]) * y + float(H[2][2])
         if abs(w) < 1e-9:
@@ -184,6 +195,61 @@ def _run_of_time(t: float, runs: list[dict[str, Any]]) -> int:
     return 0
 
 
+DEFAULT_DEPTH = {"mm": (5.0, 9.0), "px": (12.0, 22.0)}  # (suspect dip, deep dip) below the rung line
+THRESHOLD_FILE = "atnezes_kuszob.json"  # project-level threshold chosen from the review's decisions
+
+
+def project_root_of(folder: Path) -> Optional[Path]:
+    """``<project>/eredmenyek/<test>/<session>/Egyed_…`` -> ``<project>``."""
+    try:
+        root = folder.parents[3]
+    except IndexError:
+        return None
+    return root if (root / "mousekinetics_project.json").is_file() else None
+
+
+def depth_thresholds(folder: Path, unit: str) -> tuple[float, float]:
+    """(suspect, deep) paw-depth thresholds: the project's own if one was set, else the defaults."""
+    base, deep = DEFAULT_DEPTH[unit]
+    root = project_root_of(folder)
+    if root is not None:
+        try:
+            import json  # noqa: PLC0415
+
+            v = json.loads((root / THRESHOLD_FILE).read_text(encoding="utf-8")).get(f"depth_{unit}")
+            if isinstance(v, (int, float)) and v > 0:
+                return float(v), float(v) * deep / base  # the deep threshold keeps its ratio
+        except (OSError, ValueError, AttributeError):
+            pass
+    return base, deep
+
+
+def depth_track(folder: Path, pose_data: dict[str, Any], cal: Optional[dict[str, Any]]) -> tuple[str, list[tuple[float, Optional[float]]]]:
+    """(unit, [(t, deepest measured paw depth in that frame or None)]): the paw depth below the rung line, frame by frame,
+    from measured (not interpolated) fore and hind paw points only."""
+    frames = pose_data.get("frames") or []
+    has_mm = bool(cal and (cal.get("H_img_to_mm") or cal.get("frame_mm")))
+    unit = "mm" if has_mm else "px"
+    base_y = 0.0 if has_mm else _baseline_rung_y_px(folder, frames)
+    fw = int(pose_data.get("width") or 0)
+    out: list[tuple[float, Optional[float]]] = []
+    for idx, f in enumerate(frames):
+        best: Optional[float] = None
+        for k in (3, 6):
+            pt = _pt(f, k, measured_only=True)
+            if pt is None:
+                continue
+            if has_mm:
+                pr = project_point(pt[0], pt[1], idx, cal, fw, float(f[0]))
+                d = pr[1] if pr is not None else None
+            else:
+                d = pt[1] - base_y
+            if d is not None and (best is None or d > best):
+                best = d
+        out.append((float(f[0]), best))
+    return unit, out
+
+
 def analyze_ladder_pose(
     folder: Path,
     pose_data: dict[str, Any],
@@ -196,8 +262,7 @@ def analyze_ladder_pose(
         return {"unit": "px", "threshold": 12.0, "series": [], "suspects": []}
     has_mm = bool(cal and (cal.get("H_img_to_mm") or cal.get("frame_mm")))
     unit = "mm" if has_mm else "px"
-    thresh = 5.0 if has_mm else 12.0
-    deep_thresh = 9.0 if has_mm else 22.0
+    thresh, deep_thresh = depth_thresholds(folder, unit)
     base_y = 0.0 if has_mm else _baseline_rung_y_px(folder, frames)
     fw = int(pose_data.get("width") or 0)
     rungs = (cal or {}).get("rungs") or []
@@ -212,14 +277,14 @@ def analyze_ladder_pose(
         hp = _pt(f, 6)
         if fp is not None:
             if has_mm:
-                pr = project_point(fp[0], fp[1], idx, cal, fw)
+                pr = project_point(fp[0], fp[1], idx, cal, fw, t)
                 if pr is not None:
                     fxm, fd = pr[0], pr[1]
             else:
                 fd = fp[1] - base_y
         if hp is not None:
             if has_mm:
-                pr = project_point(hp[0], hp[1], idx, cal, fw)
+                pr = project_point(hp[0], hp[1], idx, cal, fw, t)
                 if pr is not None:
                     hxm, hd = pr[0], pr[1]
             else:
@@ -334,13 +399,13 @@ def _ladder_run_metrics(
 
         if has_mm:
             if sp:
-                pr = project_point(sp[0], sp[1], i, cal, fw)
+                pr = project_point(sp[0], sp[1], i, cal, fw, t)
                 if pr is not None:
                     spine_mm_track.append((t, pr[0]))
             for k in (3, 6):
                 pt = _pt(f, k, measured_only=True)
                 if pt:
-                    pr = project_point(pt[0], pt[1], i, cal, fw)
+                    pr = project_point(pt[0], pt[1], i, cal, fw, t)
                     if pr is not None:
                         paw_x_tracks[k].append((t, pr[0]))
                         max_depth = pr[1] if max_depth is None else max(max_depth, pr[1])

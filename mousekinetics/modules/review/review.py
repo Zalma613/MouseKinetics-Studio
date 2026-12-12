@@ -232,8 +232,12 @@ def subjects(p: Project) -> list[dict[str, Any]]:
             for f in sorted(x for x in sess_dir.iterdir() if x.is_dir() and x.name.startswith("Egyed_")):
                 ev = load_events(f)
                 s = summarize(ev, load_decisions(f))
+                from . import quality  # noqa: PLC0415 - quality reads this module's helpers
+
+                q = quality.subject_quality(f)
                 out.append({"folder": str(f), "animal": subject_stem(f), "test": test_dir.name, "session": sess_dir.name,
-                            "kind": ev["kind"], "runs": len(ev["runs"]), **s})
+                            "kind": ev["kind"], "runs": len(ev["runs"]), **s,
+                            "quality": q["score"], "quality_reasons": q["reasons"]})
     return out
 
 

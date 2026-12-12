@@ -1617,6 +1617,21 @@ h1[tabindex="-1"]:focus {
 .state-done { color: var(--ok); }
 .state-unknown { color: var(--warn); }
 
+/* Review: reliability score of the automatic analysis */
+.q-badge {
+  display: inline-block;
+  min-width: 2.4em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+  border: 1px solid currentColor;
+}
+.q-good { color: var(--ok); }
+.q-fair { color: var(--warn); }
+.q-poor { color: var(--danger, var(--warn)); background: color-mix(in srgb, currentColor 10%, transparent); }
+
 .empty {
   margin: var(--s3) 0;
   color: var(--text-dim);

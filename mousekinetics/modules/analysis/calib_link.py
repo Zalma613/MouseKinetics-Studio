@@ -3,7 +3,8 @@
 For every video, in this order:
 
 1. its own markers: a few frames of the video itself are fitted (the camera may have been bumped between animals,
-   and then only the video's own markers are right);
+   and then only the video's own markers are right). The markers are also followed through the whole recording: if
+   the camera moved during it, every still piece gets its own homography (``segments``, camera-motion compensation);
 2. a calibration saved on the Kalibráció page for the same measuring session (by the ID card seen in the
    calibration video), then any saved one, newest first; only when the frame size is the same and the saved fit
    showed no camera movement.
@@ -73,12 +74,17 @@ def saved_calibrations(folder: Path) -> list[dict[str, Any]]:
     return out
 
 
-def _entry(H_img_to_mm: Any, H_mm_to_img: Any, model: dict[str, Any], source: str, rms: float, px_per_mm: float) -> dict[str, Any]:
+def _entry(H_img_to_mm: Any, H_mm_to_img: Any, model: dict[str, Any], source: str, rms: float, px_per_mm: float,
+           check: Optional[float] = None, lens: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     start, end = gates_mm(model)
+    ok_check = check is not None and not math.isnan(float(check))
     return {"source": source, "rms_mm": None if rms is None or math.isnan(rms) else round(float(rms), 2),
+            "check_rms_mm": round(float(check), 2) if ok_check else None,
             "px_per_mm": None if px_per_mm is None or math.isnan(px_per_mm) else round(float(px_per_mm), 3),
             "H_img_to_mm": np.asarray(H_img_to_mm, float).tolist(), "H_mm_to_img": np.asarray(H_mm_to_img, float).tolist(),
-            "start_gate_mm": start, "end_gate_mm": end}
+            "start_gate_mm": start, "end_gate_mm": end,
+            # with a lens profile the homographies work on straightened pixels (see calib/lens.py)
+            "lens": lens}
 
 
 def resolve(p: Project, setup: calib.LadderSetup, session: str, videos: dict[str, Path],
@@ -91,8 +97,14 @@ def resolve(p: Project, setup: calib.LadderSetup, session: str, videos: dict[str
     for name, path in videos.items():
         fit = own_fit(path, setup)
         if fit is not None:
-            out[name] = _entry(fit.H_img_to_mm, fit.H_mm_to_img, model, "a videó saját markerei", fit.rms_mm, fit.px_per_mm)
+            out[name] = _entry(fit.H_img_to_mm, fit.H_mm_to_img, model, "a videó saját markerei", fit.rms_mm, fit.px_per_mm,
+                               fit.check_rms_mm, fit.lens)
             log(f"📐 {name}: saját markerek ({len(fit.used_ids)} db, illesztési hiba {fit.rms_mm:.2f} mm)")
+            segs = calib.fit_segments(path, setup)
+            if segs:
+                out[name]["segments"] = segs
+                when = ", ".join(f"{s['t0']:.1f} s" for s in segs[1:]).replace(".", ",")
+                log(f"📐 {name}: a kamera elmozdult ({when}); a felvétel {len(segs)} szakaszát külön átváltással számolom")
             continue
         try:
             info = calib.video_info(path)
@@ -105,7 +117,8 @@ def resolve(p: Project, setup: calib.LadderSetup, session: str, videos: dict[str
                 continue
             f = d["fit"]
             out[name] = _entry(f["H_img_to_mm"], f["H_mm_to_img"], model, f"mentett kalibráció: {d['_file']}",
-                               f.get("rms_mm") or math.nan, f.get("px_per_mm") or math.nan)
+                               f.get("rms_mm") or math.nan, f.get("px_per_mm") or math.nan, f.get("check_rms_mm"),
+                               f.get("lens"))
             log(f"📐 {name}: a videóban nem látszanak jól a markerek; a mentett kalibrációt használom ({d['_file']})")
             break
         else:
