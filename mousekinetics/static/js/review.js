@@ -325,8 +325,12 @@ function renderReview() {
       const lbl = av.verdict === "ok" ? "AI: valódi" : av.verdict === "no" ? "AI: nem valódi" : "AI: bizonytalan";
       tdType.appendChild(el("span", { className: `ai-chip ai-${av.verdict}`, textContent: `${lbl} ${Math.round(av.confidence * 100)} %`, title: `${av.note || ""} (${av.model || "AI"}; csak javaslat)` }));
     }
-    if (e.conf_source === "pose" && e.conf !== null && e.conf !== undefined) {
-      tdType.appendChild(el("span", { className: "hint", textContent: ` · biz. ${Math.round(e.conf * 100)} %`, title: "A testhelyzet-követés megbízhatósága az esemény körül (a mancspontok átlaga)" }));
+    if ((e.conf_source === "pose" || e.conf_source === "engine") && e.conf !== null && e.conf !== undefined) {
+      tdType.appendChild(el("span", {
+        className: "hint",
+        textContent: ` · biz. ${Math.round(e.conf * 100)} %`,
+        title: e.conf_source === "engine" ? "Az elemző motor megbízhatósági értéke (mélység, mancsszín, testhelyzet)" : "A testhelyzet-követés megbízhatósága az esemény körül (a mancspontok átlaga)",
+      }));
     }
     tr.appendChild(tdType);
     const td = el("td");

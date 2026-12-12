@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.1
+- **Engine MouseAnalyzer v1.6.13 (`engine/`)**: the ladder fault table (`*_letra_hibak.csv`, moving-camera and calibrated static ladder) carries a confidence column (`Megbizhatosag`, 0–1) from the engine: how clearly each fault meets its detection criteria (dip depth, paw colour, position along the body). It is a ranking for the review, not a calibrated probability
+- **Review (`review.py`, `review.js`)**: the engine's confidence is read and shown as "conf. N %" next to the event (the studio's pose-based estimate is used only when the engine gives none); the `B` key (least certain open event) now works for engine-confident ladder events too
+
 ## v1.10.0
 - **AI check of every detected slip (`ai_verdict.py`, `app.py`, `review.py`, `review.js`, `pose.js`)**: in Review, *AI check of the open events* sends a strip of five frames around each open ladder event (±0.4 s, cropped to the mouse) to the configured AI vision model (OpenAI, Claude, Gemini or a local server) and gets back CONFIRM / REJECT / UNSURE with a confidence and a one-line note, shown as a chip next to the event. It is only a suggestion: a person's decision is never overwritten. *Accept the sure suggestions* records the verdicts above 75 % as decisions for the open events (undoable); the verdicts are kept in `atnezes_ai.json` and the agreement with the person's own decisions is counted separately. Frames leave the machine only after an explicit confirmation (a local server needs none); no file names, animal IDs or sessions are sent
 
