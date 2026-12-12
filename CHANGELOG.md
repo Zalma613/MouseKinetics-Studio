@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.11
+- **Phone films the recording itself at its full frame rate (`recorder.py`, `app.py`, `record.js`)**: with the phone browser as the camera, a recording started on the computer (ID card or button) is no longer built from the Wi-Fi picture. The computer sends a start command, the phone records the video with its own camera at the frame rate it really delivers (60 fps where the browser gives it) and uploads the file into the same session folder with the computer's file name when the recording stops. The Wi-Fi picture stays the live view for ID-card recognition and the image check. In the recordings table the entry notes that the file appears after the upload; automatic analysis does not start for these recordings
+
 ## v1.10.10
 - **Faster phone camera feed (`record.js`, `recorder.py`, `app.py`, `index.html`, `i18n_en.js`)**: the phone encoded its JPEG frames one after the other, which capped the picture at about 20 frames per second. It now encodes up to three at once, numbers the frames (a frame that finishes late is skipped instead of shown after a newer one), sends 960 px wide frames by default (a selector offers 640, 1280 and 1920 px) and shows under the live view how many frames per second it sends and how long encoding takes, so a remaining limit can be told apart (phone, Wi-Fi or computer)
 
