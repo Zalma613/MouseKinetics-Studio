@@ -2,11 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## Unreleased
-- **Frame-rate check of every recording (`recorder.py`)**: when a recording is saved, the frames actually captured per second are compared with the frame rate written into the video file; a difference of more than 2 % (which makes every time read from the video run fast or slow, e.g. hot plate latencies) is shown in the recording's image-quality column (`felvetelek.csv`, history), and `fps_file` / `fps_real` go into the audit log
-
 ## v1.10.4
 - **Simpler Statistics page (`index.html`, `stats.js`, `styles.css`, `i18n_en.js`)**: the page that grew to about 3,700 px is split into four tabs. *Overview* opens first: the data check collapsed to one line with its counters (it opens by itself only on an error), three summary tiles (groups and animals, the compared sessions, how many measures really changed) and the change table, which by default lists only the measures that changed or are significant (a tick box and a note show the rest; test and view settings sit under *More options*). *Chart* holds the chart builder and the rung heat map, *Setup* the one-time session and column choices with the run button, and *Results and report* the p-value table, figures and PDF link. Clicking a table row opens the chart for that measure, and a finished run opens the results by itself. The tabs work with the arrow keys
+
+## v1.10.3
+- **Frame-rate check of every recording (`recorder.py`)**: when a recording is saved, the frames actually captured per second are compared with the frame rate written into the video file; a difference of more than 2 % (which makes every time read from the video run fast or slow, e.g. hot plate latencies) is shown in the recording's image-quality column (`felvetelek.csv`, history), and `fps_file` / `fps_real` go into the audit log
+- **Tests (`tests/`)**: new tests for the rung heatmap, the results import and the chart builder
 
 ## v1.10.2
 - **Local classifier and hybrid check for ladder events (`local_model.py`, `ai_verdict.py`, `app.py`, `review.js`)**: a small offline model (ridge logistic regression in numpy, no extra package) learns from the events the person has confirmed or rejected, using the body-position track around each event (paw depth, paw confidence, missing paw share, event type, position in the run). *Train local model* in Review says how many decisions of each kind are still missing (at least 20 real and 20 rejected) and, once trained, reports its cross-validated accuracy on its confident answers; it is switched on only when these are right at least 90 % of the time. The AI check then works as a hybrid: the clear open events are decided locally (no frames leave the machine), only the unclear ones go to the vision model, and what is still uncertain stays for the person. Local verdicts are suggestions too and are shown as "Local: …" chips
