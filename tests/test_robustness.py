@@ -71,6 +71,9 @@ class TestAnalysedPerTrial(_Tmp):
         self.assertEqual(status["EXP1_letra_t0_A1_p1.mp4"], "elemezve")
 
 
+_NO_CFR = {"cfr": False}  # no FFmpeg frame-timing probe: these tests only look at the queue
+
+
 class _FakeProc:
     def __init__(self) -> None:
         self.pid = 999999
@@ -101,7 +104,7 @@ class TestJobQueue(_Tmp):
         r = jobs_mod.JobRunner()
         with mock.patch.object(jobs_mod, "stage", side_effect=KeyError("boom")):
             job = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()],
-                           self.tmp / "p" / "eredmenyek" / "hotpad" / "t0", {})
+                           self.tmp / "p" / "eredmenyek" / "hotpad" / "t0", _NO_CFR)
             self.assertTrue(r.wait(10))
         self.assertEqual(job.state, "hiba")
         self.assertIn("boom", job.message)
@@ -109,7 +112,7 @@ class TestJobQueue(_Tmp):
         # the queue still works afterwards
         with mock.patch.object(jobs_mod.subprocess, "Popen", return_value=_FakeProc()):
             job2 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()],
-                            self.tmp / "p" / "eredmenyek" / "hotpad" / "t0", {})
+                            self.tmp / "p" / "eredmenyek" / "hotpad" / "t0", _NO_CFR)
             self.assertTrue(r.wait(10))
         self.assertEqual(job2.state, "kész")
 
@@ -125,14 +128,14 @@ class TestJobQueue(_Tmp):
         r._worker = slow_exit  # type: ignore[method-assign]
         with mock.patch.object(jobs_mod.subprocess, "Popen", side_effect=lambda *a, **k: _FakeProc()):
             out = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0"
-            j1 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()], out, {})
+            j1 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
             for _ in range(200):
                 if j1.state == "kész":
                     break
                 time.sleep(0.02)
             time.sleep(0.1)
             self.assertTrue(r._thread.is_alive())
-            j2 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()], out, {})
+            j2 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
             gate.set()
             for _ in range(200):
                 if j2.state == "kész":
@@ -150,7 +153,7 @@ class TestJobQueue(_Tmp):
         r.calibrate = calibrate
         with mock.patch.object(jobs_mod.subprocess, "Popen") as popen:
             job = r.submit(self._engine(), "letra", "letra", "t0", [self._video()],
-                           self.tmp / "p" / "eredmenyek" / "letra" / "t0", {})
+                           self.tmp / "p" / "eredmenyek" / "letra" / "t0", _NO_CFR)
             self.assertTrue(r.wait(10))
         popen.assert_not_called()
         self.assertEqual(job.state, "leállítva")
@@ -163,8 +166,8 @@ class TestJobQueue(_Tmp):
             out = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0"
             with r.lock:  # both queued before the worker takes the first
                 r._running = True
-            r.submit(e1, "hotpad", "hotpad", "t0", [self._video()], out, {})
-            r.submit(e2, "hotpad", "hotpad", "t0", [self._video()], out, {})
+            r.submit(e1, "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
+            r.submit(e2, "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
             with r.lock:
                 r._running = False
             r._worker()

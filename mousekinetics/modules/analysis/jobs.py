@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from . import frame_timing
 from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem
 
@@ -48,6 +49,7 @@ class Job:
     message: str = ""
     stamp: str = ""
     record: dict[str, Any] = field(default_factory=dict)
+    timing: dict[str, Any] = field(default_factory=dict)  # staged name -> frame-timing check (VFR)
     log: collections.deque = field(default_factory=lambda: collections.deque(maxlen=400))
     engine: Optional[Engine] = field(default=None, repr=False)  # the engine chosen when the job was queued
 
@@ -71,19 +73,40 @@ def link_or_copy(src: Path, dst: Path) -> str:
 
 
 def stage(job: Job) -> tuple[Path, list[str]]:
+    """Links the job's recordings under the animals' IDs; a variable-frame-rate one is replaced by a constant-rate copy.
+
+    The copy (``frame_timing.cfr_copy``) is kept in ``_bemenet/.cfr`` and reused while the original is unchanged.
+    ``options["cfr"] = False`` turns the check off.
+    """
     folder = job.out_dir / STAGING_DIR
     if folder.exists():
         for f in folder.iterdir():  # only our own links / copies live here
             if f.is_file() or f.is_symlink():
                 f.unlink()
     folder.mkdir(parents=True, exist_ok=True)
+    check = bool(job.options.get("cfr", True)) and frame_timing.ffmpeg_exe() is not None
     names = []
+    job.timing = {}
     for v in job.videos:
         src = Path(v["path"])
-        name = staged_stem(v["animal"], int(v.get("trial", 1))) + src.suffix.lower()
-        if name in names:
+        stem = staged_stem(v["animal"], int(v.get("trial", 1)))
+        name = stem + src.suffix.lower()
+        if any(Path(n).stem == stem for n in names):
             raise ValueError(f"Két videó ugyanarra az állatra és próbára: {name}")
-        link_or_copy(src, folder / name)
+        use = src
+        if check:
+            info = frame_timing.probe(src)
+            if info.get("vfr"):
+                try:
+                    use = frame_timing.cfr_copy(src, folder / frame_timing.CFR_DIR, stem, info, log=job.log.append)
+                    name = stem + use.suffix.lower()
+                    info["cfr_copy"] = True
+                except (OSError, RuntimeError) as exc:
+                    info["cfr_copy"] = False
+                    job.log.append(f"⚠️ {src.name}: változó képkockasebességű, de a másolat nem készült el ({exc}); "
+                                   "az eredeti megy, az időpontok pontatlanok lehetnek")
+            job.timing[name] = {"file": src.name, **info}
+        link_or_copy(use, folder / name)
         names.append(name)
     return folder, names
 
@@ -232,11 +255,16 @@ class JobRunner:
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         job.stamp = stamp
         try:
+            with self.lock:
+                job.message = "Képkocka-időzítés ellenőrzése…"
             folder, names = stage(job)
         except (OSError, ValueError) as exc:
             self._end(job, "hiba", f"Nem indult el: {exc}")
             return
         job.record = self._record(job, engine)
+        vfr = {n: t for n, t in job.timing.items() if t.get("vfr")}
+        if vfr:
+            job.record["frame_timing"] = vfr
         with self.lock:
             job.message = "Kalibrációk keresése…" if job.kind == "letra" and self.calibrate else job.message
         try:

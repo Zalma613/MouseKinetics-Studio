@@ -46,10 +46,10 @@ def own_fit(path: Path, setup: calib.LadderSetup) -> Optional[calib.Fit]:
     best: Optional[calib.Fit] = None
     for f in PROBE_FRACTIONS:
         try:
-            frame, _ = calib.read_frame(path, dur * f)
+            frames, _ = calib.read_frames(path, dur * f, count=7)
         except ValueError:
             continue
-        fit = calib.fit_frame(frame, setup)
+        fit = calib.fit_frames(frames, setup)
         if fit.ok and fit.rms_mm <= MAX_RMS_MM and (best is None or (len(fit.used_ids), -fit.rms_mm) > (len(best.used_ids), -best.rms_mm)):
             best = fit
     return best

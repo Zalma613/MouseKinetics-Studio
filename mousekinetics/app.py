@@ -827,10 +827,10 @@ def _fit_at(p: Project, req: FrameReq):
     vp = _video_path(req.path)
     setup = _setup(p)
     try:
-        frame, idx = calib.read_frame(vp, req.t_s)
+        frames, idx = calib.read_frames(vp, req.t_s)
     except ValueError as exc:
         raise _bad(exc) from exc
-    return vp, setup, frame, idx, calib.fit_frame(frame, setup)
+    return vp, setup, frames[0], idx, calib.fit_frames(frames, setup)
 
 
 @app.post("/api/calib/detect")
@@ -1382,6 +1382,7 @@ class RunReq(BaseModel):
     beep_freq_min: float = Field(default=800.0, ge=100, le=7500)
     beep_freq_max: float = Field(default=6000.0, ge=200, le=7900)
     beep_min_snr: float = Field(default=12.0, ge=4, le=40)
+    cfr: bool = True  # variable-frame-rate recordings are analysed from a constant-rate copy
 
 
 @app.post("/api/analysis/run")
@@ -1411,6 +1412,7 @@ def analysis_run(req: RunReq) -> dict[str, Any]:
         "beep_freq_min": req.beep_freq_min,
         "beep_freq_max": req.beep_freq_max,
         "beep_min_snr": req.beep_min_snr,
+        "cfr": req.cfr,
     }
     for (test, session), items in sorted(groups.items()):
         allowed = [k for k, _ in ana_inv.KINDS[test]]
@@ -1540,6 +1542,7 @@ class ReviewSave(BaseModel):
     added: list[AddedEvent] = Field(default_factory=list, max_length=500)
     types: dict[str, str] = Field(default_factory=dict)
     reviewer: str = ""
+    blind: bool = False  # reviewed in blind mode (animal ID and session hidden)
 
 
 @app.put("/api/review/subject")
@@ -1553,11 +1556,13 @@ def review_save(req: ReviewSave) -> dict[str, Any]:
             [a.model_dump() for a in req.added],
             req.reviewer,
             req.types,
+            req.blind,
         )
     except ValueError as exc:
         raise _bad(exc) from exc
     d = _review_detail(p, req.folder)
-    audit.log(p.folder, "atnezes", {"animal": d["animal"], "test": d["test"], "session": d["session"], "summary": d["summary"]},
+    audit.log(p.folder, "atnezes", {"animal": d["animal"], "test": d["test"], "session": d["session"], "summary": d["summary"],
+                                    "blind": d.get("blind", False)},
               who=req.reviewer, key=d["folder"])
     return d
 

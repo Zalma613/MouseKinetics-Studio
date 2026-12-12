@@ -1187,7 +1187,10 @@ const refreshFrame = debounce(async () => {
       ["Felhasznált", f.used_ids.length ? f.used_ids.join(", ") : "–"],
       ["Pontosság (átlag)", f.rms_mm === null ? "–" : `${fmtNum(f.rms_mm, 2)} mm`, f.ok ? "badge-ok" : "badge-warn"],
       ["Legnagyobb eltérés", f.max_err_mm === null ? "–" : `${fmtNum(f.max_err_mm, 2)} mm`],
+      ["Ellenőrző hiba (kihagyott markerek)", f.check_rms_mm === null || f.check_rms_mm === undefined ? "– (legalább 3 marker kell)"
+        : `${fmtNum(f.check_rms_mm, 2)} mm (${f.check_markers} marker)`, f.check_rms_mm > 2.5 ? "badge-warn" : ""],
       ["Felbontás a fokoknál", f.px_per_mm === null ? "–" : `${fmtNum(f.px_per_mm, 2)} px/mm`],
+      ["Átlagolt képkockák", String(f.frames_used || 1)],
     ]);
     const unknown = f.unknown_ids.length ? ` A ${f.unknown_ids.join(", ")} azonosítójú marker nincs a táblázatban.` : "";
     setStatus("stFit", (f.message.charAt(0).toUpperCase() + f.message.slice(1)) + "." + unknown, f.ok && f.message === "rendben" ? "ok" : (f.ok ? "" : "error"));
@@ -2045,6 +2048,7 @@ function bindAnalysis() {
       beep_freq_min: Number($("inpBeepFreqMin") && $("inpBeepFreqMin").value) || 800,
       beep_freq_max: Number($("inpBeepFreqMax") && $("inpBeepFreqMax").value) || 6000,
       beep_min_snr: Number($("inpBeepMinSnr") && $("inpBeepMinSnr").value) || 12,
+      cfr: !$("chkCfr") || $("chkCfr").checked,
     };
     try {
       const r = await (await api("/api/analysis/run", { method: "POST", body: JSON.stringify(body) })).json();
@@ -2167,7 +2171,74 @@ function bindAnalysis() {
 }
 
 /* ---------------------------------------------------------------- review */
-const rv = { subjects: [], cur: null, decisions: {}, added: [], types: {}, codeOptions: [], idx: -1, suspectIdx: -1, stopAt: null, duration: 0, src: "" };
+const rv = { subjects: [], cur: null, decisions: {}, added: [], types: {}, codeOptions: [], idx: -1, suspectIdx: -1, stopAt: null, duration: 0, src: "",
+  undo: [], blind: false, blindCodes: {} };
+
+/* Undo (Ctrl/Cmd+Z): a snapshot of the review state before every change, per animal. */
+function pushUndo() {
+  if (!rv.cur) return;
+  rv.undo.push({
+    folder: rv.cur.folder,
+    decisions: { ...rv.decisions },
+    added: rv.added.map((a) => ({ ...a })),
+    types: { ...rv.types },
+    codes: reviewEvents().map((e) => [e.code, e.label]),
+  });
+  if (rv.undo.length > 100) rv.undo.shift();
+}
+
+function undoReview() {
+  const snap = rv.undo.pop();
+  if (!snap || !rv.cur || snap.folder !== rv.cur.folder) {
+    rv.undo = [];
+    setStatus("stReview", "Nincs mit visszavonni.");
+    return;
+  }
+  rv.decisions = snap.decisions;
+  rv.added = snap.added;
+  rv.types = snap.types;
+  reviewEvents().forEach((e, i) => {
+    if (snap.codes[i]) [e.code, e.label] = snap.codes[i];
+  });
+  renderReview();
+  saveReview();
+  setStatus("stReview", "Visszavonva.", "ok");
+}
+
+/* Blind review: animal IDs and sessions hidden, animals in a random order under a code. */
+function blindCode(folder) {
+  if (!rv.blindCodes[folder]) {
+    const used = new Set(Object.values(rv.blindCodes));
+    let n = 0;
+    do n = 1 + Math.floor(Math.random() * Math.max(99, 3 * rv.subjects.length)); while (used.has(n));
+    rv.blindCodes[folder] = n;
+    try { sessionStorage.setItem("mks-review-blind-codes", JSON.stringify(rv.blindCodes)); } catch (_) { /* storage unavailable */ }
+  }
+  return rv.blindCodes[folder];
+}
+
+function subjectTitle(x) {
+  return rv.blind ? `Vak #${blindCode(x.folder)}` : x.animal;
+}
+
+function setReviewBlind(on) {
+  rv.blind = !!on;
+  try { localStorage.setItem("mks-review-blind", rv.blind ? "1" : ""); } catch (_) { /* storage unavailable */ }
+  if ($("chkRevBlind")) $("chkRevBlind").checked = rv.blind;
+  const sessField = $("selRevSession") && $("selRevSession").closest(".field");
+  if (sessField) sessField.classList.toggle("hidden", rv.blind);
+  if (rv.blind && $("selRevSession")) $("selRevSession").value = "";
+  renderReviewSubjects();
+  refreshCompareOptions();
+  if (rv.cur) renderReviewHeading();
+}
+
+function renderReviewHeading() {
+  const d = rv.cur;
+  $("hRevSubject").textContent = rv.blind
+    ? `${subjectTitle(d)} · ${TEST_LABELS[d.test] || d.test}`
+    : `${d.animal} · ${TEST_LABELS[d.test] || d.test} · ${sessionLabel(d.session)}`;
+}
 
 const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
 
@@ -2194,8 +2265,10 @@ function visibleReviewSubjects() {
   const t = $("selRevTest").value;
   const s = $("selRevSession").value;
   const st = $("selRevState").value;
-  return rv.subjects.filter((x) => (!t || x.test === t) && (!s || x.session === s)
+  const rows = rv.subjects.filter((x) => (!t || x.test === t) && (!s || x.session === s)
     && (!st || (st === "open" ? x.open > 0 : x.open === 0)));
+  if (rv.blind) rows.sort((a, b) => blindCode(a.folder) - blindCode(b.folder));
+  return rows;
 }
 
 function renderReviewSubjects() {
@@ -2205,7 +2278,7 @@ function renderReviewSubjects() {
   for (const x of rows) {
     const tr = el("tr", { tabIndex: 0 });
     if (rv.cur && rv.cur.folder === x.folder) tr.className = "current";
-    for (const v of [x.animal, TEST_LABELS[x.test] || x.test, sessionLabel(x.session), x.runs, x.found, x.open, x.confirmed, x.rejected, x.added]) {
+    for (const v of [subjectTitle(x), TEST_LABELS[x.test] || x.test, rv.blind ? "–" : sessionLabel(x.session), x.runs, x.found, x.open, x.confirmed, x.rejected, x.added]) {
       tr.appendChild(el("td", { textContent: String(v) }));
     }
     if (x.open) tr.children[5].className = "state-unknown";
@@ -2228,10 +2301,11 @@ async function openReview(folder) {
     rv.codeOptions = d.code_options || [];
     rv.idx = -1;
     rv.suspectIdx = -1;
+    rv.undo = [];
     $("revSaveBadge").textContent = "";
     delete $("revSaveBadge").dataset.state;
     $("secReview").classList.remove("hidden");
-    $("hRevSubject").textContent = `${d.animal} · ${TEST_LABELS[d.test] || d.test} · ${sessionLabel(d.session)}`;
+    renderReviewHeading();
     setReviewVideo(d);
     renderReview();
     renderReviewSubjects();
@@ -2325,6 +2399,7 @@ function renderReview() {
     tr.appendChild(el("td", { className: "mono", textContent: fmtT(e.t) }));
     const tdType = el("td");
     const sel = makeTypeSel(e.code, (newCode) => {
+      pushUndo();
       rv.types[e.id] = newCode;
       e.code = newCode;
       const hit = opts.find((o) => o.code === newCode);
@@ -2398,6 +2473,7 @@ function renderReview() {
     const del = el("button", { type: "button", className: "icon-btn", textContent: "×" });
     del.setAttribute("aria-label", "Hozzáadott esemény törlése");
     del.addEventListener("click", () => {
+      pushUndo();
       rv.added.splice(i, 1);
       renderReview();
       saveReview();
@@ -2763,6 +2839,7 @@ function gotoEvent(i) {
 function decide(i, v) {
   const e = reviewEvents()[i];
   if (!e) return;
+  pushUndo();
   rv.decisions[e.id] = rv.decisions[e.id] === v ? undefined : v;
   if (!rv.decisions[e.id]) delete rv.decisions[e.id];
   rv.idx = i;
@@ -2780,7 +2857,7 @@ const saveReview = debounce(async () => {
   try {
     const d = await (await api("/api/review/subject", {
       method: "PUT",
-      body: JSON.stringify({ folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer }),
+      body: JSON.stringify({ folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer, blind: rv.blind }),
     })).json();
     const row = rv.subjects.find((x) => x.folder === d.folder);
     if (row) Object.assign(row, d.summary);
@@ -2842,9 +2919,26 @@ function gotoSubjectOffset(delta) {
   if (rows[next] && rows[next].folder !== rv.cur.folder) openReview(rows[next].folder);
 }
 
+function addManualEvent(code) {
+  const v = $("vidReview");
+  const t = Math.round((v.currentTime || 0) * 1000) / 1000;
+  pushUndo();
+  rv.added.push({ t, run: runAt(t), code, note: "" });
+  rv.added.sort((a, b) => a.t - b.t);
+  renderReview();
+  saveReview();
+}
+
 function onReviewKey(e) {
   if ($("page-atnezes").classList.contains("hidden")) return;
-  if (e.target.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest("input, select, textarea")) return;
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z") {
+    if (!rv.cur) return;
+    e.preventDefault();
+    undoReview();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "?") {
     e.preventDefault();
     const dlg = $("dlgRevKeys");
@@ -2881,7 +2975,7 @@ function onReviewKey(e) {
   } else if ((e.key === "," || e.key === ".") && rv.src) {
     e.preventDefault();
     v.pause();
-    const fps = (ps.data && ps.data.pose && ps.data.pose.fps) || 60;
+    const fps = (rv.cur && rv.cur.fps) || (ps.data && ps.data.pose && ps.data.pose.fps) || 30;
     v.currentTime = Math.max(0, v.currentTime + (e.key === "." ? 1 : -1) / fps);
   } else if (["1", "2", "3", "4"].includes(e.key)) {
     e.preventDefault();
@@ -2895,11 +2989,10 @@ function onReviewKey(e) {
     setPoseVisible(!($("chkPoseShow") && $("chkPoseShow").checked));
   } else if (k === "s") {
     e.preventDefault();
-    const t = Math.round((v.currentTime || 0) * 1000) / 1000;
-    rv.added.push({ t, run: runAt(t), code: "KÉZI", note: "" });
-    rv.added.sort((a, b) => a.t - b.t);
-    renderReview();
-    saveReview();
+    addManualEvent("KÉZI");
+  } else if ((k === "f" || k === "h") && rv.cur.kind !== "hotpad") {
+    e.preventDefault();
+    addManualEvent(k === "f" ? "FOREPAW" : "HINDPAW");
   }
 }
 
@@ -3387,6 +3480,7 @@ function renderPoseSuspects() {
     if (!s.matched) {
       const add = el("button", { type: "button", className: "btn", textContent: "+ Hozzáadás" });
       add.addEventListener("click", () => {
+        pushUndo();
         rv.added.push({ t: s.t, run: s.run || 0, code: s.code, note: `${s.label} (${s.depth} ${s.unit})` });
         rv.added.sort((a, b) => a.t - b.t);
         s.matched = true;
@@ -3624,7 +3718,7 @@ async function savePoseModel(kind, path) {
 }
 
 async function loadPoseTrainStatus() {
-  if (!st.project) return;
+  if (!state.project) return;
   try {
     const t = await (await api("/api/review/pose/train")).json();
     const kind = (ps.data && ps.data.mode === "hotpad") || (rv.cur && rv.cur.test === "hotpad") ? "hotpad" : "ladder";
@@ -3912,7 +4006,7 @@ function bindPose() {
   $("btnPoseSave").addEventListener("click", () => {
     $("cnvReplay").toBlob((b) => {
       if (!b) return;
-      const a = el("a", { href: URL.createObjectURL(b), download: `${rv.cur.animal}_${rv.cur.session}_reconstruction.png` });
+      const a = el("a", { href: URL.createObjectURL(b), download: rv.blind ? `vak_${blindCode(rv.cur.folder)}_reconstruction.png` : `${rv.cur.animal}_${rv.cur.session}_reconstruction.png` });
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -4017,6 +4111,14 @@ function bindReview() {
   for (const id of ["selRevTest", "selRevSession", "selRevState"]) $(id).addEventListener("change", renderReviewSubjects);
   try { $("inpReviewer").value = localStorage.getItem("mks-reviewer") || ""; } catch (_) { /* storage unavailable */ }
   $("inpReviewer").addEventListener("input", saveReview);
+  try {
+    rv.blindCodes = JSON.parse(sessionStorage.getItem("mks-review-blind-codes") || "{}") || {};
+    rv.blind = localStorage.getItem("mks-review-blind") === "1";
+  } catch (_) { /* storage unavailable */ }
+  if ($("chkRevBlind")) {
+    $("chkRevBlind").addEventListener("change", () => setReviewBlind($("chkRevBlind").checked));
+    setReviewBlind(rv.blind);
+  }
   const v = $("vidReview");
   v.addEventListener("timeupdate", () => {
     if (rv.stopAt !== null && v.currentTime >= rv.stopAt) {
@@ -4287,8 +4389,9 @@ function refreshCompareOptions() {
   }
   cmp.groups = groups;
   const multi = Object.entries(groups).filter(([, arr]) => arr.length >= 2);
-  btn.disabled = rv.subjects.length < 2;
-  if (rv.subjects.length < 2 && cmp.open) {
+  btn.disabled = rv.subjects.length < 2 || rv.blind;  // the comparison names the animals and sessions
+  btn.title = rv.blind ? "Vak átnézés közben nem érhető el" : "";
+  if ((rv.subjects.length < 2 || rv.blind) && cmp.open) {
     cmp.open = false;
     $("secCompare").classList.add("hidden");
     btn.setAttribute("aria-pressed", "false");

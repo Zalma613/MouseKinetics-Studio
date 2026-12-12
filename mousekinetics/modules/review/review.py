@@ -197,6 +197,23 @@ def find_video(folder: Path, video_name: str = "") -> Optional[Path]:
     return None
 
 
+def _video_fps(video: Optional[Path]) -> Optional[float]:
+    """Frame rate of the recording, for frame-by-frame stepping in the player (None if unknown)."""
+    if video is None:
+        return None
+    try:
+        import cv2  # noqa: PLC0415
+
+        cap = cv2.VideoCapture(str(video))
+        try:
+            fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+        finally:
+            cap.release()
+    except Exception:  # noqa: BLE001 - OpenCV missing or the file unreadable
+        return None
+    return round(fps, 4) if 1.0 <= fps <= 1000.0 else None
+
+
 def summarize(ev: dict[str, Any], dec: dict[str, Any]) -> dict[str, Any]:
     d = dec["decisions"]
     ids = [e["id"] for e in ev["events"]]
@@ -264,7 +281,7 @@ def subject_detail(p: Project, folder: str) -> dict[str, Any]:
     return {"folder": str(f), "animal": subject_stem(f), "test": f.parent.parent.name, "session": f.parent.name, **ev,
             "decisions": dec["decisions"], "added": dec["added"], "types": types,
             "code_options": [{"code": c, "label": CODE_LABELS.get(c, c)} for c in codes],
-            "reviewer": dec.get("reviewer", ""),
+            "reviewer": dec.get("reviewer", ""), "blind": bool(dec.get("blind")), "fps": _video_fps(video),
             "updated": dec.get("updated", ""), "summary": summarize(ev, dec),
             "video": str(video) if video else None, "video_playable": playable, "preview_ready": preview.is_file(),
             "ladder": ladder, "beep_cache": beep_cache, "hotpad_endpoint": dec.get("hotpad_endpoint")}
@@ -277,7 +294,9 @@ def save_decisions(
     added: list[dict[str, Any]],
     reviewer: str,
     types: Optional[dict[str, str]] = None,
+    blind: bool = False,
 ) -> dict[str, Any]:
+    """``blind``: the reviewer did not see the animal's ID and session (blind review mode); kept once set."""
     f = subject_folder(p, folder)
     ev = load_events(f)
     known = {e["id"] for e in ev["events"]}
@@ -297,7 +316,7 @@ def save_decisions(
     adds.sort(key=lambda x: x["t"])
     prev = load_decisions(f)
     data = {"decisions": clean, "added": adds, "types": clean_types, "reviewer": reviewer[:80],
-            "hotpad_endpoint": prev.get("hotpad_endpoint"),
+            "blind": bool(blind or prev.get("blind")), "hotpad_endpoint": prev.get("hotpad_endpoint"),
             "updated": dt.datetime.now().isoformat(timespec="seconds")}
     atomic_write_text(f / REVIEW_FILE, json.dumps(data, ensure_ascii=False, indent=2))
     write_session_summary(f.parent)

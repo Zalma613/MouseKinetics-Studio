@@ -15,6 +15,27 @@ Feature-level summary of each release. Experimental data, recordings and results
 - **Post-hoc pairwise p-values corrected (`explorer.py`)**: with three or more groups the pairwise comparisons in the instant comparison now carry a Holm-adjusted `p_adj`, and their significance stars follow it (the raw `p_value` is kept)
 - **English interface (`i18n_en.js`)**: 42 missing translations, including the mixed "New project létrehozása" on the home screen
 
+## v1.8.15
+- **Blind review mode (`review.py`, `audit.py`, `app.py`, `index.html`, `app.js`)**: a *Blind review* switch in Review hides the animal IDs and sessions, lists the recordings under random codes in random order, disables the Before–After comparison, and stores `blind: true` in `atnezes.json` and the audit log; the methods paragraph (HU / EN) states that the review was blind
+- **Undo and paw-specific manual events in Review (`app.js`, `index.html`)**: `Ctrl/⌘+Z` undoes the last decision, type change, added or deleted event (per animal, up to 100 steps); `F` / `H` add a missed forepaw / hindpaw fault at the current time (ladder), next to `S` for a generic one
+- **Frame stepping at the recording's own frame rate (`review.py`, `app.js`)**: `,` / `.` step by one real frame (the video's fps is sent with the review data) instead of assuming 60 fps when no pose data was computed
+- **More accurate and honest marker calibration (`calibrate.py`, `calib_link.py`, `app.py`, `app.js`)**:
+  - The fit uses the per-corner median of 15 consecutive frames (7 per probe point in the analysis), so detection noise averages out and a hand or the mouse briefly covering a marker does not matter
+  - New held-out check: every marker lying between the others along the ladder is predicted from the others alone; its error (*Check error*) shows how well the calibration works away from the fitted points, and is saved with the calibration
+- **Methods paragraph mentions variable-frame-rate recordings (`audit.py`)** analysed from a constant-frame-rate copy
+- **Fix: the pose model training status in Review did not load (`app.js`)** because of a wrong variable name
+
+## v1.8.14
+- **Variable frame rate (VFR) recordings are analysed on an exact time base (`frame_timing.py`, `jobs.py`, `app.py`, `index.html`, `app.js`)**:
+  - Before an analysis every recording's frame timestamps are read with FFmpeg (stream copy, no decoding) and compared with the `frame index / fps` time the engines use
+  - When the two drift apart by more than one frame (typical for phone cameras), the analysis runs on a constant-frame-rate H.264 copy at the video's own rate, kept in the session's staging folder (`_bemenet/.cfr`) and reused while the original is unchanged; the original file is never touched
+  - Event times, hot plate latencies and the pose overlay therefore stay on the real time of the recording; the recordings found VFR are listed in the audit log, and the check can be turned off in the Analysis step (*Correct variable frame rate*)
+- **Frame-rate independent kinematics (`kinematics.py`, `pose_track.py`)**:
+  - Suspect paw dips need a duration (30 ms) instead of a number of frames; stance detection, the pose-based speed and the hot plate turning rate are computed on a common 60 Hz time grid
+  - Pose post-processing bridges gaps and smooths over a fixed time (83 ms) instead of a fixed number of frames
+  - Recordings made at 30, 60 or 120 fps now give comparable stride length, cadence, speed and dip counts
+- **Keypoint reliability in the kinematics (`kinematics.py`)**: points that were only interpolated across a short tracking gap are still drawn on the paw-depth curve, but can no longer create a suspect dip, set the maximum paw depth or mark a stance; points corrected by hand always count as seen
+
 ## v1.8.13
 - **Review pose visibility toggle, smaller dots, and mouse contour silhouette (`pose_track.py`, `pose.py`, `index.html`, `app.js`)**:
   - Added a quick `Pose: On / Off` (`P` shortcut) toggle button directly in the Review player bar
