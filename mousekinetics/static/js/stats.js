@@ -972,7 +972,7 @@ function renderStats() {
 function renderStatRunner(r) {
   const running = r.state === "fut";
   $("btnStatRun").disabled = running || Boolean(sx.data && sx.data.missing.length);
-  $("btnStatRun").textContent = running ? "Számítás…" : "Statisztika futtatása";
+  setLabel($("btnStatRun"), running ? "Számítás…" : "Statisztika futtatása");
   $("statLog").classList.toggle("hidden", !r.log.length);
   $("statLogText").textContent = r.log.join("\n");
   if (r.state === "hiba") $("statLog").open = true;
