@@ -2,7 +2,7 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## Unreleased
+## v1.10.5
 - **Interface microanimations, round 2 (`styles.css`, `core.js`, `analysis.js`, `stats.js`, `record.js`, `review.js`, `journal.js`, `main.js`, `i18n_en.js`)**: the Statistics tab underline slides to the chosen tab and the panel fades in; analysis jobs get a smooth progress bar with a soft sheen while running, a drawn check when a job finishes and one short shake when it fails; new jobs and new rows of the recording history appear with a brief highlight that survives the regular re-render; dialogs rise in over a fading backdrop, and the AI-check upload question is an in-app dialog instead of the browser's; copy buttons turn into "Copied ✓" for a moment; the video drop zone grows under a dragged file and settles when it is dropped. Only transform, opacity and filter move, and reduced-motion settings turn all of it off
 
 ## v1.10.4
