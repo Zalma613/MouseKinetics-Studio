@@ -1,0 +1,240 @@
+/* MouseKinetics Studio UI: Page navigation and the home screen.
+ * Classic script: shares the page's global scope with the other files in js/, loaded in order by index.html. */
+"use strict";
+
+/* ---------------------------------------------------------------- navigation */
+function showPage(name, opts = {}) {
+  if (lockReason(name)) return;
+  setRailOpen(false);
+  for (const btn of document.querySelectorAll(".step, .mob-tab")) {
+    if (btn.dataset.page === name) btn.setAttribute("aria-current", "step");
+    else btn.removeAttribute("aria-current");
+  }
+  if ($("btnRailSettings")) {
+    if (name === "beallitasok") $("btnRailSettings").setAttribute("aria-current", "step");
+    else $("btnRailSettings").removeAttribute("aria-current");
+  }
+  const titleEl = $("mobilePageTitle");
+  if (titleEl) titleEl.textContent = (STEP_INFO[name] && STEP_INFO[name].label) || "Főmenü";
+  for (const page of document.querySelectorAll(".page")) page.classList.toggle("hidden", page.id !== `page-${name}`);
+  const foldEl = opts && opts.openFold ? $(opts.openFold) : null;
+  if (foldEl) {
+    if (foldEl.tagName === "DETAILS") foldEl.open = true;
+    requestAnimationFrame(() => foldEl.scrollIntoView({ behavior: "smooth", block: "start" }));
+  } else {
+    window.scrollTo(0, 0);
+  }
+  if (name === "home") loadHomeSummary();
+  else if (state.project) loadHomeSummary();
+  if (name === "felvetel") pollRec();
+  else releaseWakeLock();
+  if (name !== "atnezes") pauseCompare();
+  if (name === "elemzes") loadAnalysis();
+  if (name === "atnezes" && state.project) {
+    loadReviewSubjects();
+    loadPoseModels();
+  }
+  if (name === "statisztika" && state.project) loadStats();
+  if (name === "naplo" && state.project) loadJournal();
+  if (name === "jegyzokonyv" && state.project) loadAudit();
+  if (name === "export" && state.project) loadExport();
+  if (name === "beallitasok") {
+    loadPoseAISettings();
+    loadPoseModels();
+    loadNetworkInfo();
+  }
+  const h = document.querySelector(`#page-${name} h1`);
+  if (h) {
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+  }
+}
+
+function applyStepStates(steps = {}) {
+  for (const btn of document.querySelectorAll(".step[data-page]")) {
+    const val = steps[btn.dataset.page];
+    if (val) btn.dataset.state = val;
+    else delete btn.dataset.state;
+  }
+  for (const card of document.querySelectorAll("#homeDashboard .home-card[data-goto]")) {
+    const val = steps[card.dataset.goto];
+    if (val) card.dataset.state = val;
+    else delete card.dataset.state;
+  }
+}
+
+function renderSuggestedList(container, projects) {
+  container.innerHTML = "";
+  for (const proj of projects) {
+    const isCand = proj.kind === "candidate";
+    const card = el("div", { className: "suggested-card" });
+    card.dataset.kind = proj.kind;
+    const top = el("div", { className: "suggested-card-top" });
+    top.append(
+      el("strong", { textContent: isCand ? proj.name : `${proj.name} (${proj.code})` }),
+      el("span", { className: "suggested-badge", textContent: isCand ? "Felismert mappa" : (proj.source === "recent" ? "Legutóbbi" : "Projekt") }),
+    );
+    const metaParts = [];
+    if (proj.animals) metaParts.push(`${proj.animals} állat`);
+    if (proj.videos) metaParts.push(`${proj.videos} videó`);
+    if (isCand && proj.signals && proj.signals.length) metaParts.push(proj.signals.slice(0, 3).join(", "));
+    const btn = el("button", {
+      type: "button",
+      className: "btn btn-quiet",
+      textContent: isCand ? "Projektként megnyitás" : "Megnyitás",
+    });
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const endpoint = isCand ? "/api/project/adopt" : "/api/project/open";
+        const p = await (await api(endpoint, { method: "POST", body: JSON.stringify({ folder: proj.folder }) })).json();
+        applyProject(p);
+        setStatus("stOpen", "");
+      } catch (err) {
+        setStatus("stOpen", err.message, "error");
+        btn.disabled = false;
+      }
+    });
+    card.append(
+      top,
+      el("span", { className: "suggested-path", textContent: proj.folder }),
+      el("span", { className: "suggested-meta", textContent: metaParts.join(" · ") || "MouseKinetics mappa" }),
+      btn,
+    );
+    container.appendChild(card);
+  }
+}
+
+async function loadSuggestedProjects() {
+  if (state.project) return;
+  try {
+    const { projects } = await (await api("/api/projects/discover")).json();
+    const list = projects || [];
+    $("homeSuggested").classList.toggle("hidden", !list.length);
+    $("projSuggested").classList.toggle("hidden", !list.length);
+    renderSuggestedList($("homeSuggestedList"), list);
+    renderSuggestedList($("projSuggestedList"), list);
+  } catch (_) { /* ignore discovery failures */ }
+}
+
+const MATRIX_STATE_LABELS = {
+  reviewed: "Kész",
+  analyzed: "Elemezve",
+  recorded: "Felvéve",
+  missing: "–",
+  inactive: "N/A",
+};
+
+function renderHomeMatrix() {
+  const m = state.matrix;
+  if (!m) return;
+  const tests = m.tests || [];
+  if (!tests.includes(state.matrixTest)) state.matrixTest = tests[0] || "";
+  const test = state.matrixTest;
+
+  const tabs = $("homeMatrixTests");
+  tabs.innerHTML = "";
+  for (const t of tests) {
+    const b = el("button", { type: "button", className: "btn btn-quiet", textContent: TEST_LABELS[t] || t });
+    b.setAttribute("aria-pressed", String(t === test));
+    b.addEventListener("click", () => {
+      state.matrixTest = t;
+      renderHomeMatrix();
+    });
+    tabs.appendChild(b);
+  }
+
+  const tot = (m.totals && m.totals[test]) || { total: 0, recorded: 0, analyzed: 0, reviewed: 0 };
+  $("homeMatrixSummary").textContent = test
+    ? `${tot.recorded}/${tot.total} felvéve · ${tot.analyzed}/${tot.total} elemezve · ${tot.reviewed}/${tot.total} átnézve`
+    : "";
+
+  const empty = !(m.animals && m.animals.length && m.sessions && m.sessions.length && test);
+  $("homeMatrixEmpty").classList.toggle("hidden", !empty);
+  $("tblHomeMatrix").closest(".matrix-wrap").classList.toggle("hidden", empty);
+  if (empty) return;
+
+  const tbl = $("tblHomeMatrix");
+  tbl.innerHTML = "";
+  const thead = tbl.createTHead().insertRow();
+  thead.appendChild(el("th", { scope: "col", textContent: "Állat" }));
+  for (const s of m.sessions) {
+    thead.appendChild(el("th", { scope: "col", textContent: s.name, title: s.date || "" }));
+  }
+
+  const tbody = tbl.createTBody();
+  for (const a of m.animals) {
+    const tr = el("tr");
+    const label = a.group ? `${a.id} (${a.group})` : a.id;
+    tr.appendChild(el("th", { scope: "row", textContent: label }));
+    const tCells = (a.cells && a.cells[test]) || {};
+    for (const s of m.sessions) {
+      const td = el("td");
+      const info = tCells[s.key] || { state: "missing", folder: "" };
+      const btn = el("button", {
+        type: "button",
+        className: "matrix-cell-btn",
+        textContent: MATRIX_STATE_LABELS[info.state] || "–",
+      });
+      btn.dataset.state = info.state;
+      if (info.state === "inactive") {
+        btn.disabled = true;
+      } else {
+        btn.addEventListener("click", () => {
+          if ((info.state === "reviewed" || info.state === "analyzed") && info.folder) {
+            showPage("atnezes");
+            openReview(info.folder);
+          } else if (info.state === "recorded") {
+            showPage("elemzes");
+          } else {
+            showPage("felvetel");
+          }
+        });
+      }
+      td.appendChild(btn);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+}
+
+async function loadHomeMatrix() {
+  if (!state.project) return;
+  try {
+    state.matrix = await (await api("/api/home/matrix")).json();
+    renderHomeMatrix();
+  } catch (_) { /* ignore */ }
+}
+
+async function loadHomeSummary() {
+  const hasProj = Boolean(state.project);
+  $("homeNoProject").classList.toggle("hidden", hasProj);
+  $("homeDashboard").classList.toggle("hidden", !hasProj);
+  $("homeStats").classList.toggle("hidden", !hasProj);
+  $("homeProjBadge").classList.toggle("hidden", !hasProj);
+  $("btnHomeSwitch").classList.toggle("hidden", !hasProj);
+  $("homeSuggested").classList.toggle("hidden", hasProj);
+  $("projSuggested").classList.toggle("hidden", hasProj);
+  if (!hasProj) {
+    $("homeProjSub").textContent = "Nyiss meg egy meglévő projektet, vagy hozz létre újat a kezdéshez.";
+    applyStepStates({});
+    loadSuggestedProjects();
+    return;
+  }
+  $("homeProjBadge").textContent = `${state.project.name} (${state.project.code})`;
+  $("homeProjSub").textContent = state.project.folder;
+  try {
+    const s = await (await api("/api/home/summary")).json();
+    $("homeStatAnimals").textContent = String(s.animals || 0);
+    $("homeStatRecs").textContent = String(s.recordings || 0);
+    $("homeStatAnalyzed").textContent = String(s.analyzed || 0);
+    $("homeStatReviewed").textContent = String(s.reviewed || 0);
+    $("homeStatCalib").textContent = String(s.calibrations || 0);
+    $("homeBadgeProj").textContent = `${s.animals || 0} állat`;
+    $("homeBadgeCal").textContent = String(s.calibrations || 0);
+    $("homeBadgeRev").textContent = String(s.reviewed || 0);
+    $("homeBadgeAna").textContent = s.active_jobs ? `${s.active_jobs} aktív` : `${s.analyzed || 0}/${s.recordings || 0}`;
+    applyStepStates(s.steps || {});
+  } catch (_) { /* ignore */ }
+  loadHomeMatrix();
+}
