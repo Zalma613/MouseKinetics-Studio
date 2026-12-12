@@ -310,13 +310,36 @@ function renderStatKpis() {
 }
 
 /* tabs: overview | chart | setup | results */
+// the accent underline slides to the selected tab (one element moved with transform, not a border per tab)
+function moveStatTabInk() {
+  const bar = document.querySelector(".stat-tabs");
+  const tab = bar && bar.querySelector('.stat-tab[aria-selected="true"]');
+  if (!tab || !bar.offsetWidth) return;
+  let ink = bar.querySelector(".stat-tab-ink");
+  if (!ink) {
+    ink = el("span", { className: "stat-tab-ink" });
+    ink.setAttribute("aria-hidden", "true");
+    bar.appendChild(ink);
+    bar.classList.add("has-ink");
+    new ResizeObserver(() => moveStatTabInk()).observe(bar);
+  }
+  ink.style.transform = `translateX(${tab.offsetLeft}px) scaleX(${tab.offsetWidth})`;
+  if (!ink.classList.contains("ready")) requestAnimationFrame(() => ink.classList.add("ready"));
+}
+
 function showStatTab(name) {
   for (const b of document.querySelectorAll(".stat-tab")) {
     const on = b.dataset.statTab === name;
     b.setAttribute("aria-selected", on ? "true" : "false");
     b.tabIndex = on ? 0 : -1;
   }
-  for (const p of document.querySelectorAll(".stat-panel")) p.classList.toggle("hidden", p.dataset.statPanel !== name);
+  for (const p of document.querySelectorAll(".stat-panel")) {
+    const show = p.dataset.statPanel === name;
+    const wasHidden = p.classList.contains("hidden");
+    p.classList.toggle("hidden", !show);
+    if (show && wasHidden) replayAnim(p, "panel-in");
+  }
+  moveStatTabInk();
   try { sessionStorage.setItem("mks-stat-tab", name); } catch (_) { /* private mode */ }
 }
 

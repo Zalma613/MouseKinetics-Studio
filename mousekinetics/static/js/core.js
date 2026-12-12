@@ -56,6 +56,68 @@ function setLabel(node, text) {
   if (prev !== undefined) span.classList.add("label-swap");
 }
 
+// Lists that are re-rendered from scratch on every poll (jobs, recordings): remembers when each key first
+// appeared, so a "new" highlight continues across re-renders instead of restarting. The first render marks nothing.
+const FX_SEEN = new WeakMap();
+function freshKeys(owner, keys, ms = 1600) {
+  const now = performance.now();
+  let seen = FX_SEEN.get(owner);
+  const first = !seen;
+  if (!seen) { seen = new Map(); FX_SEEN.set(owner, seen); }
+  const fresh = new Map();
+  for (const k of keys) {
+    if (!seen.has(k)) seen.set(k, first ? -Infinity : now);
+    const age = now - seen.get(k);
+    if (age < ms) fresh.set(k, age);
+  }
+  return fresh;
+}
+
+// adds an effect class that continues where the previous render left it (age in ms)
+function playFx(node, cls, age = 0, ageVar = "--fx-age") {
+  node.classList.add(cls);
+  node.style.setProperty(ageVar, `${-Math.round(age)}ms`);
+}
+
+// copy buttons: the label turns into "Kimásolva" with a check for a moment
+function flashCopied(btn) {
+  if (!btn) return;
+  if (!btn.dataset.copyLabel) btn.dataset.copyLabel = btn.dataset.label || btn.textContent.trim();
+  clearTimeout(btn._copyTimer);
+  setLabel(btn, "Kimásolva");
+  btn.querySelector(".label-text").insertAdjacentHTML("afterbegin", CHECK_SVG);
+  btn.classList.add("is-copied");
+  btn._copyTimer = setTimeout(() => {
+    btn.classList.remove("is-copied");
+    setLabel(btn, btn.dataset.copyLabel);
+  }, 1600);
+}
+
+// an in-app replacement for window.confirm(): same look as the other dialogs, Esc or Mégse = no
+function confirmDialog(message, { ok = "Folytatás", cancel = "Mégse" } = {}) {
+  let dlg = $("dlgConfirm");
+  if (!dlg) {
+    dlg = el("dialog", { id: "dlgConfirm", className: "keys-dialog confirm-dialog" });
+    dlg.setAttribute("aria-labelledby", "txtConfirm");
+    dlg.innerHTML = '<p id="txtConfirm" class="confirm-text"></p><div class="actions">'
+      + '<button class="btn btn-quiet" type="button" value="no"></button><button class="btn btn-primary" type="button" value="yes"></button></div>';
+    document.body.appendChild(dlg);
+  }
+  const [no, yes] = dlg.querySelectorAll("button");
+  dlg.querySelector(".confirm-text").textContent = message;
+  no.textContent = cancel;
+  yes.textContent = ok;
+  if (!dlg.showModal) return Promise.resolve(window.confirm(message));
+  return new Promise((resolve) => {
+    const finish = (val) => { dlg.close(); resolve(val); };
+    no.onclick = () => finish(false);
+    yes.onclick = () => finish(true);
+    dlg.oncancel = (e) => { e.preventDefault(); finish(false); };
+    dlg.showModal();
+    yes.focus();
+  });
+}
+
 // a counter: only the digits that changed pop in, one after the other
 function setCount(node, value) {
   if (!node) return;

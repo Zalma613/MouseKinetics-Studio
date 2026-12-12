@@ -4808,6 +4808,202 @@ details.sub-fold[open] > summary::after {
   transition: opacity 220ms var(--ease-out), transform 300ms var(--ease-spring), filter 220ms var(--ease-out);
 }
 
+/* status-like checks elsewhere (finished jobs, copy buttons) */
+.job .status-check {
+  color: var(--ok);
+}
+
+.btn .status-check {
+  margin-right: 4px;
+}
+
+.btn.is-copied {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.btn-primary.is-copied {
+  color: var(--accent-ink);
+}
+
+.label-swap .status-check circle {
+  animation: check-draw-circle 260ms var(--ease-out) backwards;
+}
+
+.label-swap .status-check path {
+  animation: check-draw-path 200ms var(--ease-out) 160ms backwards;
+}
+
+/* Statistics tabs: one underline slides to the selected tab */
+.stat-tabs.has-ink {
+  position: relative;
+}
+
+.stat-tabs.has-ink .stat-tab[aria-selected="true"] {
+  border-bottom-color: transparent;
+}
+
+.stat-tab-ink {
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 1px;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.stat-tab-ink.ready {
+  transition: transform 260ms var(--ease-out);
+}
+
+.panel-in {
+  animation: panel-in 200ms var(--ease-out);
+}
+
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
+/* analysis jobs: smooth bar with a soft sheen while running; finished jobs check, failed ones shake */
+.job-progress {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.job-progress-fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transition: transform 600ms var(--ease-out);
+}
+
+.job[data-state="fut"] .job-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transform: translateX(-100%);
+  animation: job-sheen 1.8s ease-in-out infinite;
+}
+
+@keyframes job-sheen {
+  to { transform: translateX(100%); }
+}
+
+.job-head b .status-check {
+  vertical-align: -2px;
+}
+
+.row-new {
+  animation: row-in 260ms var(--ease-out) var(--fx-age, 0ms) backwards;
+}
+
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+tr.row-new {
+  animation: none;
+}
+
+tr.row-new > td {
+  position: relative;
+}
+
+tr.row-new > td::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: row-flash 1600ms ease-out var(--fx-age, 0ms);
+}
+
+@keyframes row-flash {
+  from { opacity: 0.16; }
+  to { opacity: 0; }
+}
+
+.job-just-done .status-check {
+  animation: check-pop 380ms var(--ease-spring) calc(var(--fx-state-age, 0ms) + 260ms) backwards;
+}
+
+.job-just-done .status-check circle {
+  animation: check-draw-circle 260ms var(--ease-out) var(--fx-state-age, 0ms) backwards;
+}
+
+.job-just-done .status-check path {
+  animation: check-draw-path 200ms var(--ease-out) calc(var(--fx-state-age, 0ms) + 180ms) backwards;
+}
+
+.job-just-failed {
+  animation: job-shake 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) var(--fx-state-age, 0ms);
+}
+
+@keyframes job-shake {
+  15% { transform: translateX(-5px); }
+  35% { transform: translateX(4px); }
+  55% { transform: translateX(-2.5px); }
+  75% { transform: translateX(1.5px); }
+}
+
+/* drop zone: grows a little under a dragged file and settles when the file is dropped */
+.dropzone {
+  transition: border-color 140ms ease, background 140ms ease, transform 180ms var(--ease-out);
+}
+
+.dropzone.drag-over {
+  transform: scale(1.01);
+}
+
+.drop-in {
+  animation: drop-in 360ms var(--ease-spring);
+}
+
+@keyframes drop-in {
+  from { transform: scale(0.97); }
+}
+
+/* dialogs: rise in over a fading backdrop; closing is instant (exits faster than entrances) */
+dialog[open] {
+  animation: dlg-in 200ms var(--ease-out);
+}
+
+dialog[open]::backdrop {
+  animation: dlg-fade 200ms ease-out;
+}
+
+@keyframes dlg-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+}
+
+@keyframes dlg-fade {
+  from { opacity: 0; }
+}
+
+.confirm-dialog {
+  max-width: 460px;
+}
+
+.confirm-text {
+  margin: 0;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+
+.confirm-dialog .actions {
+  justify-content: flex-end;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -4864,7 +5060,7 @@ details.sub-fold[open] > summary::after {
 }
 .notice .status:empty { display: none; }
 
-.job-progress { width: 100%; height: 8px; accent-color: var(--accent); margin-top: var(--s2); }
+.job-progress { width: 100%; height: 6px; margin-top: var(--s2); }
 .job-eta { margin: var(--s1) 0 0; color: var(--text-dim); font-size: var(--fs-xs); }
 
 /* ---------------------------------------------------------------- keyboard use */

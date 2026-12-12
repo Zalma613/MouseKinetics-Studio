@@ -236,6 +236,7 @@ function bind() {
       if (!val) return;
       try {
         await navigator.clipboard.writeText(val);
+        flashCopied($("btnCopyNetUrl"));
         setStatus("stNetInfo", `Másolva: ${val}`, "ok");
       } catch (_) {
         $("inpNetUrl").select();

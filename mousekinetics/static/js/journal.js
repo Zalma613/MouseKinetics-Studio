@@ -344,6 +344,7 @@ function bindAudit() {
   $("btnCopyMethods").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText($("txtMethods").value);
+      flashCopied($("btnCopyMethods"));
       setStatus("stMethods", "Vágólapra másolva.", "ok");
     } catch (_) {
       $("txtMethods").select();

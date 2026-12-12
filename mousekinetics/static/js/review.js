@@ -258,7 +258,7 @@ async function runAiVerdict() {
       setStatus("stAiVerdict", `AI-ellenőrzés: ${done}/${ids.length}…`, "");
       let res = await (await api("/api/review/ai-verdict", { method: "POST", body: JSON.stringify({ folder: d.folder, event_ids: chunk, confirm_upload: consent }) })).json();
       if (res.needs_consent) {
-        if (!window.confirm(`${res.message}\n\nFolytassam?`)) {
+        if (!(await confirmDialog(`${res.message}\n\nFolytassam?`, { ok: "Küldés" }))) {
           setStatus("stAiVerdict", "Megszakítva, semmi sem lett elküldve.", "");
           return;
         }

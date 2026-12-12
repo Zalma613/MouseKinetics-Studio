@@ -201,11 +201,22 @@ function renderJobs(r) {
   const ol = $("lstJobs");
   const openLogs = new Set([...ol.querySelectorAll("details[open]")].map((d) => d.dataset.id));
   ol.innerHTML = "";
+  const freshJobs = freshKeys(ol, r.jobs.map((j) => String(j.id)));
+  // state changes since the last poll: "kész" plays the check, "hiba" shakes once
+  const freshStates = freshKeys(an, r.jobs.map((j) => `${j.id}:${j.state}`), 1200);
+  if (!an.barFrac) an.barFrac = {};
+  const bars = [];
   for (const j of r.jobs) {
     const li = el("li", { className: "job" });
     li.dataset.state = j.state;
+    if (freshJobs.has(String(j.id))) playFx(li, "row-new", freshJobs.get(String(j.id)));
+    const stateAge = freshStates.get(`${j.id}:${j.state}`);
+    if (stateAge !== undefined && j.state === "kész") playFx(li, "job-just-done", stateAge, "--fx-state-age");
+    if (stateAge !== undefined && j.state === "hiba") playFx(li, "job-just-failed", stateAge, "--fx-state-age");
     const head = el("div", { className: "job-head" });
-    head.appendChild(el("b", { textContent: `${j.kind_label} · ${sessionLabel(j.session)}` }));
+    const title = el("b", { textContent: `${j.kind_label} · ${sessionLabel(j.session)}` });
+    if (j.state === "kész") title.insertAdjacentHTML("afterbegin", CHECK_SVG);
+    head.appendChild(title);
     head.appendChild(el("span", { className: "job-meta", textContent: `${j.videos} videó · ${j.state}${j.elapsed_s ? ` · ${fmtElapsed(j.elapsed_s)}` : ""}` }));
     const actions = el("div", { className: "job-actions" });
     if (j.state === "fut" || j.state === "sorban") {
@@ -222,8 +233,18 @@ function renderJobs(r) {
     if (j.message) li.appendChild(el("p", { textContent: j.message }));
     if (j.state === "fut" && j.progress && j.progress.total > 1) {
       const pr = j.progress;
-      const bar = el("progress", { max: pr.total, value: pr.done, className: "job-progress" });
+      // own bar instead of <progress>: the fill grows smoothly (transform) from where the last poll left it
+      const bar = el("div", { className: "job-progress", role: "progressbar" });
       bar.setAttribute("aria-label", "Elemzés előrehaladása");
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", String(pr.total));
+      bar.setAttribute("aria-valuenow", String(pr.done));
+      const fill = el("div", { className: "job-progress-fill" });
+      const frac = Math.max(0, Math.min(1, pr.done / pr.total));
+      fill.style.transform = `scaleX(${an.barFrac[j.id] ?? 0})`;
+      bars.push([fill, frac]);
+      an.barFrac[j.id] = frac;
+      bar.appendChild(fill);
       li.appendChild(bar);
       li.appendChild(el("p", { className: "job-eta", textContent: `${pr.done}/${pr.total} videó kész${pr.eta_s != null ? ` · még kb. ${fmtElapsed(pr.eta_s)}` : ""}` }));
     }
@@ -238,6 +259,10 @@ function renderJobs(r) {
       if (det.open) pre.scrollTop = pre.scrollHeight;
     }
     ol.appendChild(li);
+  }
+  if (bars.length) {
+    void ol.offsetWidth; // start the transition from the previous value
+    for (const [fill, frac] of bars) fill.style.transform = `scaleX(${frac})`;
   }
   document.querySelector('.step[data-page="elemzes"] .step-state').textContent = r.busy ? "Elemzés fut" : STEP_INFO.elemzes.ready;
 }
@@ -390,6 +415,7 @@ function bindAnalysis() {
   dz.addEventListener("drop", (e) => {
     e.preventDefault();
     dz.classList.remove("drag-over");
+    replayAnim(dz, "drop-in");
     importVideoFiles(e.dataTransfer && e.dataTransfer.files);
   });
   $("btnBrowseEngine").addEventListener("click", async () => {
