@@ -214,6 +214,42 @@ class TestCalibration(unittest.TestCase):
         err = np.linalg.norm(C.project(fit.H_mm_to_img, rungs) - C.project(self.syn.true_homography(), rungs), axis=1)
         self.assertLess(err.max(), 2.0)  # px
 
+    def test_camera_motion_segments(self) -> None:
+        from mousekinetics.modules.analysis import ladder_calibrated as lc  # noqa: PLC0415
+        from mousekinetics.modules.review import kinematics  # noqa: PLC0415
+
+        C = self.C
+        self.assertEqual(C.fit_segments(Path(self.video), self.setup_), [])  # a still camera needs one homography
+        segs = C.fit_segments(Path(self.moved), self.setup_)
+        self.assertEqual(len(segs), 2)
+        self.assertEqual(segs[0]["t0"], 0.0)
+        self.assertAlmostEqual(segs[1]["t0"], 1.5, delta=0.15)  # found by halving between the probes
+        # the same image point is a different ladder point before and after the move: 15 px ~ 7 mm along the ladder
+        cal = {"H_img_to_mm": segs[0]["H_img_to_mm"], "segments": segs}
+        px = C.project(np.asarray(segs[0]["H_mm_to_img"]), np.array([[265.0, 0.0]]))[0]
+        a = kinematics.project_point(float(px[0]), float(px[1]), 0, cal, t=0.5)
+        b = kinematics.project_point(float(px[0]), float(px[1]), 0, cal, t=2.5)
+        self.assertAlmostEqual(a[0], 265.0, delta=1.0)
+        self.assertGreater(abs(b[0] - a[0]), 4.0)
+        # after the move, the moved point maps back to the same ladder point
+        px2 = C.project(np.asarray(segs[1]["H_mm_to_img"]), np.array([[265.0, 0.0]]))[0]
+        b2 = kinematics.project_point(float(px2[0]), float(px2[1]), 0, cal, t=2.5)
+        self.assertAlmostEqual(b2[0], 265.0, delta=1.0)
+        self.assertIs(lc.H_at(cal, 2.0), segs[1]["H_img_to_mm"])
+        self.assertIs(lc.H_at(cal, None), cal["H_img_to_mm"])
+        self.assertIs(C.homography_at(cal, 0.2), segs[0]["H_img_to_mm"])
+        # the analysis gets the pieces with the video's calibration
+        from mousekinetics.core.project import create_project  # noqa: PLC0415
+        from mousekinetics.modules.analysis import calib_link  # noqa: PLC0415
+
+        p = create_project(self.tmp / "pseg", "Kal", "EXP3", ["letra"], [{"name": "Kiindulás"}])
+        logs: list[str] = []
+        cals = calib_link.resolve(p, self.setup_, "Kiindulas", {"m.avi": Path(self.moved), "r.avi": Path(self.video)},
+                                  p.folder / "kalibracio", log=logs.append)
+        self.assertEqual(len(cals["m.avi"]["segments"]), 2)
+        self.assertNotIn("segments", cals["r.avi"])
+        self.assertTrue(any("a kamera elmozdult" in m for m in logs))
+
     def test_multi_frame_fit_and_held_out_check(self) -> None:
         import dataclasses  # noqa: PLC0415
 

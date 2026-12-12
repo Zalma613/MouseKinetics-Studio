@@ -75,14 +75,27 @@ def custom_calibration(mt, app, path: str, cal: dict) -> dict:
             "fault_pct": v["calib_fault_Ratio"], "fault_curve_3pt": v.get("fault_curve_3pt")}
 
 
+def H_at(cal: dict, t, key: str = "H_img_to_mm"):
+    """The homography for video time ``t``: that of the camera-motion piece holding it (``segments``), else the one.
+    (The same rule as ``calibrate.homography_at``; this script cannot import the studio.)"""
+    segs = cal.get("segments") or []
+    if t is None or not segs:
+        return cal[key]
+    best = segs[0]
+    for s in segs:
+        if float(s["t0"]) <= float(t):
+            best = s
+    return best[key]
+
+
 def write_positions(res: dict, cal: dict, rungs: list[dict], writer_fn) -> None:
-    """Faults with rung and mm, and the path in px and mm, into the animal's result folder."""
-    H = cal["H_img_to_mm"]
+    """Faults with rung and mm, and the path in px and mm, into the animal's result folder. With camera-motion pieces
+    every point is converted with the homography of the moment it was seen."""
     runs = []
     for r in res.get("runs", []):
         dips = []
         for k, d in enumerate([d for d in r.get("dips", []) if d.get("valid", True)], 1):
-            x_mm, y_mm = project(H, [[float(d["x"]), float(d["y"])]])[0]
+            x_mm, y_mm = project(H_at(cal, d.get("sec")), [[float(d["x"]), float(d["y"])]])[0]
             rid, dist = nearest_rung(rungs, float(x_mm))
             dips.append({**d, "fault_num": k, "x_mm": f"{x_mm:.1f}", "y_mm": round(float(y_mm), 1), "rung_id": rid,
                          "dist_to_rung_mm": dist})
@@ -97,7 +110,8 @@ def write_positions(res: dict, cal: dict, rungs: list[dict], writer_fn) -> None:
             tr = r.get("trajectory") or []
             if not tr:
                 continue
-            mm = project(H, [[p[0], p[1]] for p in tr])
+            mm = [project(H_at(cal, p[2]), [[p[0], p[1]]])[0] for p in tr] if cal.get("segments") else \
+                project(cal["H_img_to_mm"], [[p[0], p[1]] for p in tr])
             for (x, y, t), (xm, ym) in zip(tr, mm, strict=True):
                 w.writerow([r["run_num"], f"{float(t):.3f}", int(x), int(y), f"{xm:.1f}", f"{ym:.1f}"])
     with open(os.path.join(out, f"egyed_{sid}_kalibracio.json"), "w", encoding="utf-8") as fh:

@@ -231,8 +231,17 @@ function replayFrame() {
     const x0 = Math.min(0, cal.start_gate_mm ?? 0, ...rungs) - 15;
     const x1 = Math.max(cal.end_gate_mm ?? 0, ...rungs) + 15;
     const wEff = cal.width || (ps.data.pose && ps.data.pose.width) || 1440;
+    // camera-motion compensation: the homography of the still piece the frame belongs to
+    const segs = cal.segments || [];
+    const hAt = (frameIdx) => {
+      const fr = ps.data.pose && ps.data.pose.frames[frameIdx];
+      if (!segs.length || !fr) return cal.H_img_to_mm;
+      let H = segs[0].H_img_to_mm;
+      for (const sg of segs) if (sg.t0 <= fr[0]) H = sg.H_img_to_mm;
+      return H;
+    };
     const toPlane = cal.H_img_to_mm
-      ? (p) => homography(cal.H_img_to_mm, p.x, p.y)
+      ? (p, frameIdx) => homography(hAt(frameIdx), p.x, p.y)
       : (p, frameIdx) => {
           const e = cal.frame_mm[frameIdx];
           if (!e) return null;

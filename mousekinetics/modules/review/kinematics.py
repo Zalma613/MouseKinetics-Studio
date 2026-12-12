@@ -50,11 +50,18 @@ def project_point(
     frame_rel_idx: int,
     cal: Optional[dict[str, Any]],
     frame_w: int = 0,
+    t: Optional[float] = None,
 ) -> Optional[tuple[float, float]]:
-    """Projects a pixel point (x, y) into physical ladder mm coordinates (x_mm, y_mm), or None."""
+    """Projects a pixel point (x, y) into physical ladder mm coordinates (x_mm, y_mm), or None. ``t`` (video time)
+    picks the homography of the camera-motion piece when the calibration has several."""
     if not cal:
         return None
     H = cal.get("H_img_to_mm")
+    segs = cal.get("segments") or []
+    if H is not None and segs and t is not None:
+        for s in segs:
+            if float(s["t0"]) <= t:
+                H = s["H_img_to_mm"]
     if H is not None:
         w = float(H[2][0]) * x + float(H[2][1]) * y + float(H[2][2])
         if abs(w) < 1e-9:
@@ -229,7 +236,7 @@ def depth_track(folder: Path, pose_data: dict[str, Any], cal: Optional[dict[str,
             if pt is None:
                 continue
             if has_mm:
-                pr = project_point(pt[0], pt[1], idx, cal, fw)
+                pr = project_point(pt[0], pt[1], idx, cal, fw, float(f[0]))
                 d = pr[1] if pr is not None else None
             else:
                 d = pt[1] - base_y
@@ -266,14 +273,14 @@ def analyze_ladder_pose(
         hp = _pt(f, 6)
         if fp is not None:
             if has_mm:
-                pr = project_point(fp[0], fp[1], idx, cal, fw)
+                pr = project_point(fp[0], fp[1], idx, cal, fw, t)
                 if pr is not None:
                     fxm, fd = pr[0], pr[1]
             else:
                 fd = fp[1] - base_y
         if hp is not None:
             if has_mm:
-                pr = project_point(hp[0], hp[1], idx, cal, fw)
+                pr = project_point(hp[0], hp[1], idx, cal, fw, t)
                 if pr is not None:
                     hxm, hd = pr[0], pr[1]
             else:
@@ -388,13 +395,13 @@ def _ladder_run_metrics(
 
         if has_mm:
             if sp:
-                pr = project_point(sp[0], sp[1], i, cal, fw)
+                pr = project_point(sp[0], sp[1], i, cal, fw, t)
                 if pr is not None:
                     spine_mm_track.append((t, pr[0]))
             for k in (3, 6):
                 pt = _pt(f, k, measured_only=True)
                 if pt:
-                    pr = project_point(pt[0], pt[1], i, cal, fw)
+                    pr = project_point(pt[0], pt[1], i, cal, fw, t)
                     if pr is not None:
                         paw_x_tracks[k].append((t, pr[0]))
                         max_depth = pr[1] if max_depth is None else max(max_depth, pr[1])

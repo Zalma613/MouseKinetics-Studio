@@ -351,7 +351,7 @@ def calibration(folder: Path) -> Optional[dict[str, Any]]:
     if c:
         try:
             d = json.loads(c.read_text(encoding="utf-8"))
-            return {k: d.get(k) for k in ("H_img_to_mm", "start_gate_mm", "end_gate_mm", "rungs", "source", "rms_mm")}
+            return {k: d.get(k) for k in ("H_img_to_mm", "segments", "start_gate_mm", "end_gate_mm", "rungs", "source", "rms_mm")}
         except (OSError, ValueError):
             pass
     mm_file = folder / MM_FILE

@@ -3,7 +3,8 @@
 For every video, in this order:
 
 1. its own markers: a few frames of the video itself are fitted (the camera may have been bumped between animals,
-   and then only the video's own markers are right);
+   and then only the video's own markers are right). The markers are also followed through the whole recording: if
+   the camera moved during it, every still piece gets its own homography (``segments``, camera-motion compensation);
 2. a calibration saved on the Kalibráció page for the same measuring session (by the ID card seen in the
    calibration video), then any saved one, newest first; only when the frame size is the same and the saved fit
    showed no camera movement.
@@ -97,6 +98,11 @@ def resolve(p: Project, setup: calib.LadderSetup, session: str, videos: dict[str
             out[name] = _entry(fit.H_img_to_mm, fit.H_mm_to_img, model, "a videó saját markerei", fit.rms_mm, fit.px_per_mm,
                                fit.check_rms_mm)
             log(f"📐 {name}: saját markerek ({len(fit.used_ids)} db, illesztési hiba {fit.rms_mm:.2f} mm)")
+            segs = calib.fit_segments(path, setup)
+            if segs:
+                out[name]["segments"] = segs
+                when = ", ".join(f"{s['t0']:.1f} s" for s in segs[1:]).replace(".", ",")
+                log(f"📐 {name}: a kamera elmozdult ({when}); a felvétel {len(segs)} szakaszát külön átváltással számolom")
             continue
         try:
             info = calib.video_info(path)

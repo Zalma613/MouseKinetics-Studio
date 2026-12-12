@@ -349,8 +349,94 @@ def check_drift(path: Path, setup: LadderSetup, ref: Fit, samples: int = 12) -> 
     moved = worst is not None and worst > base + 2.0
     w = f"{worst:.1f}".replace(".", ",") if worst is not None else ""
     msg = ("nem láttam markert a mintavételi pontokon" if worst is None else
-           (f"a kamera elmozdult: legfeljebb {w} mm" if moved else f"a kamera stabil (legfeljebb {w} mm eltérés)"))
+           (f"a kamera elmozdult: legfeljebb {w} mm. Az elemzés a felvétel álló szakaszait külön átváltással számolja, ha "
+            "a markerek a videóban is látszanak" if moved else f"a kamera stabil (legfeljebb {w} mm eltérés)"))
     return {"ok": worst is not None and not moved, "moved": moved, "max_shift_mm": worst, "message": msg, "samples": rows}
+
+
+# ladder points whose apparent movement tells whether the camera moved: both ends and the middle, on the rung line and
+# 50 mm above it
+def _ladder_probe_mm(setup: LadderSetup) -> np.ndarray:
+    length = float(setup.model.get("metadata", {}).get("length_mm", 530.0))
+    return np.array([[x, y] for x in (0.0, 0.5 * length, length) for y in (0.0, -50.0)], float)
+
+
+def ladder_shift_mm(a: Fit, b: Fit, setup: LadderSetup) -> float:
+    """How far (mm, at most over the probe points) the ladder seen by fit ``b`` lies from where fit ``a`` puts it."""
+    pts = _ladder_probe_mm(setup)
+    back = project(a.H_img_to_mm, project(b.H_mm_to_img, pts))
+    return float(np.max(np.linalg.norm(back - pts, axis=1)))
+
+
+def _move_time(path: Path, setup: LadderSetup, before: Fit, lo: float, hi: float, move_mm: float,
+               precision_s: float = 0.1) -> float:
+    """When the camera moved between ``lo`` (still as ``before``) and ``hi`` (moved): halving the interval on single
+    frames until it is shorter than ``precision_s`` (or the markers are not seen)."""
+    while hi - lo > precision_s:
+        mid = (lo + hi) / 2.0
+        try:
+            frame, _ = read_frame(path, mid)
+        except ValueError:
+            break
+        fit = fit_frame(frame, setup)
+        if not fit.ok or fit.H_img_to_mm is None:
+            break
+        if ladder_shift_mm(before, fit, setup) > move_mm:
+            hi = mid
+        else:
+            lo = mid
+    return (lo + hi) / 2.0
+
+
+def fit_segments(path: Path, setup: LadderSetup, step_s: float = 2.0, max_probes: int = 30, count: int = 3,
+                 move_mm: float = 2.0) -> list[dict[str, Any]]:
+    """Camera-motion compensation: the recording is cut where the ladder's markers show that the camera moved by more
+    than ``move_mm``, and every piece gets its own homography. Returns the pieces ([{t0, H_img_to_mm, H_mm_to_img,
+    rms_mm}], the first from 0 s), or an empty list when the camera stayed still (one homography is enough) or the
+    markers were not seen. A piece starts halfway between the last probe before the move and the first one after it."""
+    try:
+        dur = float(video_info(path)["duration_s"] or 0.0)
+    except ValueError:
+        return []
+    if dur <= 0:
+        return []
+    n = int(min(max_probes, max(2, dur // step_s)))
+    segs: list[dict[str, Any]] = []
+    cur: Fit | None = None
+    last_t = 0.0
+    for k in range(n):
+        t = dur * (k + 0.5) / n
+        try:
+            frames, _ = read_frames(path, t, count=count)
+        except ValueError:
+            continue
+        fit = fit_frames(frames, setup)
+        if not fit.ok or fit.rms_mm > 1.5 or fit.H_img_to_mm is None:
+            continue
+        if cur is None or ladder_shift_mm(cur, fit, setup) > move_mm:
+            t0 = 0.0 if cur is None else _move_time(path, setup, cur, last_t, t, move_mm)
+            segs.append({"t0": round(t0, 3), "fit": fit})
+            cur = fit
+        elif fit.rms_mm < segs[-1]["fit"].rms_mm:
+            segs[-1]["fit"] = fit  # the best fit of the piece stands for it (the reference stays the first one)
+        last_t = t
+    if len(segs) < 2:
+        return []
+    return [{"t0": s["t0"], "H_img_to_mm": s["fit"].H_img_to_mm.tolist(), "H_mm_to_img": s["fit"].H_mm_to_img.tolist(),
+             "rms_mm": round(float(s["fit"].rms_mm), 2)} for s in segs]
+
+
+def homography_at(cal: dict[str, Any], t: float | None, key: str = "H_img_to_mm") -> Any:
+    """The homography of a calibration for video time ``t``: that of the camera-motion piece holding ``t`` if there are
+    pieces, else the single one."""
+    segs = cal.get("segments") or []
+    if t is not None and segs:
+        best = segs[0]
+        for s in segs:
+            if float(s["t0"]) <= t:
+                best = s
+        return best[key]
+    return cal.get(key)
 
 
 def scan_id_card(path: Path, seconds: float = 10.0, step_s: float = 0.5) -> dict[str, Any]:
