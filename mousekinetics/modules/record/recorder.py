@@ -352,6 +352,8 @@ class Recording:
     frames: int = 0
     stop_reason: str = ""
     quality: str = ""  # image problems seen during the recording, e.g. "Életlen kép 35%"
+    fps_file: float = 0.0  # frame rate written into the video file
+    fps_real: float = 0.0  # frames actually captured per second during the recording
 
 
 @dataclass
@@ -363,6 +365,30 @@ class _Active:
     t0: float
     last_card_seen: float
     card_left: bool = False
+    t_first: Optional[float] = None  # arrival of the first / last written frame (monotonic)
+    t_last: Optional[float] = None
+
+
+FPS_MISMATCH = 0.02  # a real frame rate this far (2 %) from the file's makes the video's clock run fast or slow
+FPS_MIN_SECONDS = 2.0  # shorter recordings: too few frames for a meaningful rate
+
+
+def frame_rate_check(frames: int, t_first: Optional[float], t_last: Optional[float],
+                     fps_file: float) -> tuple[float, str]:
+    """Real capture rate of a recording and a warning when the file's frame rate misrepresents it.
+
+    The file is written at a fixed frame rate, so if the camera delivered fewer (or more) frames per second, every
+    time read from the video (event times, hot plate latency) is off by the same ratio.
+    """
+    if t_first is None or t_last is None or frames < 2 or fps_file <= 0:
+        return 0.0, ""
+    span = t_last - t_first
+    if span < FPS_MIN_SECONDS:
+        return 0.0, ""
+    real = (frames - 1) / span
+    if abs(real - fps_file) / fps_file <= FPS_MISMATCH:
+        return round(real, 2), ""
+    return round(real, 2), f"Valós képsebesség {real:.1f} fps (fájl: {fps_file:g} fps)"
 
 
 class Recorder:
@@ -472,6 +498,9 @@ class Recorder:
                         a.writer.write(frame)
                         a.rec.frames += 1
                         a.rec.seconds = now - a.t0
+                        if a.t_first is None:
+                            a.t_first = now
+                        a.t_last = now
                     except Exception:  # noqa: BLE001
                         self._finish("írási hiba")
                         continue
@@ -620,7 +649,8 @@ class Recorder:
         path = self._next_name(animal, test, session)
         writer = self._open_writer(path, (frame.shape[1], frame.shape[0]))
         rec = Recording(file=str(path.relative_to(self.settings.folder)), animal=animal, test=test, session=session,
-                        trigger=trigger, started=dt.datetime.now().isoformat(timespec="seconds"))
+                        trigger=trigger, started=dt.datetime.now().isoformat(timespec="seconds"),
+                        fps_file=round(float(self.fps), 3))  # the rate _open_writer gave the file
         self.active = _Active(rec, writer, path, payload, now, now)
         self.quality.start_recording()
         self.live_analyzer.reset_recording()
@@ -635,6 +665,9 @@ class Recorder:
         a.rec.stop_reason = reason
         a.rec.seconds = round(a.rec.seconds, 2)
         a.rec.quality = self.quality.recording_summary()
+        a.rec.fps_real, fps_warn = frame_rate_check(a.rec.frames, a.t_first, a.t_last, a.rec.fps_file)
+        if fps_warn:
+            a.rec.quality = "; ".join(x for x in (a.rec.quality, fps_warn) if x)
         self.history.insert(0, a.rec)
         self._append_log(a.rec)
         threading.Thread(target=self._audit, args=(a.rec, a.path), daemon=True).start()

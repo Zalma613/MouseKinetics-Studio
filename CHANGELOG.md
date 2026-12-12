@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## Unreleased
+- **Frame-rate check of every recording (`recorder.py`)**: when a recording is saved, the frames actually captured per second are compared with the frame rate written into the video file; a difference of more than 2 % (which makes every time read from the video run fast or slow, e.g. hot plate latencies) is shown in the recording's image-quality column (`felvetelek.csv`, history), and `fps_file` / `fps_real` go into the audit log
+
 ## v1.10.1
 - **Engine MouseAnalyzer v1.6.13 (`engine/`)**: the ladder fault table (`*_letra_hibak.csv`, moving-camera and calibrated static ladder) carries a confidence column (`Megbizhatosag`, 0–1) from the engine: how clearly each fault meets its detection criteria (dip depth, paw colour, position along the body). It is a ranking for the review, not a calibrated probability
 - **Review (`review.py`, `review.js`)**: the engine's confidence is read and shown as "conf. N %" next to the event (the studio's pose-based estimate is used only when the engine gives none); the `B` key (least certain open event) now works for engine-confident ladder events too
