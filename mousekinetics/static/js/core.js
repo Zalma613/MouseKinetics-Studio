@@ -20,11 +20,60 @@ const state = {
 };
 
 /* ---------------------------------------------------------------- helpers */
+/* Microanimations: only transform, opacity, filter (and the check's stroke) move; styles.css turns them all off
+ * for prefers-reduced-motion. Each helper restarts its CSS animation only when what it shows really changes. */
+const CHECK_SVG = '<svg class="status-check" viewBox="0 0 16 16" aria-hidden="true">'
+  + '<circle cx="8" cy="8" r="7"></circle><path d="M4.8 8.3l2.1 2.1 4.3-4.6"></path></svg>';
+
+function replayAnim(node, cls) {
+  node.classList.remove(cls);
+  void node.offsetWidth; // restart the animation
+  node.classList.add(cls);
+}
+
 function setStatus(id, text, kind) {
   const el = $(id);
+  const changed = el.dataset.msg !== (text || "") || el.dataset.kind !== (kind || "");
   el.textContent = text || "";
-  el.classList.remove("error", "ok");
+  el.dataset.msg = text || "";
+  el.dataset.kind = kind || "";
+  el.classList.remove("error", "ok", "status-in", "status-shake");
   if (kind) el.classList.add(kind);
+  if (kind === "ok" && text) el.insertAdjacentHTML("afterbegin", changed ? CHECK_SVG : CHECK_SVG.replace("status-check", "status-check still"));
+  if (changed && text && kind) replayAnim(el, kind === "error" ? "status-shake" : "status-in");
+}
+
+// a button/label whose text changes with the state (Futtatás → Számítás…): the new text fades in softly
+function setLabel(node, text) {
+  if (!node) return;
+  const prev = node.dataset.label;
+  node.dataset.label = text;
+  // compared with the last Hungarian text, not textContent, which i18n may have translated
+  if (prev === text && node.textContent) return;
+  // the text sits in its own span, so only the words animate, not the button's background
+  const span = el("span", { className: "label-text", textContent: text });
+  node.replaceChildren(span);
+  if (prev !== undefined) span.classList.add("label-swap");
+}
+
+// a counter: only the digits that changed pop in, one after the other
+function setCount(node, value) {
+  if (!node) return;
+  const next = String(value);
+  const prev = node.dataset.count;
+  if (prev === next) return;
+  node.dataset.count = next;
+  node.textContent = "";
+  let k = 0;
+  const off = prev === undefined ? -1 : next.length - prev.length;
+  [...next].forEach((ch, i) => {
+    const span = el("span", { className: "digit", textContent: ch });
+    if (prev !== undefined && prev[i - off] !== ch) {
+      span.classList.add("digit-pop");
+      span.style.animationDelay = `${k++ * 40}ms`;
+    }
+    node.appendChild(span);
+  });
 }
 
 async function api(path, options = {}) {

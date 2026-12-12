@@ -15,7 +15,7 @@ function setMode(mode) {
   $("leadSettings").textContent = edit
     ? `Mappa: ${state.project.folder}`
     : "A mappába egy beállításfájl és egy üres állattábla kerül.";
-  $("btnSaveSettings").textContent = edit ? "Beállítások mentése" : "Projekt létrehozása";
+  setLabel($("btnSaveSettings"), edit ? "Beállítások mentése" : "Projekt létrehozása");
 }
 
 function sessionRow(s = { name: "", date: "" }) {
