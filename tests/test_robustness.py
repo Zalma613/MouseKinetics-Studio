@@ -349,7 +349,8 @@ class TestPhoneSource(unittest.TestCase):
         ok, buf = cv2.imencode(".jpg", img)
         self.assertTrue(ok)
         self.assertFalse(src.push(b"not a jpeg"))
-        clock = iter(time.monotonic() + 0.01 * i for i in range(100))  # 100 frames a second, whatever the OS clock
+        base = time.monotonic()
+        clock = iter([base + 0.01 * i for i in range(100)])  # 100 frames a second, whatever the OS clock
         with mock.patch.object(rec.time, "monotonic", lambda: next(clock)):
             for _ in range(12):
                 self.assertTrue(src.push(buf.tobytes()))
