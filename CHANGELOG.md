@@ -2,6 +2,18 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## Unreleased
+- **Animal table import fixes (`animals.py`)**: rows with more cells than the header no longer crash the import; the delimiter is chosen from the header row, so notes with commas keep a `;` table intact; a BOM or blank lines above the header are tolerated
+- **Correct "analysed" status per trial (`inventory.py`)**: a second trial's results (`Egyed_<ID>_p2_…`) no longer mark the first trial as analysed; result folders are listed once per scan instead of once per video
+- **Analysis queue robustness (`jobs.py`)**: a job queued at the moment the worker finished no longer waits forever; an unexpected error ends the job with a message instead of leaving the queue busy (which blocked updates and package installs); stopping a job while it is staged or looking for calibrations starts no engine process; every job keeps the engine chosen when it was queued
+- **Package checks cached and refreshed after installs (`app.py`, `engine.py`)**: the Statistics/Export pages no longer start a Python process on every visit; the cache is dropped after every install run, so a finished install is seen at once; Statistics now also checks `matplotlib`
+- **Audit log (`audit.py`)**: repeated saves replace only the last line instead of rewriting the whole log; labels and summaries for result import and hot plate endpoint/beep entries
+- **Safe writes (`fsutil.py`)**: project settings, video identifications and review decisions are written via a temporary file and a rename
+- **Recorder robustness (`recorder.py`)**: an error while starting a card-triggered recording, in an image check or in the live AI preview no longer stops card watching silently
+- **Updater (`updater.py`)**: the downloaded installer is checked against the release asset's SHA-256 digest when GitHub provides one
+- **API errors (`app.py`)**: pose endpoints answer 400 instead of 500 for a folder outside the project; a preview that cannot start FFmpeg reports an error instead of staying "running"; restoring a backup clears the recording selection
+- **English interface (`i18n_en.js`)**: 42 missing translations, including the mixed "New project létrehozása" on the home screen
+
 ## v1.8.13
 - **Review pose visibility toggle, smaller dots, and mouse contour silhouette (`pose_track.py`, `pose.py`, `index.html`, `app.js`)**:
   - Added a quick `Pose: On / Off` (`P` shortcut) toggle button directly in the Review player bar

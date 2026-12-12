@@ -36,9 +36,10 @@ def read_animals(path: Path) -> tuple[list[str], list[dict[str, str]]]:
 
 
 def parse_animals(text: str) -> tuple[list[str], list[dict[str, str]]]:
-    text = text.replace("\t", ";")  # pasted from a spreadsheet
-    sample = text[:2048]
-    delim = ";" if sample.count(";") >= sample.count(",") else ","
+    text = text.lstrip("\ufeff\r\n").replace("\t", ";")  # BOM / blank lines above the header; tabs: pasted from a spreadsheet
+    # the header row decides the delimiter: notes like "fáradt, sovány" must not turn a ';' table into a ',' one
+    header = next((ln for ln in text.splitlines() if ln.strip()), "")
+    delim = ";" if header.count(";") >= header.count(",") else ","
     reader = csv.DictReader(io.StringIO(text), delimiter=delim)
     cols = [c.strip() for c in (reader.fieldnames or [])]
     if "Egyed_ID" not in cols:
@@ -46,7 +47,8 @@ def parse_animals(text: str) -> tuple[list[str], list[dict[str, str]]]:
     rows = []
     seen: set[str] = set()
     for raw in reader:
-        row = {(k or "").strip(): (v or "").strip() for k, v in raw.items()}
+        # cells beyond the header (e.g. a stray ';' in a note) come under the key None as a list: skip them
+        row = {k.strip(): (v or "").strip() for k, v in raw.items() if k is not None and not isinstance(v, list)}
         aid = row.get("Egyed_ID", "")
         if not aid:
             continue

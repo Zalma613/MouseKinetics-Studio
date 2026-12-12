@@ -493,7 +493,7 @@ class Recorder:
                 last_q = now
                 try:
                     q = self.quality.check(frame, now)
-                except cv2.error:
+                except Exception:  # noqa: BLE001 - an image check must never stop the card watching
                     q = None
                 if q is not None:
                     with self.lock:
@@ -501,8 +501,13 @@ class Recorder:
             if not watching:
                 continue
             payload = self._decode(frame)
-            with self.lock:
-                self.on_card(payload, time.monotonic())
+            try:
+                with self.lock:
+                    self.on_card(payload, time.monotonic())
+            except Exception as exc:  # noqa: BLE001 - e.g. the session folder cannot be created: warn, keep watching
+                with self.lock:
+                    self._warn(f"A felvétel nem indult el: {exc}", time.monotonic())
+                    self._pending_payload = None
 
     def _live_analysis_loop(self) -> None:
         last_t = 0.0
@@ -518,7 +523,10 @@ class Recorder:
                 time.sleep(0.03)
                 continue
             last_t = t
-            self.live_analyzer.process_frame(frame, time.monotonic())
+            try:
+                self.live_analyzer.process_frame(frame, time.monotonic())
+            except Exception:  # noqa: BLE001 - the live preview is optional; the recording goes on without it
+                time.sleep(0.5)
             time.sleep(0.10)
 
     def _decode(self, frame: np.ndarray) -> Optional[str]:
@@ -581,7 +589,7 @@ class Recorder:
             self._warn(f"Új állat: {card.animal} nincs az állattáblában. A felvétel elindult; vedd fel az állattáblába.", now)
         try:
             self._begin(card.animal, card.test, card.time, "QR-kártya", payload, now)
-        except RuntimeError as exc:
+        except (RuntimeError, OSError) as exc:
             self._warn(str(exc), now)
         self._pending_payload = None
 
@@ -680,7 +688,10 @@ class Recorder:
                 raise RuntimeError("előbb indítsd el a kamerát")
             if self.active is not None:
                 self._finish("kézi újraindítás")
-            self._begin(animal, test, session, "kézi", None, time.monotonic())
+            try:
+                self._begin(animal, test, session, "kézi", None, time.monotonic())
+            except OSError as exc:  # e.g. the session folder cannot be created: a readable 400, not a server error
+                raise RuntimeError(f"a felvétel nem indult el: {exc}") from exc
 
     def stop_recording(self) -> None:
         with self.lock:

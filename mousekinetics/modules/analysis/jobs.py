@@ -49,6 +49,7 @@ class Job:
     stamp: str = ""
     record: dict[str, Any] = field(default_factory=dict)
     log: collections.deque = field(default_factory=lambda: collections.deque(maxlen=400))
+    engine: Optional[Engine] = field(default=None, repr=False)  # the engine chosen when the job was queued
 
     def to_json(self) -> dict[str, Any]:
         now = self.ended or (time.time() if self.started else 0.0)
@@ -124,16 +125,20 @@ class JobRunner:
         self._proc: Optional[subprocess.Popen] = None
         self._cancel: set[int] = set()
         self._thread: Optional[threading.Thread] = None
+        self._running = False  # the worker is (still) taking jobs; set and cleared under the lock
         self.engine: Optional[Engine] = None
 
     def submit(self, engine: Engine, kind: str, test: str, session: str, videos: list[dict[str, Any]], out_dir: Path,
                options: dict[str, Any]) -> Job:
         with self.lock:
-            job = Job(self._next, kind, test, session, videos, out_dir, options)
+            job = Job(self._next, kind, test, session, videos, out_dir, options, engine=engine)
             self._next += 1
             self.jobs.append(job)
             self.engine = engine
-            if self._thread is None or not self._thread.is_alive():
+            # not is_alive(): a worker that has just found the queue empty is still alive for a moment, and the
+            # job queued in that moment would wait forever
+            if not self._running:
+                self._running = True
                 self._thread = threading.Thread(target=self._worker, daemon=True)
                 self._thread.start()
         return job
@@ -146,14 +151,20 @@ class JobRunner:
                     if j.state == "sorban":
                         j.state, j.message = "leállítva", "Elindítás előtt leállítva."
             proc = self._proc
-        if proc is not None and proc.poll() is None and any(j.state == "fut" and j.id in self._cancel for j in self.jobs):
-            try:
-                if os.name == "posix":
-                    os.killpg(proc.pid, signal.SIGTERM)
-                else:
-                    proc.terminate()
-            except (ProcessLookupError, PermissionError):
-                pass
+        if proc is not None and any(j.state == "fut" and j.id in self._cancel for j in self.jobs):
+            self._kill(proc)
+
+    @staticmethod
+    def _kill(proc: subprocess.Popen) -> None:
+        if proc.poll() is not None:
+            return
+        try:
+            if os.name == "posix":
+                os.killpg(proc.pid, signal.SIGTERM)
+            else:
+                proc.terminate()
+        except (ProcessLookupError, PermissionError):
+            pass
 
     def busy(self) -> bool:
         with self.lock:
@@ -176,9 +187,21 @@ class JobRunner:
             with self.lock:
                 job = next((j for j in self.jobs if j.state == "sorban"), None)
                 if job is None:
+                    self._running = False
                     return
                 job.state, job.started = "fut", time.time()
-            self._run(job)
+            try:
+                self._run(job)
+            except Exception as exc:  # noqa: BLE001 - one broken job must not leave the queue "busy" for ever
+                with self.lock:
+                    self._proc = None
+                    finished = job.state not in ("sorban", "fut")
+                if not finished:
+                    self._end(job, "hiba", f"Váratlan hiba: {exc}")
+
+    def _cancelled(self, job: Job) -> bool:
+        with self.lock:
+            return job.id in self._cancel
 
     def _passes(self, engine: Engine, job: Job, folder: Path, names: list[str]) -> list[tuple[list[str], str]]:
         """The engine runs for this job: calibrated ladder videos first (own script), the rest as usual."""
@@ -205,7 +228,7 @@ class JobRunner:
         return passes
 
     def _run(self, job: Job) -> None:
-        engine = self.engine
+        engine = job.engine or self.engine
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         job.stamp = stamp
         try:
@@ -228,6 +251,8 @@ class JobRunner:
         rc = 0
         with log_path.open("w", encoding="utf-8") as fh:
             for cmd, label in passes:
+                if self._cancelled(job):  # stopped while staging / looking for calibrations, or between passes
+                    break
                 try:
                     proc = subprocess.Popen(cmd, cwd=str(engine.folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
@@ -238,6 +263,8 @@ class JobRunner:
                 with self.lock:
                     self._proc = proc
                     job.message = f"{label or str(len(names)) + ' videó'} elemzése…"
+                if self._cancelled(job):  # cancel() came between the check above and the process start
+                    self._kill(proc)
                 fh.write(" ".join(cmd) + "\n")
                 for line in proc.stdout:  # type: ignore[union-attr]
                     line = line.rstrip()
