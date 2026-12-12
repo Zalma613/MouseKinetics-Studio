@@ -1,0 +1,829 @@
+/* MouseKinetics Studio UI: Review page.
+ * Classic script: shares the page's global scope with the other files in js/, loaded in order by index.html. */
+"use strict";
+
+/* ---------------------------------------------------------------- review */
+const rv = { subjects: [], cur: null, decisions: {}, added: [], types: {}, codeOptions: [], idx: -1, suspectIdx: -1, stopAt: null, duration: 0, src: "",
+  undo: [], blind: false, blindCodes: {} };
+
+/* Undo (Ctrl/Cmd+Z): a snapshot of the review state before every change, per animal. */
+function pushUndo() {
+  if (!rv.cur) return;
+  rv.undo.push({
+    folder: rv.cur.folder,
+    decisions: { ...rv.decisions },
+    added: rv.added.map((a) => ({ ...a })),
+    types: { ...rv.types },
+    codes: reviewEvents().map((e) => [e.code, e.label]),
+  });
+  if (rv.undo.length > 100) rv.undo.shift();
+}
+
+function undoReview() {
+  const snap = rv.undo.pop();
+  if (!snap || !rv.cur || snap.folder !== rv.cur.folder) {
+    rv.undo = [];
+    setStatus("stReview", "Nincs mit visszavonni.");
+    return;
+  }
+  rv.decisions = snap.decisions;
+  rv.added = snap.added;
+  rv.types = snap.types;
+  reviewEvents().forEach((e, i) => {
+    if (snap.codes[i]) [e.code, e.label] = snap.codes[i];
+  });
+  renderReview();
+  saveReview();
+  setStatus("stReview", "Visszavonva.", "ok");
+}
+
+/* Blind review: animal IDs and sessions hidden, animals in a random order under a code. */
+function blindCode(folder) {
+  if (!rv.blindCodes[folder]) {
+    const used = new Set(Object.values(rv.blindCodes));
+    let n = 0;
+    do n = 1 + Math.floor(Math.random() * Math.max(99, 3 * rv.subjects.length)); while (used.has(n));
+    rv.blindCodes[folder] = n;
+    try { sessionStorage.setItem("mks-review-blind-codes", JSON.stringify(rv.blindCodes)); } catch (_) { /* storage unavailable */ }
+  }
+  return rv.blindCodes[folder];
+}
+
+function subjectTitle(x) {
+  return rv.blind ? `Vak #${blindCode(x.folder)}` : x.animal;
+}
+
+function setReviewBlind(on) {
+  rv.blind = !!on;
+  try { localStorage.setItem("mks-review-blind", rv.blind ? "1" : ""); } catch (_) { /* storage unavailable */ }
+  if ($("chkRevBlind")) $("chkRevBlind").checked = rv.blind;
+  const sessField = $("selRevSession") && $("selRevSession").closest(".field");
+  if (sessField) sessField.classList.toggle("hidden", rv.blind);
+  if (rv.blind && $("selRevSession")) $("selRevSession").value = "";
+  renderReviewSubjects();
+  refreshCompareOptions();
+  if (rv.cur) renderReviewHeading();
+}
+
+function renderReviewHeading() {
+  const d = rv.cur;
+  $("hRevSubject").textContent = rv.blind
+    ? `${subjectTitle(d)} · ${TEST_LABELS[d.test] || d.test}`
+    : `${d.animal} · ${TEST_LABELS[d.test] || d.test} · ${sessionLabel(d.session)}`;
+}
+
+const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
+
+async function loadReviewSubjects() {
+  try {
+    const { subjects } = await (await api("/api/review/subjects")).json();
+    rv.subjects = subjects;
+    if (rv.cur && !subjects.some((x) => x.folder === rv.cur.folder)) {
+      rv.cur = null;
+      $("secReview").classList.add("hidden");
+    }
+    const tests = [...new Set(subjects.map((s) => s.test))];
+    const sessions = [...new Set(subjects.map((s) => s.session))];
+    fillSelect($("selRevTest"), [{ value: "", label: "Mind" }, ...tests.map((t) => ({ value: t, label: TEST_LABELS[t] || t }))]);
+    fillSelect($("selRevSession"), [{ value: "", label: "Mind" }, ...sessions.map((k) => ({ value: k, label: sessionLabel(k) }))]);
+    renderReviewSubjects();
+    refreshCompareOptions();
+  } catch (err) {
+    setStatus("stReview", err.message, "error");
+  }
+}
+
+function visibleReviewSubjects() {
+  const t = $("selRevTest").value;
+  const s = $("selRevSession").value;
+  const st = $("selRevState").value;
+  const rows = rv.subjects.filter((x) => (!t || x.test === t) && (!s || x.session === s)
+    && (!st || (st === "open" ? x.open > 0 : x.open === 0)));
+  if (rv.blind) rows.sort((a, b) => blindCode(a.folder) - blindCode(b.folder));
+  return rows;
+}
+
+function renderReviewSubjects() {
+  const rows = visibleReviewSubjects();
+  const body = $("tblRevSubjects").tBodies[0];
+  body.innerHTML = "";
+  for (const x of rows) {
+    const tr = el("tr", { tabIndex: 0 });
+    if (rv.cur && rv.cur.folder === x.folder) tr.className = "current";
+    for (const v of [subjectTitle(x), TEST_LABELS[x.test] || x.test, rv.blind ? "–" : sessionLabel(x.session), x.runs, x.found, x.open, x.confirmed, x.rejected, x.added]) {
+      tr.appendChild(el("td", { textContent: String(v) }));
+    }
+    if (x.open) tr.children[5].className = "state-unknown";
+    const open = () => openReview(x.folder);
+    tr.addEventListener("click", open);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+    body.appendChild(tr);
+  }
+  $("revEmpty").classList.toggle("hidden", rv.subjects.length > 0);
+  $("tblRevSubjects").closest(".table-wrap").classList.toggle("hidden", !rv.subjects.length);
+}
+
+async function openReview(folder) {
+  try {
+    const d = await (await api(`/api/review/subject?folder=${encodeURIComponent(folder)}`)).json();
+    rv.cur = d;
+    rv.decisions = { ...d.decisions };
+    rv.added = d.added.map((a) => ({ ...a }));
+    rv.types = { ...(d.types || {}) };
+    rv.codeOptions = d.code_options || [];
+    rv.idx = -1;
+    rv.suspectIdx = -1;
+    rv.undo = [];
+    $("revSaveBadge").textContent = "";
+    delete $("revSaveBadge").dataset.state;
+    $("secReview").classList.remove("hidden");
+    renderReviewHeading();
+    setReviewVideo(d);
+    renderReview();
+    renderReviewSubjects();
+    renderHotpadEndpointPanel();
+    renderHotpadBeepPanel();
+    loadPose(d.folder);
+    $("secReview").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    setStatus("stReview", err.message, "error");
+  }
+}
+
+function setReviewVideo(d) {
+  const v = $("vidReview");
+  let src = "";
+  let note = "";
+  if (!d.video) note = "A videó nem található: a fájl azóta elköltözhetett. Az események így is átnézhetők, de lejátszás nélkül.";
+  else if (d.preview_ready) src = `/api/review/video?folder=${encodeURIComponent(d.folder)}&preview=1`;
+  else if (d.video_playable) src = `/api/review/video?folder=${encodeURIComponent(d.folder)}`;
+  else if (d.preview_state === "fut") note = "Az előnézet készül, ez a videó hosszától függően néhány perc…";
+  else note = d.preview_state || "Ezt a videóformátumot a böngésző nem tudja lejátszani. Készíts belőle előnézetet (egyszer kell).";
+  if (src !== rv.src) {
+    rv.src = src;
+    if (src) v.src = src;
+    else v.removeAttribute("src");
+    v.load();
+  }
+  $("revNoVideo").classList.toggle("hidden", !note);
+  $("revNoVideoText").textContent = note;
+  $("btnPreview").classList.toggle("hidden", !d.video || d.preview_state === "fut");
+  if (d.preview_state === "fut") setTimeout(async () => {
+    if (!rv.cur || rv.cur.folder !== d.folder) return;
+    const nd = await (await api(`/api/review/subject?folder=${encodeURIComponent(d.folder)}`)).json();
+    rv.cur.preview_ready = nd.preview_ready;
+    rv.cur.preview_state = nd.preview_state;
+    setReviewVideo(nd);
+  }, 3000);
+}
+
+function reviewEvents() {
+  return rv.cur ? rv.cur.events : [];
+}
+
+function reviewSpan() {
+  const ts = [...reviewEvents().map((e) => e.t), ...rv.cur.runs.flatMap((r) => [r.start, r.end]), ...rv.added.map((a) => a.t)];
+  const dur = rv.duration || (ts.length ? Math.max(...ts) + 5 : 60);
+  return Math.max(dur, 1);
+}
+
+function renderReview() {
+  const d = rv.cur;
+  const evs = reviewEvents();
+  const ok = evs.filter((e) => rv.decisions[e.id] === "ok").length;
+  const no = evs.filter((e) => rv.decisions[e.id] === "no").length;
+  const box = $("revSummary");
+  box.innerHTML = "";
+  for (const [n, t] of [[d.runs.length, "futás"], [evs.length, "talált esemény"], [evs.length - ok - no, "ellenőrizetlen"], [ok, "megerősítve"], [no, "elvetve"], [rv.added.length, "hozzáadva"]]) {
+    const sp = el("span");
+    sp.append(el("b", { textContent: String(n) }), document.createTextNode(` ${t}`));
+    box.appendChild(sp);
+  }
+  // event table
+  const body = $("tblRevEvents").tBodies[0];
+  body.innerHTML = "";
+  const opts = rv.codeOptions && rv.codeOptions.length ? rv.codeOptions : [{ code: "PAW", label: "Mancs (lábhiba)" }, { code: "KÉZI", label: "Kézzel hozzáadva" }];
+  const makeTypeSel = (curCode, onChange) => {
+    const sel = el("select", { className: "ev-type-sel" });
+    sel.setAttribute("aria-label", "Esemény típusa");
+    let has = false;
+    for (const o of opts) {
+      if (o.code === curCode) has = true;
+      sel.appendChild(el("option", { value: o.code, textContent: o.label }));
+    }
+    if (curCode && !has) sel.appendChild(el("option", { value: curCode, textContent: curCode }));
+    sel.value = curCode || opts[0].code;
+    sel.addEventListener("click", (ev) => ev.stopPropagation());
+    sel.addEventListener("change", (ev) => {
+      ev.stopPropagation();
+      onChange(sel.value);
+    });
+    return sel;
+  };
+  evs.forEach((e, i) => {
+    const isHp = d.kind === "hotpad";
+    const ep = d.hotpad_endpoint || null;
+    const isEp = isHp && ep && ((ep.event_id && ep.event_id === e.id) || (!ep.event_id && ep.t_end !== null && Math.abs(Number(ep.t_end) - e.t) < 0.05 && ep.source !== "HANG_CSIPPANAS" && !ep.censored));
+    const tr = el("tr");
+    if (i === rv.idx) tr.className = "current";
+    if (isEp) tr.classList.add("is-endpoint");
+    tr.appendChild(el("td", { textContent: String(e.run) }));
+    tr.appendChild(el("td", { className: "mono", textContent: fmtT(e.t) }));
+    const tdType = el("td");
+    const sel = makeTypeSel(e.code, (newCode) => {
+      pushUndo();
+      rv.types[e.id] = newCode;
+      e.code = newCode;
+      const hit = opts.find((o) => o.code === newCode);
+      e.label = hit ? hit.label : newCode;
+      renderTimeline();
+      renderLadderStrip();
+      saveReview();
+    });
+    tdType.appendChild(sel);
+    if (e.rung) tdType.appendChild(el("span", { className: "hint", textContent: ` · ${e.rung}. fok` }));
+    tr.appendChild(tdType);
+    const td = el("td");
+    const grp = el("div", { className: "decide" });
+    for (const [v, label] of [["ok", "Valódi"], ["no", "Nem"]]) {
+      const b = el("button", { type: "button", textContent: label });
+      b.dataset.v = v;
+      b.setAttribute("aria-pressed", String(rv.decisions[e.id] === v));
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        decide(i, v);
+      });
+      grp.appendChild(b);
+    }
+    if (isHp) {
+      const epBtn = el("button", {
+        type: "button",
+        className: "btn-endpoint",
+        textContent: isEp ? "★ Mérés vége" : "Végpont",
+        title: "Ez az esemény legyen a hotpad mérés vége (mikor már rossz az állatnak)",
+      });
+      epBtn.setAttribute("aria-pressed", String(Boolean(isEp)));
+      epBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        saveHotpadEndpoint({ t_end: e.t, event_id: e.id, event_code: e.code, event_label: e.label, censored: false });
+      });
+      grp.appendChild(epBtn);
+    }
+    td.appendChild(grp);
+    tr.appendChild(td);
+    tr.addEventListener("click", () => gotoEvent(i));
+    body.appendChild(tr);
+  });
+  // added list
+  const ul = $("lstAdded");
+  ul.innerHTML = "";
+  if (!rv.added.length) ul.appendChild(el("li", { className: "dim", textContent: "Nincs. Az S billentyű az aktuális időpontnál vesz fel egyet." }));
+  rv.added.forEach((a, i) => {
+    const li = el("li");
+    const sp = el("span", { textContent: `${fmtT(a.t)} · ${a.run ? `${a.run}. futás` : "futáson kívül"}` });
+    sp.addEventListener("click", () => seekReview(a.t - 1.5, a.t + 1.5));
+    const selAdd = makeTypeSel(a.code || "KÉZI", (newCode) => {
+      a.code = newCode;
+      saveReview();
+    });
+    li.append(sp, selAdd);
+    if (d.kind === "hotpad") {
+      const ep = d.hotpad_endpoint || null;
+      const isEp = Boolean(ep && !ep.censored && ep.t_end !== null && Math.abs(Number(ep.t_end) - a.t) < 0.05 && !ep.event_id);
+      const hitLbl = (opts.find((o) => o.code === (a.code || "KÉZI")) || {}).label || a.code || "Kézi végpont";
+      const epBtn = el("button", {
+        type: "button",
+        className: "btn btn-quiet btn-xs btn-endpoint",
+        textContent: isEp ? "★ Végpont" : "Végpont",
+      });
+      epBtn.setAttribute("aria-pressed", String(isEp));
+      epBtn.addEventListener("click", () => {
+        saveHotpadEndpoint({ t_end: a.t, event_id: "", event_code: a.code || "KÉZI", event_label: hitLbl, censored: false });
+      });
+      li.appendChild(epBtn);
+    }
+    const del = el("button", { type: "button", className: "icon-btn", textContent: "×" });
+    del.setAttribute("aria-label", "Hozzáadott esemény törlése");
+    del.addEventListener("click", () => {
+      pushUndo();
+      rv.added.splice(i, 1);
+      renderReview();
+      saveReview();
+    });
+    li.append(del);
+    ul.appendChild(li);
+  });
+  renderTimeline();
+  renderLadderStrip();
+}
+
+function renderTimeline() {
+  const tl = $("revTimeline");
+  for (const n of [...tl.querySelectorAll(".run-band, .tick")]) n.remove();
+  const span = reviewSpan();
+  const pct = (t) => `${Math.max(0, Math.min(100, (t / span) * 100))}%`;
+  for (const r of rv.cur.runs) {
+    const b = el("div", { className: "run-band", title: r.label });
+    b.style.left = pct(r.start);
+    b.style.width = `${Math.max(0.3, ((r.end - r.start) / span) * 100)}%`;
+    tl.appendChild(b);
+  }
+  reviewEvents().forEach((e, i) => {
+    const t = el("div", { className: `tick ${rv.decisions[e.id] || ""}${i === rv.idx ? " current" : ""}`, title: `${e.label} · ${fmtT(e.t)}` });
+    t.style.left = pct(e.t);
+    tl.appendChild(t);
+  });
+  for (const a of rv.added) {
+    const t = el("div", { className: "tick added", title: `Hozzáadva · ${fmtT(a.t)}` });
+    t.style.left = pct(a.t);
+    tl.appendChild(t);
+  }
+  if (rv.cur.kind === "hotpad") {
+    const ep = rv.cur.hotpad_endpoint;
+    const hs = rv.cur.hotpad_summary || {};
+    const tEnd = ep && ep.t_end !== undefined && ep.t_end !== null ? Number(ep.t_end) : hs.t_end;
+    if (tEnd !== null && tEnd !== undefined && Number.isFinite(Number(tEnd))) {
+      const m = el("div", { className: "tick endpoint", title: `Mérés vége · ${fmtT(Number(tEnd))}` });
+      m.style.left = pct(Number(tEnd));
+      tl.appendChild(m);
+    }
+  }
+  updatePlayhead();
+}
+
+function updatePlayhead() {
+  if (!rv.cur) return;
+  const t = $("vidReview").currentTime || 0;
+  $("revPlayhead").style.left = `${Math.min(100, (t / reviewSpan()) * 100)}%`;
+  $("outRevTime").textContent = fmtT(t);
+}
+
+// A simple 2D ladder: rungs along its length, slips pinned where the analysis placed them (moving camera or markers).
+function updateBeepDelta() {
+  const s = Number($("inpBeepStart").value);
+  const e = Number($("inpBeepStop").value);
+  const cut = Number($("inpRevBeepCutoff").value) || 30;
+  const ok = Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s && $("inpBeepStart").value !== "" && $("inpBeepStop").value !== "";
+  $("btnBeepApply").disabled = !ok || !(rv.cur && rv.cur.kind === "hotpad");
+  if (!ok) {
+    $("outBeepDelta").textContent = "—";
+    return;
+  }
+  const raw = e - s;
+  const eff = Math.min(raw, cut);
+  $("outBeepDelta").textContent = raw >= cut ? `${eff.toFixed(2)} s (cutoff: ${cut.toFixed(0)} s)` : `${eff.toFixed(2)} s`;
+}
+
+function jumpAndListenBeep(t) {
+  const v = $("vidReview");
+  if (!rv.src) return;
+  v.playbackRate = 1;
+  seekReview(Math.max(0, t - 0.35), t + 0.75);
+}
+
+function drawBeepWave(scan) {
+  const c = $("cnvBeepWave");
+  if (!c) return;
+  const env = scan && Array.isArray(scan.envelope) ? scan.envelope : [];
+  if (!env.length) {
+    c.classList.add("hidden");
+    return;
+  }
+  c.classList.remove("hidden");
+  const w = Math.max(300, c.clientWidth || 600);
+  const h = 54;
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+
+  const dur = Math.max(scan.duration_s || reviewSpan() || 1, 1);
+  const t0 = Number($("inpBeepStart").value);
+  const t1 = Number($("inpBeepStop").value);
+  if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0) {
+    const x0 = Math.max(0, (t0 / dur) * w);
+    const x1 = Math.min(w, (t1 / dur) * w);
+    ctx.fillStyle = "rgba(34, 197, 94, 0.14)";
+    ctx.fillRect(x0, 0, Math.max(2, x1 - x0), h);
+  }
+
+  const cs = getComputedStyle(document.documentElement);
+  const dimCol = cs.getPropertyValue("--line-strong").trim() || "#64748b";
+  const barW = Math.max(1.5, w / env.length);
+  env.forEach((v, idx) => {
+    const bh = Math.max(2, v * (h - 14));
+    ctx.fillStyle = v >= 0.45 ? "#f59e0b" : dimCol;
+    ctx.fillRect((idx / env.length) * w, h - bh - 4, Math.max(1, barW - 1), bh);
+  });
+
+  for (const b of scan.beeps || []) {
+    const x = Math.max(2, Math.min(w - 2, (b.t_start / dur) * w));
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, 2);
+    ctx.lineTo(x, h - 2);
+    ctx.stroke();
+  }
+}
+
+function renderHotpadEndpointPanel() {
+  const panel = $("hotpadEndpointPanel");
+  if (!panel) return;
+  const isHp = Boolean(rv.cur && rv.cur.kind === "hotpad");
+  panel.classList.toggle("hidden", !isHp);
+  if (!isHp) return;
+
+  const hs = rv.cur.hotpad_summary || {};
+  const ep = rv.cur.hotpad_endpoint || null;
+  const t0 = ep && ep.t_start !== undefined ? ep.t_start : hs.t0;
+  if (t0 !== null && t0 !== undefined && Number.isFinite(Number(t0))) $("inpHpStart").value = Number(t0).toFixed(2);
+  else $("inpHpStart").value = "0.00";
+  if (ep && ep.cutoff_s) $("inpHpCutoff").value = Number(ep.cutoff_s);
+
+  const badge = $("hpEpBadge");
+  const lat = hs.animal_time_s;
+  const rx = (ep && ep.censored) || hs.cutoff_reached
+    ? "Cutoff"
+    : ((ep && ep.event_label) || hs.nociceptive_type || hs.source || "automatikus");
+  if (lat !== null && lat !== undefined) {
+    badge.textContent = `${Number(lat).toFixed(2)} s · ${rx}`;
+    badge.className = "beep-summary-pill ok";
+  } else {
+    badge.textContent = "Még nincs végpont választva";
+    badge.className = "beep-summary-pill";
+  }
+}
+
+async function saveHotpadEndpoint({ t_end = null, censored = false, event_id = "", event_code = "", event_label = "" }) {
+  if (!rv.cur || rv.cur.kind !== "hotpad") return;
+  const tStart = Number($("inpHpStart").value);
+  const cutoffS = Number($("inpHpCutoff").value) || 30;
+  if (!Number.isFinite(tStart) || tStart < 0) {
+    setStatus("stHpEndpoint", "Adj meg érvényes kezdőidőt (t0).", "error");
+    return;
+  }
+  try {
+    const d = await (await api("/api/review/hotpad/endpoint", {
+      method: "PUT",
+      body: JSON.stringify({
+        folder: rv.cur.folder,
+        t_start: tStart,
+        t_end,
+        cutoff_s: cutoffS,
+        censored,
+        event_id,
+        event_code,
+        event_label,
+        reviewer: $("inpReviewer") ? $("inpReviewer").value.trim() : "",
+      }),
+    })).json();
+    rv.cur = d;
+    rv.decisions = { ...d.decisions };
+    rv.added = d.added.map((a) => ({ ...a }));
+    rv.types = { ...(d.types || {}) };
+    rv.codeOptions = d.code_options || [];
+    renderReview();
+    renderReviewSubjects();
+    renderHotpadEndpointPanel();
+    renderHotpadBeepPanel();
+    const ap = d.endpoint_applied || {};
+    const msg = ap.censored
+      ? `Végpont mentve: ${Number(ap.latency_s || cutoffS).toFixed(2)} s (Cutoff elérve).`
+      : `Végpont mentve: ${Number(ap.latency_s || 0).toFixed(2)} s (${ap.event_label || "kézi időpont"}).`;
+    setStatus("stHpEndpoint", msg, "ok");
+  } catch (err) {
+    setStatus("stHpEndpoint", err.message, "error");
+  }
+}
+
+function bindHotpadEndpoint() {
+  if (!$("btnHpEndNow")) return;
+  $("btnHpEndNow").addEventListener("click", () => {
+    const t = Number(($("vidReview").currentTime || 0).toFixed(2));
+    saveHotpadEndpoint({ t_end: t, censored: false, event_label: "Kézi végpont" });
+  });
+  $("btnHpCutoff").addEventListener("click", () => {
+    saveHotpadEndpoint({ t_end: null, censored: true, event_label: "Cutoff" });
+  });
+  $("btnHpStartNow").addEventListener("click", () => {
+    const curT = Number(($("vidReview").currentTime || 0).toFixed(2));
+    $("inpHpStart").value = curT.toFixed(2);
+    const ep = rv.cur && rv.cur.hotpad_endpoint;
+    const hs = rv.cur && rv.cur.hotpad_summary;
+    const existingEnd = (ep && ep.t_end !== undefined && ep.t_end !== null) ? Number(ep.t_end) : (hs && hs.t_end !== null ? Number(hs.t_end) : null);
+    if (ep && ep.censored) {
+      saveHotpadEndpoint({ t_end: null, censored: true, event_label: "Cutoff" });
+    } else if (existingEnd !== null && Number.isFinite(existingEnd) && existingEnd > curT) {
+      saveHotpadEndpoint({
+        t_end: existingEnd,
+        censored: false,
+        event_id: (ep && ep.event_id) || "",
+        event_code: (ep && ep.event_code) || "",
+        event_label: (ep && ep.event_label) || "Kézi végpont",
+      });
+    } else {
+      setStatus("stHpEndpoint", `Kezdés (t0) beállítva: ${curT.toFixed(2)} s — válaszd ki a végpontot.`);
+    }
+  });
+}
+
+function renderHotpadBeepPanel() {
+  const fold = $("hotpadBeepFold");
+  const panel = $("hotpadBeepPanel");
+  if (!panel) return;
+  const isHp = Boolean(rv.cur && rv.cur.kind === "hotpad");
+  if (fold) fold.classList.toggle("hidden", !isHp);
+  panel.classList.toggle("hidden", !isHp);
+  if (!isHp) return;
+
+  const hs = rv.cur.hotpad_summary || {};
+  if (fold) {
+    fold.open = Boolean(rv.cur.beep_cache || hs.source === "HANG_CSIPPANAS");
+  }
+  const pill = $("beepCurrentSummary");
+  if (hs.animal_time_s !== null && hs.animal_time_s !== undefined) {
+    const srcLbl = hs.source === "HANG_CSIPPANAS" ? "hang csippanás" : (hs.source || "videó");
+    pill.textContent = `${Number(hs.animal_time_s).toFixed(2)} s (${srcLbl})`;
+    pill.className = "beep-summary-pill ok";
+  } else {
+    pill.textContent = hs.warning || "Nincs még mért idő";
+    pill.className = "beep-summary-pill";
+  }
+
+  const scan = rv.cur.beep_cache || null;
+  const sug = (scan && scan.suggestion) || {};
+  if (hs.t0 !== null && hs.t0 !== undefined) $("inpBeepStart").value = Number(hs.t0).toFixed(2);
+  else if (sug.t_start !== null && sug.t_start !== undefined) $("inpBeepStart").value = Number(sug.t_start).toFixed(2);
+  else $("inpBeepStart").value = "";
+
+  if (hs.t_end !== null && hs.t_end !== undefined) $("inpBeepStop").value = Number(hs.t_end).toFixed(2);
+  else if (sug.t_stop !== null && sug.t_stop !== undefined) $("inpBeepStop").value = Number(sug.t_stop).toFixed(2);
+  else $("inpBeepStop").value = "";
+
+  $("btnBeepScan").disabled = !rv.cur.video;
+  const chips = $("beepChips");
+  chips.innerHTML = "";
+  if (scan && Array.isArray(scan.beeps)) {
+    if (!scan.beeps.length) {
+      setStatus("stBeep", sug.note || "Nem található csippanás. Állítsd a küszöböt alacsonyabbra, vagy add meg kézzel az időket.", "error");
+    } else {
+      setStatus("stBeep", sug.note || `${scan.beeps.length} csippanás felismerve.`, "ok");
+    }
+    const curS = Number($("inpBeepStart").value);
+    const curE = Number($("inpBeepStop").value);
+    scan.beeps.forEach((b, idx) => {
+      const chip = el("div", { className: "beep-chip" });
+      if (Number.isFinite(curS) && Math.abs(curS - b.t_start) < 0.08) chip.classList.add("selected-start");
+      if (Number.isFinite(curE) && Math.abs(curE - b.t_start) < 0.08) chip.classList.add("selected-stop");
+      const playBtn = el("button", { type: "button", className: "beep-chip-play", title: "Ugrás ide és lejátszás hanggal" });
+      playBtn.append(
+        el("strong", { textContent: `#${idx + 1} · ${b.t_start.toFixed(2)} s` }),
+        el("span", { className: "beep-chip-meta", textContent: `${Math.round(b.freq_hz)} Hz · ${Math.round(b.snr_db)} dB` }),
+      );
+      playBtn.addEventListener("click", () => jumpAndListenBeep(b.t_start));
+      const bStart = el("button", { type: "button", className: "btn btn-quiet btn-xs", textContent: "Kezdés" });
+      bStart.addEventListener("click", () => {
+        $("inpBeepStart").value = b.t_start.toFixed(2);
+        updateBeepDelta();
+        renderHotpadBeepChipsSelection();
+        drawBeepWave(scan);
+      });
+      const bStop = el("button", { type: "button", className: "btn btn-quiet btn-xs", textContent: "Vég" });
+      bStop.addEventListener("click", () => {
+        $("inpBeepStop").value = b.t_start.toFixed(2);
+        updateBeepDelta();
+        renderHotpadBeepChipsSelection();
+        drawBeepWave(scan);
+      });
+      chip.append(playBtn, bStart, bStop);
+      chips.appendChild(chip);
+    });
+  } else {
+    setStatus("stBeep", "");
+  }
+  drawBeepWave(scan);
+  updateBeepDelta();
+}
+
+function renderHotpadBeepChipsSelection() {
+  const scan = rv.cur && rv.cur.beep_cache;
+  if (!scan || !Array.isArray(scan.beeps)) return;
+  const curS = Number($("inpBeepStart").value);
+  const curE = Number($("inpBeepStop").value);
+  const nodes = $("beepChips").querySelectorAll(".beep-chip");
+  scan.beeps.forEach((b, idx) => {
+    const ch = nodes[idx];
+    if (!ch) return;
+    ch.classList.toggle("selected-start", Number.isFinite(curS) && Math.abs(curS - b.t_start) < 0.08);
+    ch.classList.toggle("selected-stop", Number.isFinite(curE) && Math.abs(curE - b.t_start) < 0.08);
+  });
+}
+
+function renderLadderStrip() {
+  const svg = $("revLadder");
+  const lad = rv.cur.ladder;
+  const pins = reviewEvents().filter((e) => e.pos_mm !== null && e.pos_mm !== undefined);
+  const show = lad && lad.length_mm && pins.length;
+  svg.classList.toggle("hidden", !show);
+  if (!show) return;
+  const W = 1000;
+  const L = lad.length_mm;
+  const x = (mm) => 20 + (mm / L) * (W - 40);
+  const n = lad.rungs || 0;
+  let out = `<line x1="${x(0)}" y1="26" x2="${x(L)}" y2="26" stroke="var(--line-strong)" stroke-width="2"/>`;
+  out += `<line x1="${x(0)}" y1="46" x2="${x(L)}" y2="46" stroke="var(--line-strong)" stroke-width="2"/>`;
+  const rungMM = lad.rung_mm && lad.rung_mm.length ? lad.rung_mm : [...Array(n).keys()].map((i) => (L / Math.max(1, n - 1)) * i);
+  for (const mm of rungMM) {
+    const xx = x(mm);
+    out += `<line x1="${xx}" y1="26" x2="${xx}" y2="46" stroke="var(--text-dim)" stroke-width="1"/>`;
+  }
+  for (const mm of [lad.start_mm, lad.end_mm]) if (mm !== null && mm !== undefined) out += `<line x1="${x(mm)}" y1="14" x2="${x(mm)}" y2="58" stroke="var(--accent)" stroke-width="2"/>`;
+  reviewEvents().forEach((e, i) => {
+    if (e.pos_mm === null || e.pos_mm === undefined) return;
+    const dec = rv.decisions[e.id];
+    const col = dec === "ok" ? "var(--ok)" : dec === "no" ? "var(--text-dim)" : "var(--warn)";
+    out += `<circle cx="${x(e.pos_mm)}" cy="36" r="${i === rv.idx ? 8 : 6}" fill="${col}" stroke="var(--bg, #000)" stroke-width="1.5"><title>Run ${e.run} · ${e.code || e.label}</title></circle>`;
+  });
+  svg.setAttribute("viewBox", `0 0 ${W} 64`);
+  svg.innerHTML = out;
+}
+
+function seekReview(from, until) {
+  const v = $("vidReview");
+  if (!rv.src) return;
+  v.currentTime = Math.max(0, from);
+  rv.stopAt = until;
+  v.play().catch(() => {});
+}
+
+function gotoEvent(i) {
+  const evs = reviewEvents();
+  if (!evs.length) return;
+  rv.idx = Math.max(0, Math.min(evs.length - 1, i));
+  const e = evs[rv.idx];
+  renderReview();
+  const row = $("tblRevEvents").tBodies[0].rows[rv.idx];
+  if (row) row.scrollIntoView({ block: "nearest" });
+  seekReview(e.t - 1.5, (e.end || e.t) + 1.5);
+}
+
+function decide(i, v) {
+  const e = reviewEvents()[i];
+  if (!e) return;
+  pushUndo();
+  rv.decisions[e.id] = rv.decisions[e.id] === v ? undefined : v;
+  if (!rv.decisions[e.id]) delete rv.decisions[e.id];
+  rv.idx = i;
+  renderReview();
+  saveReview();
+}
+
+const saveReview = debounce(async () => {
+  if (!rv.cur) return;
+  const badge = $("revSaveBadge");
+  badge.textContent = "Mentés…";
+  delete badge.dataset.state;
+  const reviewer = $("inpReviewer").value.trim();
+  try { localStorage.setItem("mks-reviewer", reviewer); } catch (_) { /* storage unavailable */ }
+  try {
+    const d = await (await api("/api/review/subject", {
+      method: "PUT",
+      body: JSON.stringify({ folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer, blind: rv.blind }),
+    })).json();
+    const row = rv.subjects.find((x) => x.folder === d.folder);
+    if (row) Object.assign(row, d.summary);
+    renderReviewSubjects();
+    badge.textContent = "Mentve";
+    badge.dataset.state = "saved";
+    setStatus("stReview", `Mentve ${new Date().toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`, "ok");
+  } catch (err) {
+    badge.textContent = "Hiba";
+    setStatus("stReview", err.message, "error");
+  }
+}, 400);
+
+function runAt(t) {
+  const r = rv.cur.runs.find((x) => t >= x.start - 0.5 && t <= x.end + 0.5);
+  return r ? r.run : 0;
+}
+
+function setReviewSpeed(speed) {
+  const v = $("vidReview");
+  for (const b of document.querySelectorAll(".speed button")) {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === speed));
+  }
+  v.playbackRate = speed;
+}
+
+function gotoNextUnreviewed() {
+  const evs = reviewEvents();
+  if (!evs.length) return;
+  const start = Math.max(0, rv.idx + 1);
+  for (let off = 0; off < evs.length; off += 1) {
+    const i = (start + off) % evs.length;
+    if (!rv.decisions[evs[i].id]) {
+      gotoEvent(i);
+      return;
+    }
+  }
+  setStatus("stReview", "Minden esemény ellenőrizve.", "ok");
+}
+
+function gotoSuspect(dir) {
+  const suspects = (ps.data && ps.data.analysis && ps.data.analysis.suspects) || [];
+  if (!suspects.length) return;
+  if (rv.suspectIdx < 0 || rv.suspectIdx >= suspects.length) {
+    rv.suspectIdx = dir >= 0 ? 0 : suspects.length - 1;
+  } else {
+    rv.suspectIdx = (rv.suspectIdx + dir + suspects.length) % suspects.length;
+  }
+  const s = suspects[rv.suspectIdx];
+  seekReview(s.t - 1.2, s.t + 1.2);
+  setStatus("stPose", `${rv.suspectIdx + 1}/${suspects.length}: ${s.label} (${fmtT(s.t)})`);
+}
+
+function gotoSubjectOffset(delta) {
+  const rows = visibleReviewSubjects();
+  if (!rows.length || !rv.cur) return;
+  const idx = rows.findIndex((x) => x.folder === rv.cur.folder);
+  const next = idx < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, idx + delta));
+  if (rows[next] && rows[next].folder !== rv.cur.folder) openReview(rows[next].folder);
+}
+
+function addManualEvent(code) {
+  const v = $("vidReview");
+  const t = Math.round((v.currentTime || 0) * 1000) / 1000;
+  pushUndo();
+  rv.added.push({ t, run: runAt(t), code, note: "" });
+  rv.added.sort((a, b) => a.t - b.t);
+  renderReview();
+  saveReview();
+}
+
+function onReviewKey(e) {
+  if ($("page-atnezes").classList.contains("hidden")) return;
+  if (e.target.closest("input, select, textarea")) return;
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z") {
+    if (!rv.cur) return;
+    e.preventDefault();
+    undoReview();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "?") {
+    e.preventDefault();
+    const dlg = $("dlgRevKeys");
+    if (dlg.open) dlg.close();
+    else if (dlg.showModal) dlg.showModal();
+    return;
+  }
+  if (!rv.cur) return;
+  const v = $("vidReview");
+  const k = e.key.toLowerCase();
+  if (e.shiftKey && e.key === "ArrowRight") {
+    e.preventDefault();
+    gotoSubjectOffset(1);
+  } else if (e.shiftKey && e.key === "ArrowLeft") {
+    e.preventDefault();
+    gotoSubjectOffset(-1);
+  } else if (k === " ") {
+    e.preventDefault();
+    rv.stopAt = null;
+    if (v.paused) v.play().catch(() => {});
+    else v.pause();
+  } else if (k === "arrowright") {
+    e.preventDefault();
+    gotoEvent(rv.idx + 1);
+  } else if (k === "arrowleft") {
+    e.preventDefault();
+    gotoEvent(rv.idx - 1);
+  } else if (k === "u") {
+    e.preventDefault();
+    gotoNextUnreviewed();
+  } else if (e.key === "[" || e.key === "]") {
+    e.preventDefault();
+    gotoSuspect(e.key === "]" ? 1 : -1);
+  } else if ((e.key === "," || e.key === ".") && rv.src) {
+    e.preventDefault();
+    v.pause();
+    const fps = (rv.cur && rv.cur.fps) || (ps.data && ps.data.pose && ps.data.pose.fps) || 30;
+    v.currentTime = Math.max(0, v.currentTime + (e.key === "." ? 1 : -1) / fps);
+  } else if (["1", "2", "3", "4"].includes(e.key)) {
+    e.preventDefault();
+    setReviewSpeed([0.25, 0.5, 1, 2][Number(e.key) - 1]);
+  } else if ((k === "j" || k === "n") && rv.idx >= 0) {
+    e.preventDefault();
+    decide(rv.idx, k === "j" ? "ok" : "no");
+    if (rv.idx < reviewEvents().length - 1) setTimeout(() => gotoEvent(rv.idx + 1), 250);
+  } else if (k === "p") {
+    e.preventDefault();
+    setPoseVisible(!($("chkPoseShow") && $("chkPoseShow").checked));
+  } else if (k === "s") {
+    e.preventDefault();
+    addManualEvent("KÉZI");
+  } else if ((k === "f" || k === "h") && rv.cur.kind !== "hotpad") {
+    e.preventDefault();
+    addManualEvent(k === "f" ? "FOREPAW" : "HINDPAW");
+  }
+}
