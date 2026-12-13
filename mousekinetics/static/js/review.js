@@ -169,11 +169,11 @@ function setReviewVideo(d) {
   const v = $("vidReview");
   let src = "";
   let note = "";
-  if (!d.video) note = "A videó nem található: a fájl azóta elköltözhetett. Az események így is átnézhetők, de lejátszás nélkül.";
+  if (!d.video) note = "A videó nem található, talán elköltözött. Az események lejátszás nélkül is átnézhetők.";
   else if (d.preview_ready) src = `/api/review/video?folder=${encodeURIComponent(d.folder)}&preview=1`;
   else if (d.video_playable) src = `/api/review/video?folder=${encodeURIComponent(d.folder)}`;
   else if (d.preview_state === "fut") note = "Az előnézet készül, ez a videó hosszától függően néhány perc…";
-  else note = d.preview_state || "Ezt a videóformátumot a böngésző nem tudja lejátszani. Készíts belőle előnézetet (egyszer kell).";
+  else note = d.preview_state || "A böngésző nem tudja lejátszani ezt a formátumot. Készíts belőle előnézetet.";
   if (src !== rv.src) {
     rv.src = src;
     if (src) v.src = src;

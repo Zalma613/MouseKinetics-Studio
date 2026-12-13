@@ -182,7 +182,7 @@
             <h2>Talált és legutóbbi projektek</h2>
             <button class="btn btn-quiet" type="button" id="btnDiscoverRefresh">Frissítés</button>
           </div>
-          <p class="hint-line">A gépen automatikusan megtalált projektek és program-mappák — 1 kattintással megnyithatók.</p>
+          <p class="hint-line">Megtalált projektek, egy kattintással megnyithatók.</p>
           <div class="suggested-list" id="homeSuggestedList"></div>
         </div>
 
@@ -363,7 +363,7 @@
             </div>
 
             <h3 class="sub">Mérési alkalmak</h3>
-            <p class="hint-line">Minden alkalom, amikor felvételt készítetek, pl. Kiindulás, 2. hét, Záró mérés. A dátum a kártyára kerül.</p>
+            <p class="hint-line">Pl. Kiindulás, 2. hét, Záró mérés. A dátum a kártyára kerül.</p>
             <div class="table-wrap narrow">
               <table class="grid-table" id="tblSessions">
                 <thead><tr><th scope="col">Név</th><th scope="col">Dátum</th><th scope="col"><span class="hidden">Törlés</span></th></tr></thead>
@@ -385,7 +385,7 @@
         <div class="section wide hidden" id="secAnimals">
           <div>
             <h2>Állattábla</h2>
-            <p class="lead">Írd be az állatokat soronként. Enterrel és a nyilakkal lehet a cellák között mozogni, a módosítások maguktól mentődnek. A kivett pipájú állatokra nem készül kártya, és kimaradnak az elemzésekből.</p>
+            <p class="lead">Egy sor egy állat; a módosítások maguktól mentődnek. A kivett pipájú állatokra nem készül kártya, és kimaradnak az elemzésekből.</p>
             <p class="summary-line" id="animalSummary"></p>
             <div class="table-wrap">
               <table class="grid-table sheet" id="tblAnimals" aria-describedby="animalSummary"></table>
@@ -416,7 +416,7 @@
             </div>
           </summary>
           <div class="fold-body">
-            <p class="lead" id="bkLead">A program magától másolatot tart a projektről egy másik mappában: minden változás után néhány másodperccel, elemzés közben videónként. Beállítani nem kötelező.</p>
+            <p class="lead" id="bkLead">Minden változás után, elemzés közben videónként is másolat készül egy másik mappába. Nem kötelező.</p>
             <p class="hint-line" id="bkWhere"></p>
             <p class="summary-line" id="bkLast"></p>
             <div class="fields">
@@ -427,7 +427,7 @@
                   <button class="btn" type="button" id="btnBackupBrowse">Tallózás</button>
                   <button class="btn btn-quiet" type="button" id="btnBackupDefault">Alapértelmezett</button>
                 </div>
-                <span class="hint">Legjobb egy másik meghajtó vagy egy szinkronizált felhőmappa. A projektmappán belül nem lehet.</span>
+                <span class="hint">Jobb egy másik meghajtó vagy felhőmappa; a projektmappán belül nem lehet.</span>
               </div>
               <fieldset class="field span-2 checks">
                 <legend>Mit mentsen</legend>
@@ -478,7 +478,7 @@
         <div class="section">
           <div>
             <h2>ID-kártyák</h2>
-            <p class="lead">Minden felvétel elején 2–3 másodpercig tartsátok a kamera elé. A QR-kódban benne van a projekt, a teszt, a mérési alkalom és az állat.</p>
+            <p class="lead">Minden felvétel elején 2–3 másodpercig tartsátok a kamera elé.</p>
             <div class="fields">
               <div class="field">
                 <label for="selCardTest">Teszt</label>
@@ -638,7 +638,7 @@
             <div class="rem-phone">
               <button class="btn" type="button" id="btnRemPhoneCam">Felvétel a telefon kamerájával (60 fps)</button>
               <input type="file" id="inpRemPhoneVideo" accept="video/*" capture="environment" hidden>
-              <p class="hint">Megnyílik a telefon Kamera appja, és a kész videó rögtön a kiválasztott állathoz kerül. 60 fps-hez iPhone-on: Beállítások › Kamera › Videófelvétel › 1080p HD, 60 fps.</p>
+              <p class="hint">Megnyílik a telefon Kamera appja, a kész videó az állathoz kerül. 60 fps-hez iPhone-on: Beállítások › Kamera › Videófelvétel › 1080p HD, 60 fps.</p>
                           <p class="hint" id="remLiveInfo"></p>
               <video id="vidRemLive" class="rem-live hidden" playsinline muted></video>
               <button class="btn" type="button" id="btnRemLiveCam">Élő kamera a böngészőből (kísérleti)</button>
@@ -656,7 +656,7 @@
         <div class="section" id="secPhoneCam">
           <div>
             <h2>Telefonkamera</h2>
-            <p class="lead">Olvasd be a QR-kódot a telefonnal (ugyanazon a Wi-Fi-n, a telefon-hozzáférés legyen bekapcsolva). A telefon kameraképe a program kamerája lesz, a felvételt pedig a telefon készíti a saját képsebességével, és közben a gépre küldi.</p>
+            <p class="lead">Olvasd be a QR-kódot a telefonnal (ugyanazon a Wi-Fi-n, telefon-hozzáférés bekapcsolva). A telefon lesz a program kamerája, és a felvételt a saját képsebességével készíti.</p>
             <div class="phone-qr">
               <img id="imgPhoneQr" alt="QR-kód a telefonkamera oldalához" width="140" height="140">
               <div>
@@ -671,7 +671,7 @@
         <div class="section" id="secCamSetup">
           <div>
             <h2>Kamera</h2>
-            <p class="lead">Keresd meg a kamerákat, majd válaszd ki az eszközt. A 120 fps kisebb felbontáson (720p / 480p) kevesebb erőforrást igényel.</p>
+            <p class="lead">Keresd meg a kamerákat, és válassz egyet. 120 fps-hez kisebb felbontás (720p / 480p) ajánlott.</p>
             <div class="actions" style="margin: 0 0 var(--s4)">
               <button class="btn" type="button" id="btnFindCameras">Kamerák keresése</button>
             </div>
@@ -759,7 +759,7 @@
               <button class="btn" type="button" id="btnRecStop" disabled>Felvétel leállítása</button>
               <button class="btn btn-quiet" type="button" id="btnRecReference">Ez a jó beállítás</button>
             </div>
-            <p class="lead" id="recRefLead">A program a kártyafigyelés indításakor elmenti a kamera látképét, és szól, ha később elmozdul (pl. véletlenül meglökik). Az „Ez a jó beállítás” gombbal bármikor újra rögzítheted.</p>
+            <p class="lead" id="recRefLead">Kártyafigyelés indításakor a program elmenti a kamera látképét, és szól, ha elmozdul. Az „Ez a jó beállítás” gombbal újra rögzítheted.</p>
           </div>
         </div>
 
@@ -771,7 +771,7 @@
             </div>
           </summary>
           <div class="fold-body">
-            <p class="lead">Kártya nélkül is indíthatsz felvételt. A próba sorszámát a program a mappában lévő fájlokból adja.</p>
+            <p class="lead">A próba sorszámát a mappában lévő fájlokból számolja a program.</p>
             <div class="fields">
               <div class="field">
                 <label for="selRecAnimal">Állat</label>
@@ -818,7 +818,7 @@
             <p>ArUco-markerek alapján milliméteres létra-lépték és kameramozgás-ellenőrzés (opcionális).</p>
             <details class="note-fold">
               <summary>Részletes útmutató</summary>
-              <p class="note">Ha a markerek be vannak mérve, az elemzés minden létra-videóban a saját markereiből számolja ki a start- és célvonalat és a léptéket, és minden hibát fokra és milliméterre ad meg. Ha egy videóban nem látszanak jól a markerek, az itt mentett kalibrációt használja. Marker nélkül a fokokból és becsült kapukból dolgozik.</p>
+              <p class="note">Ha a markerek be vannak mérve, az elemzés a videó saját markereiből számol (start, cél, lépték, hibák fokra és mm-re). Ha nem látszanak, az itt mentett kalibrációt használja; marker nélkül a fokokból dolgozik.</p>
             </details>
           </div>
           <div class="page-head-actions">
@@ -829,7 +829,7 @@
         <div class="section">
           <div>
             <h2>Létra és markerek</h2>
-            <p class="lead">Add meg, hol van a létrán az egyes markerek közepe. Az x a létra hossza mentén nő a start felől, az y lefelé nő; 0 a fokok vonala, a negatív érték a fokok fölött van. Egyszer kell bemérni, utána minden felvételhez ugyanez kell.</p>
+            <p class="lead">Add meg az egyes markerek közepét a létrán. Az x a start felől nő a létra mentén, az y lefelé; 0 a fokok vonala, a negatív érték fölötte van. Egyszer kell bemérni.</p>
             <p class="summary-line" id="modelSummary"></p>
             <div class="table-wrap narrow">
               <table class="grid-table sheet" id="tblMarkers">
@@ -865,7 +865,7 @@
             </div>
           </summary>
           <div class="fold-body">
-            <p class="lead">A telefonok és akciókamerák lencséje a kép szélén meghajlítja az egyenes vonalakat, ezért a létra távoli fokai és a kapuk néhány milliméterrel elcsúszhatnak. Nyomtasd ki a táblát, ragaszd merev lapra, és vegyél fel vele fél percet ugyanazzal a kamerával és felbontással: lassan mozgasd, döntsd meg, és vidd a kép széleire és sarkaiba is. A bemérés után a program minden markert és testpontot kiegyenesít a mm-re váltás előtt. A profil a felbontásához tartozik, és minden ilyen felbontású videóra érvényes.</p>
+            <p class="lead">A telefonok és akciókamerák lencséje a kép szélén meghajlítja az egyenes vonalakat, ezért a távoli fokok és kapuk néhány mm-t elcsúszhatnak. Nyomtasd ki a táblát, ragaszd merev lapra, és vegyél fel vele fél percet ugyanazzal a kamerával és felbontással: lassan mozgasd, döntsd meg, vidd a kép széleire is. A profil az adott felbontású videókra érvényes.</p>
             <div class="actions">
               <button class="btn" type="button" id="btnLensBoard">Tábla letöltése (PDF)</button>
             </div>
@@ -917,7 +917,7 @@
         <div class="section wide hidden" id="secMeasure">
           <div>
             <h2>Bemérés</h2>
-            <p class="lead">Válassz egy képkockát, ahol minden marker jól látszik, és nem takarja kéz vagy egér. A türkiz vonalak a létramodell fokai: akkor jó a kalibráció, ha a valódi fokokra esnek.</p>
+            <p class="lead">Válassz egy képkockát, ahol minden marker jól látszik. A türkiz vonalak a létramodell fokai: jó a kalibráció, ha a valódi fokokra esnek.</p>
             <div class="scrub">
               <label for="rngTime">Időpont</label>
               <input type="range" id="rngTime" min="0" max="0" step="0.1" value="0">
@@ -960,7 +960,7 @@
             <p>A felvételek kötegelt feldolgozása a gép GPU-ján (állat-azonosítás fájlnévből vagy ID-kártyáról).</p>
             <details class="note-fold">
               <summary>Részletes útmutató</summary>
-              <p class="note">Álló kamerás létra-videóknál a Kalibráció lépés markereit használja: a kapuk és a lépték mérve vannak, a hibák fokra és milliméterre számolva. Marker nélküli felvételeken a létrát a fokokból és a piros kapukból ismeri fel.</p>
+              <p class="note">Álló kamerás létra-videóknál a Kalibráció markereit használja (hibák fokra és mm-re). Marker nélkül a fokokból és a piros kapukból ismeri fel a létrát.</p>
             </details>
           </div>
           <div class="page-head-actions">
@@ -976,7 +976,7 @@
             </div>
           </summary>
           <div class="fold-body">
-            <p class="lead" id="engineLead">A program a beépített MouseAnalyzer-elemzőkkel dolgozik, külön telepítés nélkül.</p>
+            <p class="lead" id="engineLead">Beépített MouseAnalyzer, külön telepítés nélkül.</p>
             <dl class="facts hidden" id="engineFacts"></dl>
             <div class="notice hidden" id="engineMissing">
               <p id="engineMissingText"></p>
@@ -989,7 +989,7 @@
             <p class="status" id="stEngine" role="status"></p>
             <details class="advanced" id="engineAdvanced">
               <summary>Másik MouseAnalyzer használata</summary>
-              <p class="lead">Csak ha egy fejlesztés alatt álló MouseAnalyzer-t szeretnél kipróbálni. Alapból nincs rá szükség.</p>
+              <p class="lead">Csak fejlesztés alatt álló MouseAnalyzer kipróbálásához.</p>
               <div class="fields">
                 <div class="field span-2">
                   <label for="inpEngine">MouseAnalyzer mappa</label>
@@ -1010,13 +1010,13 @@
         <div class="section wide">
           <div>
             <h2>Videók</h2>
-            <p class="lead">A Felvétel lépés videói maguktól megjelennek. Behúzhatsz ide videókat, vagy hozzáadhatod a külső mappájukat.</p>
+            <p class="lead">A Felvétel lépés videói maguktól megjelennek; behúzhatsz videókat is, vagy hozzáadhatod a külső mappájukat.</p>
             <details class="sub-fold" id="foldVideoImport">
               <summary>Videók behúzása vagy külső mappa hozzáadása</summary>
               <div style="margin-top: var(--s3)">
                 <div class="dropzone" id="dropImport" tabindex="0" role="button" aria-label="Videók behúzása vagy tallózása">
                   <strong>Húzd ide a videófájlokat (vagy kattints a tallózáshoz)</strong>
-                  <span class="hint">A program a fájlnévből vagy a felvétel eleji ID-kártyából automatikusan párosítja az állatot és az alkalmat.</span>
+                  <span class="hint">Az állatot és az alkalmat a program a fájlnévből vagy az ID-kártyából párosítja.</span>
                   <input type="file" id="inpImportFiles" accept=".mov,.mp4,.m4v,.avi,.mkv,.mts,.m2ts" multiple class="hidden">
                 </div>
                 <div class="import-defaults">
@@ -1072,7 +1072,7 @@
         <div class="section">
           <div>
             <h2>Futtatás</h2>
-            <p class="lead">A kijelölt videókat a program tesztenként és mérési alkalmanként külön futásban elemzi, egymás után. Az eredmények a projektmappa eredmenyek mappájába kerülnek.</p>
+            <p class="lead">A kijelölt videókat tesztenként és alkalmanként külön futásban, egymás után elemzi. Az eredmény az eredmenyek mappába kerül.</p>
             <div class="fields">
               <div class="field">
                 <label for="selKindLetra">Létra</label>
@@ -1101,7 +1101,7 @@
               </div>
               <div class="field">
                 <label><input type="checkbox" id="chkCfr" checked> Változó képkockasebesség javítása</label>
-                <span class="hint">A telefonos felvételek képkockasebessége ingadozhat. Ilyenkor az elemzés egy állandó képkockasebességű másolaton fut, így az események ideje pontos marad. Az eredeti fájl nem változik.</span>
+                <span class="hint">Ingadozó képkockasebességnél az elemzés egy állandó sebességű másolaton fut, így az idők pontosak maradnak. Az eredeti nem változik.</span>
               </div>
             </div>
             <details class="sub-fold hidden" id="foldBeepOpts" style="margin-top: var(--s3)">
@@ -1252,7 +1252,7 @@
               </div>
               <div class="field">
                 <label><input type="checkbox" id="chkRevBlind"> Vak átnézés</label>
-                <span class="hint">Elrejti az állat azonosítóját és a mérési alkalmat, és véletlen sorrendben, kóddal mutatja a felvételeket. A jegyzőkönyvbe és a módszertani bekezdésbe is bekerül.</span>
+                <span class="hint">Elrejti az állatot és az alkalmat, a felvételeket véletlen sorrendben, kóddal mutatja. A jegyzőkönyvbe is bekerül.</span>
               </div>
             </div>
             <details class="sub-fold" id="foldPoseBatch" style="margin-bottom: var(--s3)">
@@ -1268,7 +1268,7 @@
             </details>
             <details class="sub-fold" id="foldThreshold" style="margin-bottom: var(--s3)">
               <summary>Mancsmélység-küszöb javaslata a döntéseimből</summary>
-              <p class="hint-line" style="margin-top: var(--s2)">A testhelyzet-elemzés akkor jelez gyanús mancsbelépést, ha a mancs a létrafok vonala alá a küszöbnél mélyebbre kerül. Az átnézett események (megerősített és hozzáadott hibák, illetve elvetett jelzések) alapján kiszámolja, melyik küszöb választja szét őket a legjobban. Egységenként legalább 5 megerősített és 5 elvetett esemény kell hozzá.</p>
+              <p class="hint-line" style="margin-top: var(--s2)">Gyanús mancsbelépést jelez, ha a mancs a fok vonala alá a küszöbnél mélyebbre kerül. Az átnézett események alapján a program kiszámolja a legjobb küszöböt. Legalább 5 megerősített és 5 elvetett esemény kell hozzá.</p>
               <div class="table-wrap narrow">
                 <table class="grid-table" id="tblThreshold">
                   <thead><tr><th scope="col">Egység</th><th scope="col">Megerősített</th><th scope="col">Elvetett</th><th scope="col">Jelenlegi küszöb</th><th scope="col">Javasolt küszöb</th></tr></thead>
@@ -1470,7 +1470,7 @@
                 <div class="pose-panel" id="posePanel">
                   <div class="pose-head">
                     <h3 class="side-h">Testhelyzet és rekonstrukció</h3>
-                    <p class="hint-line" id="poseLead">A program a beépített elemző motorral (YOLO + anatómiai illesztés, nagyított egér-kivágással) képkockánként megkeresi az egér kilenc testpontját, rárajzolja a videóra, és alatta a létrán is visszajátssza a mozgást.</p>
+                    <p class="hint-line" id="poseLead">A beépített elemző motor (YOLO + anatómiai illesztés) képkockánként megkeresi az egér kilenc testpontját, és ráveti a videóra; alatta a létrán is visszajátssza a mozgást.</p>
                   </div>
                   <div class="pose-bar">
                     <button class="btn" type="button" id="btnPoseRun">Testhelyzet számítása</button>
@@ -1554,7 +1554,7 @@
             <div class="fold-right"><span class="summary-line" id="agreeSummary"></span></div>
           </summary>
           <div class="fold-body">
-            <p class="lead">Akkor számolható, ha ugyanazt az állatot két különböző névvel nézték át (az „Ki nézte át” mezővel). Az első átnéző döntéseit a program megőrzi, amikor más ment. Független értékeléshez a második átnéző ne lássa az első döntéseit: vak módban, üres döntésekkel kezdjen.</p>
+            <p class="lead">Két különböző névvel átnézett állatra számolható („Ki nézte át” mező). Független értékeléshez a második átnéző vak módban, üres döntésekkel kezdjen.</p>
             <div class="table-wrap">
               <table class="grid-table" id="tblAgree">
                 <thead><tr><th scope="col">Állat</th><th scope="col">Teszt</th><th scope="col">Alkalom</th><th scope="col">Átnézők</th><th scope="col">Közös esemény</th><th scope="col">Egyezés</th><th scope="col">Kappa</th><th scope="col">Eltérő események</th></tr></thead>
@@ -1619,7 +1619,7 @@
         <div class="section wide" id="secStatExplorer">
           <div>
             <h2>Változások és p-értékek</h2>
-            <p class="lead">Minden elérhető mutató (létra, hotpad, póz és napló) egyben, az előtte→utána változással (Δ, %) és Origin-szintű szignifikancia-próbákkal. Kattints egy sorra a grafikonhoz.</p>
+            <p class="lead">Minden mutató egyben, előtte→utána változással (Δ, %) és szignifikancia-próbákkal. Kattints egy sorra a grafikonhoz.</p>
             <div class="explorer-bar">
               <label>Csoportosítás
                 <select id="selExpGroupCol"></select>
@@ -1666,7 +1666,7 @@
         <div class="section wide hidden" id="secChartBuilder">
           <div>
             <h2>Interaktív grafikonkészítő</h2>
-            <p class="lead">Készíts publikációs grafikont bármelyik mutatóból a kiválasztott alkalmakkal, csoportokkal, hibatartományokkal és szignifikancia-jelöléssel.</p>
+            <p class="lead">Publikációs grafikon bármelyik mutatóból, a kiválasztott alkalmakkal, csoportokkal és szignifikancia-jelöléssel.</p>
             <div class="chart-controls">
               <div class="field">
                 <label for="selChartMeasure">Mutató (Y tengely)</label>
@@ -1772,7 +1772,7 @@
         </div>
 
         <div class="stat-panel hidden" role="tabpanel" id="panStatSetup" aria-labelledby="tabStatSetup" data-stat-panel="setup">
-        <p class="lead stat-setup-lead">Egyszeri beállítás: mely mérési alkalmak és állattábla-oszlopok kerüljenek a teljes számításba (p-értékek, PDF-jelentés). Az Áttekintés fül ezektől függetlenül, azonnal számol.</p>
+        <p class="lead stat-setup-lead">Egyszeri beállítás: mely alkalmak és állattábla-oszlopok kerüljenek a teljes számításba (p-értékek, PDF-jelentés). Az Áttekintés ettől függetlenül számol.</p>
 
         <div class="section wide">
           <div>
@@ -1784,14 +1784,14 @@
               </table>
             </div>
             <p class="hint-line hidden" id="statLife"></p>
-            <p class="lead" id="statDataLead">Csak a bejelölt mérési alkalmak kerülnek a számításba, a projektben megadott sorrendben.</p>
+            <p class="lead" id="statDataLead">Csak a bejelölt alkalmak számítanak, a projektbeli sorrendben.</p>
           </div>
         </div>
 
         <div class="section">
           <div>
             <h2>Összehasonlítás</h2>
-            <p class="lead">Az állattábla mely oszlopai szerint hasonlítsa össze az állatokat. Egy szám-oszlop (pl. dózis) trendként kerül a modellbe.</p>
+            <p class="lead">Mely állattábla-oszlopok szerint hasonlítson. Egy szám-oszlop (pl. dózis) trendként kerül a modellbe.</p>
             <div class="table-wrap">
               <table class="grid-table" id="tblStatComps">
                 <thead><tr><th scope="col" class="col-check"><span class="hidden">Összehasonlítás</span></th><th scope="col">Oszlop</th><th scope="col">Értékek</th><th scope="col">Típus</th></tr></thead>
@@ -1811,7 +1811,7 @@
               <div class="field span-2">
                 <label for="selStatCov">Kovariáns a Naplóból</label>
                 <select id="selStatCov"></select>
-                <p class="hint">Mérési alkalmanként a dátumához legközelebbi (legfeljebb 7 napos) napló-érték. Ábra készül arról, hogyan függ össze a mutatók változásával (Spearman). Ehhez a mérési alkalmaknak dátum kell.</p>
+                <p class="hint">Alkalmanként a dátumhoz legközelebbi (max. 7 napos) napló-érték; ábra a mutatók változásával való összefüggésről (Spearman). A mérési alkalmaknak dátum kell.</p>
               </div>
             </div>
             <fieldset class="checks" style="margin-top: var(--s4)">
@@ -1891,7 +1891,7 @@
             </div>
             <div class="jr-quick" id="jrQuick">
               <h3>Gyors bevitel</h3>
-              <p class="hint">Mondd vagy írd be egy sorban, pl. „13-as állat, 14,34 érték, 20 tömeg”. Telefonon a billentyűzet mikrofon gombjával diktálhatsz. A program kitölti az űrlapot, te ellenőrzöd, és a Mérés mentése gombbal mented.</p>
+              <p class="hint">Mondd vagy írd be egy sorban, pl. „13-as állat, 14,34 érték, 20 tömeg”. Telefonon a billentyűzet mikrofonjával diktálhatsz. Az űrlapot ellenőrizd, és mentsd a Mérés mentése gombbal.</p>
               <div class="field">
                 <label for="inpJrSay">Diktálás vagy beírás</label>
                 <textarea id="inpJrSay" rows="2" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="13-as állat, 14,34 érték, 20 tömeg"></textarea>
@@ -1941,7 +1941,7 @@
         <div class="section">
           <div>
             <h2>Mennyiségek</h2>
-            <p class="lead">Mit mértek a napló oszlopai. A normál tartományon kívüli és az előzőhöz képest a megadottnál nagyobb változást a program jelzi.</p>
+            <p class="lead">A napló oszlopai. A normál tartományon kívüli vagy az előzőhöz képest túl nagy változást a program jelzi.</p>
             <div class="table-wrap">
               <table class="grid-table" id="tblJrQ">
                 <thead><tr><th scope="col">Név</th><th scope="col">Mértékegység</th><th scope="col">Normál: alsó</th><th scope="col">Normál: felső</th><th scope="col">Jelzés változásnál (%)</th><th scope="col" class="col-del"><span class="hidden">Törlés</span></th></tr></thead>
@@ -1971,7 +1971,7 @@
         <div class="section">
           <div>
             <h2>Ki dolgozik ezen a gépen</h2>
-            <p class="lead">Ez a név kerül a jegyzőkönyvbe. Ha üres, a gép felhasználóneve. Az Átnézés és a Napló a saját „Ki” mezőjét használja.</p>
+            <p class="lead">Ez a név kerül a jegyzőkönyvbe; üresen a gép felhasználóneve.</p>
             <div class="fields">
               <div class="field">
                 <label for="inpAuditUser">Név</label>
@@ -2016,7 +2016,7 @@
         <div class="section wide">
           <div>
             <h2>Módszertani bekezdés</h2>
-            <p class="lead">A jegyzőkönyvből összeállított szöveg a cikk vagy a szakdolgozat módszertan-fejezetéhez. Csak azt írja le, ami ténylegesen megtörtént; átírható.</p>
+            <p class="lead">A jegyzőkönyvből összeállított szöveg a módszertan-fejezethez. Csak a ténylegesen megtörténtet írja le; átírható.</p>
             <div class="speed" role="group" aria-label="Nyelv">
               <button type="button" data-lang="en" aria-pressed="true" data-no-i18n>English</button>
               <button type="button" data-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
@@ -2261,7 +2261,7 @@
             </div>
           </summary>
           <div class="fold-body">
-            <p class="lead">Ha megadsz egy külső AI-szolgáltatót (OpenAI, Anthropic Claude, Google Gemini vagy helyi Ollama / OpenAI-kompatibilis szerver), az Átnézés lépésben ránéz a képkockákra és pontosítja a testpontokat.</p>
+            <p class="lead">Külső AI-szolgáltatóval (OpenAI, Claude, Gemini vagy helyi Ollama) az Átnézés lépés ránéz a képkockákra és pontosítja a testpontokat.</p>
             <div class="fields">
               <div class="field">
                 <label for="selAiProvider">Szolgáltató</label>
@@ -2297,7 +2297,7 @@
             </div>
           </summary>
           <div class="fold-body">
-            <p class="lead">A telefonos elérés kapcsolóját a gép asztali indítóablakában tudod bekapcsolni (TELEFON / WI-FI → BE). Bekapcsolt állapotban ugyanezen a Wi-Fi hálózaton az alábbi címmel érhető el a felület.</p>
+            <p class="lead">A kapcsolót a gép indítóablakában kapcsold be (TELEFON / WI-FI → BE); utána ugyanazon a Wi-Fi-n az alábbi címen érhető el a felület.</p>
             <p class="status" id="stNetInfo" role="status"></p>
             <div class="net-card hidden" id="netCard">
               <img id="imgNetQr" class="net-qr" src="/api/network/qr.svg" alt="Wi-Fi QR-kód">
@@ -2323,7 +2323,7 @@
             </div>
           </summary>
           <div class="fold-body">
-            <p class="lead">Új kiadás keresése a GitHubon, majd letöltés és telepítés egy kattintással.</p>
+            <p class="lead">Letöltés és telepítés egy kattintással.</p>
             <p class="status" id="stSettingsUpd" role="status"></p>
             <div class="actions">
               <button class="btn" type="button" id="btnSettingsCheckUpd">Frissítés keresése</button>
@@ -2391,7 +2391,7 @@
       <h2 id="hOriginDlg">OriginPro export beállítása</h2>
       <button class="btn btn-quiet" type="button" id="btnOriginCancel">Bezárás</button>
     </div>
-    <p class="lead" style="margin: 0">Válaszd ki, milyen grafikon-elrendezésű táblázatokkal és statisztikával készüljön el az OriginPro export.</p>
+    <p class="lead" style="margin: 0">Válaszd ki, milyen táblázatok és statisztika kerüljön az OriginPro exportba.</p>
 
     <div class="origin-opt-group">
       <span class="origin-opt-title">1. Milyen grafikon(ok)hoz készüljön tábla?</span>

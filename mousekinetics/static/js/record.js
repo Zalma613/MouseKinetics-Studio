@@ -139,7 +139,7 @@ function bindPhoneLive() {
     fetch("/api/network/info").then((r) => r.json()).then((d) => {
       $("remLiveInfo").textContent = d.https_url
         ? `Élő kamerához nyisd meg ezt a címet a telefonon (egyszer el kell fogadni a figyelmeztetést): ${d.https_url}`
-        : "Élő kamerához a telefon-hozzáférést (Wi-Fi) be kell kapcsolni, és HTTPS-címen kell megnyitni az oldalt.";
+        : "Élő kamerához kapcsold be a telefon-hozzáférést (Wi-Fi), és nyisd meg a HTTPS-címet.";
     }).catch(() => {});
     btn.disabled = true;
     return;
@@ -487,7 +487,7 @@ function bindRecording() {
     const fps = Number($("selCamFps").value);
     if (fps >= 120) {
       if ($("selCamSize").value === "1920x1080" || $("selCamSize").value === "3840x2160") $("selCamSize").value = "1280x720";
-      $("camFpsHint").textContent = "120 fps módban a 720p/480p felbontás ajánlott a stabil képsebességhez (ha a kamera támogatja).";
+      $("camFpsHint").textContent = "120 fps-hez 720p vagy 480p ajánlott.";
     } else if (!rc.status || rc.status.state === "off") {
       $("camFpsHint").textContent = "";
     }

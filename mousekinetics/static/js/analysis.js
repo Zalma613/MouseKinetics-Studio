@@ -39,7 +39,7 @@ function renderEngine(r) {
       ? "A program a beépített MouseAnalyzer-elemzőkkel dolgozik, külön telepítés nélkül."
       : "A program most egy külön MouseAnalyzer mappát használ a beépített elemzők helyett.";
   } else {
-    $("engineLead").textContent = "A beépített elemző hiányzik ebből a telepítésből. Töltsd le újra a programot, vagy adj meg egy MouseAnalyzer mappát lent.";
+    $("engineLead").textContent = "A beépített elemző hiányzik. Töltsd le újra a programot, vagy add meg lent egy MouseAnalyzer mappát.";
   }
   const needInstall = r.found && an.missing.length && inst.state !== "fut";
   $("engineMissing").classList.toggle("hidden", !needInstall);
