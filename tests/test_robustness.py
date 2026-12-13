@@ -235,6 +235,26 @@ class TestApiErrors(_Tmp):
         self.assertEqual(r.status_code, 200)
         self.assertEqual([a["Egyed_ID"] for a in r.json()["animals"]], ["A1"])
 
+    def test_phone_page_and_chunked_upload(self) -> None:
+        page = self.client.get("/telefon")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("telefon.js?v=", page.text)
+        self.assertNotIn("__VERSION__", page.text)
+        q = {"id": "abc123def456", "filename": "EXP3_A1_letra_t0_p1.mp4", "session": "t0", "animal": "A1", "test": "letra"}
+        post = lambda n, body, last=0: self.client.post(  # noqa: E731
+            "/api/record/phone-chunk", params={**q, "n": n, "last": last}, content=body)
+        self.assertEqual(post(1, b"x").status_code, 409)  # the first piece has not arrived
+        self.assertEqual(post(0, b"AAAA").json()["next"], 1)
+        self.assertEqual(post(0, b"AAAA").json()["next"], 1)  # a repeated piece is not stored twice
+        self.assertEqual(post(2, b"zz").status_code, 409)  # a piece is missing
+        self.assertEqual(post(1, b"BBBB").json()["next"], 2)
+        done = post(2, b"CC", last=1).json()
+        self.assertTrue(done["done"])
+        saved = Path(done["path"])
+        self.assertEqual(saved.read_bytes(), b"AAAABBBBCC")
+        self.assertFalse(list(saved.parent.glob(".*.part")))
+        self.assertEqual(self.client.post("/api/record/phone-chunk", params={**q, "id": "x", "n": 0}, content=b"").status_code, 400)
+
     def test_package_check_is_cached_until_an_install(self) -> None:
         a = self.app_mod
         a._PKG_CACHE.clear()

@@ -162,6 +162,13 @@ def index() -> Response:
     return Response(content=html, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/telefon")
+def phone_page() -> Response:
+    """Camera-only page for a phone: it films and uploads what the computer asks for, nothing else."""
+    html = (STATIC_DIR / "telefon.html").read_text(encoding="utf-8").replace("__VERSION__", __version__)
+    return Response(content=html, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/favicon.ico")
 def favicon() -> FileResponse:
     return FileResponse(STATIC_DIR / "favicon.ico")
@@ -247,16 +254,20 @@ def network_info(request: Request) -> dict[str, Any]:
         "lan_ip": ip,
         "port": port,
         "https_url": https_url,
+        "phone_url": f"{https_url}telefon" if https_url else "",
         "lan_url": f"http://{ip}:{port}/" if ip else "",
         "local_url": f"http://127.0.0.1:{port}/",
     }
 
 
 @app.get("/api/network/qr.svg")
-def network_qr(request: Request) -> Response:
+def network_qr(request: Request, target: str = "") -> Response:
     info = network_info(request)
-    target = info["lan_url"] or info["local_url"]
+    url = info["phone_url"] if target == "phone" else (info["lan_url"] or info["local_url"])
+    target = url or " "
     svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"></svg>'
+    if not url:
+        return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
     try:
         import segno  # noqa: PLC0415
 
@@ -1461,17 +1472,7 @@ async def analysis_import_video(
     if ext not in ana_inv.VIDEO_EXTS:
         raise HTTPException(status_code=400, detail="Ez nem videófájl (mov, mp4, avi, mkv, mts)")
 
-    sess_obj = p.session(session) if session else None
-    sub_dir = sess_obj.key if sess_obj is not None else "import"
-    target_dir = p.folder / REC_DIR / sub_dir
-    target_dir.mkdir(parents=True, exist_ok=True)
-
-    stem = Path(base).stem
-    dest = target_dir / f"{stem}{ext}"
-    idx = 2
-    while dest.exists():
-        dest = target_dir / f"{stem}_{idx}{ext}"
-        idx += 1
+    target_dir, dest = _import_target(p, base, session)
 
     tmp = target_dir / f".{dest.name}.{os.getpid()}.part"
     size = 0
@@ -1491,9 +1492,80 @@ async def analysis_import_video(
         tmp.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Nem menthető: {exc}") from exc
 
+    return await _finish_import(p, dest, test, session, animal)
+
+
+def _import_target(p: Project, base: str, session: str) -> tuple[Path, Path]:
+    """Folder and a free file name for an imported or phone-uploaded video."""
+    ext = Path(base).suffix.lower()
+    sess_obj = p.session(session) if session else None
+    sub_dir = sess_obj.key if sess_obj is not None else "import"
+    target_dir = p.folder / REC_DIR / sub_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    stem = Path(base).stem
+    dest = target_dir / f"{stem}{ext}"
+    idx = 2
+    while dest.exists():
+        dest = target_dir / f"{stem}_{idx}{ext}"
+        idx += 1
+    return target_dir, dest
+
+
+async def _finish_import(p: Project, dest: Path, test: str, session: str, animal: str) -> dict[str, Any]:
     matched_by, meta = await asyncio.to_thread(_match_imported_video, p, dest, test, session, animal)
     audit.log(p.folder, "import", {"file": dest.name, "matched_by": matched_by, "animal": meta.get("animal", "")})
     return {"file": dest.name, "path": str(dest.resolve()), "matched_by": matched_by, **meta, **_videos_json(p)}
+
+
+_PHONE_UPLOADS: dict[str, dict[str, Any]] = {}  # upload id -> {tmp, dest, next}
+
+
+@app.post("/api/record/phone-chunk")
+async def record_phone_chunk(
+    request: Request, id: str, n: int, filename: str, last: int = 0, test: str = "", session: str = "", animal: str = ""
+) -> dict[str, Any]:
+    """One piece of a video the phone is still recording: appended in order, finished by ``last=1``.
+
+    The phone keeps nothing but the pieces not yet confirmed, so a recording needs no free space there."""
+    p = _project()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", id) or n < 0:
+        raise HTTPException(status_code=400, detail="Hibás feltöltési azonosító")
+    st = _PHONE_UPLOADS.get(id)
+    if st is None:
+        if n != 0:
+            raise HTTPException(status_code=409, detail="A feltöltés nem kezdődött el", headers={"X-Expected": "0"})
+        base = Path(filename or "").name.strip()
+        if Path(base).suffix.lower() not in ana_inv.VIDEO_EXTS:
+            raise HTTPException(status_code=400, detail="Ez nem videófájl")
+        target_dir, dest = _import_target(p, base, session)
+        st = {"tmp": target_dir / f".{dest.name}.{id}.part", "dest": dest, "next": 0}
+        _PHONE_UPLOADS[id] = st
+        st["tmp"].write_bytes(b"")
+    if n < st["next"]:
+        return {"next": st["next"]}  # already stored: the phone repeated it after a lost answer
+    if n > st["next"]:
+        raise HTTPException(status_code=409, detail="Hiányzó darab", headers={"X-Expected": str(st["next"])})
+    data = await request.body()
+    try:
+        with st["tmp"].open("ab") as fh:
+            fh.write(data)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Nem menthető: {exc}") from exc
+    st["next"] += 1
+    if not last:
+        return {"next": st["next"]}
+    _PHONE_UPLOADS.pop(id, None)
+    tmp: Path = st["tmp"]
+    if not tmp.exists() or tmp.stat().st_size == 0:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="A feltöltött videófájl üres")
+    dest = st["dest"]
+    idx = 2
+    while dest.exists():  # taken in the meantime
+        dest = dest.with_name(f"{st['dest'].stem}_{idx}{st['dest'].suffix}")
+        idx += 1
+    tmp.replace(dest)
+    return {"next": st["next"], "done": True, **await _finish_import(p, dest, test, session, animal)}
 
 
 class RunReq(BaseModel):

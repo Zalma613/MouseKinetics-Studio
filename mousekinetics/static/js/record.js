@@ -2,6 +2,27 @@
  * Classic script: shares the page's global scope with the other files in js/, loaded in order by index.html. */
 "use strict";
 
+/* ---------------------------------------------------------------- phone camera section */
+async function pollPhone() {
+  clearTimeout(rc.phoneTimer);
+  const page = $("page-felvetel");
+  if (!page || page.classList.contains("hidden")) { rc.phoneTimer = setTimeout(pollPhone, 3000); return; }
+  try {
+    const [info, st] = await Promise.all([api("/api/network/info").then((r) => r.json()), api("/api/record/phone-status").then((r) => r.json())]);
+    if (rc.phoneUrl !== info.phone_url) {
+      rc.phoneUrl = info.phone_url;
+      $("imgPhoneQr").src = `/api/network/qr.svg?target=phone&t=${Date.now()}`;
+      $("imgPhoneQr").classList.toggle("hidden", !info.phone_url);
+    }
+    $("phoneUrl").textContent = info.phone_url || "A telefon-hozzáférés (Wi-Fi) ki van kapcsolva, vagy nincs HTTPS-cím. Kapcsold be a vezérlőablakban.";
+    const using = rc.status && rc.status.state !== "off" && rc.camIndex === 99;
+    $("phoneState").textContent = st.connected ? `A telefon kapcsolódva (${st.width} × ${st.height}, ${st.fps} kép/s a Wi-Fin)` : "A telefon még nem kapcsolódott.";
+    $("btnUsePhoneCam").disabled = !st.connected || using;
+    setLabel($("btnUsePhoneCam"), using ? "A telefon a kamera" : "Telefon használata kameraként");
+  } catch (_) { /* server busy */ }
+  rc.phoneTimer = setTimeout(pollPhone, 2500);
+}
+
 /* ---------------------------------------------------------------- phone browser as a live camera */
 const phoneLive = { stream: null, rec: null, chunks: [], started: 0, ws: null, sendTimer: 0, canvas: null, sending: false, local: null };
 
@@ -445,6 +466,8 @@ function renderCameras(cameras) {
 }
 
 function bindRecording() {
+  $("btnUsePhoneCam").addEventListener("click", () => startPreview(99));
+  pollPhone();
   $("btnFindCameras").addEventListener("click", async () => {
     setStatus("stCamera", "Kamerák keresése…");
     try {
