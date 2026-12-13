@@ -2016,6 +2016,29 @@ class TestJournal(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_dictation(self) -> None:
+        self.client.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport;Bevon\n13;K;igen\n7;Q;igen\nB2;Q;igen"})
+        self.client.put("/api/journal/quantities", json={"quantities": [
+            {"name": "Testsúly", "unit": "g"}, {"name": "Mért érték", "unit": "mmol/l"}]})
+
+        def parse(text: str) -> dict:
+            return self.client.post("/api/journal/parse", json={"text": text}).json()
+
+        r = parse("13-as állat 14,34 érték, 20 tömeg")
+        self.assertEqual((r["animal"], r["values"], r["problems"]), ("13", {"mert_ertek": 14.34, "testsuly": 20.0}, []))
+        r = parse("Állat 7 tömeg 21,5 mért érték 9.1")  # label first, dot decimals, two-word label
+        self.assertEqual((r["animal"], r["values"]), ("7", {"testsuly": 21.5, "mert_ertek": 9.1}))
+        r = parse("7 14 egész 34 érték 20 súly")  # spoken decimal point, no marker word
+        self.assertEqual((r["animal"], r["values"]), ("7", {"mert_ertek": 14.34, "testsuly": 20.0}))
+        r = parse("B 2 20 14,3")  # letter + number spoken apart, only numbers: in column order
+        self.assertEqual((r["animal"], r["values"]), ("B2", {"testsuly": 20.0, "mert_ertek": 14.3}))
+        self.assertEqual(parse("99-es állat 20 tömeg")["problems"], ["Ismeretlen állat: 99"])
+        self.assertIsNone(parse("20 tömeg")["animal"])
+        self.assertTrue(parse("13 állat 20 tömeg 30")["problems"])  # a number without its name
+        self.assertTrue(parse("13 állat 20 tömeg 21 tömeg")["problems"])  # the same quantity twice
+        # it only reads: nothing is stored until the day is saved
+        self.assertEqual(self.client.get("/api/journal/day", params={"date": "2027-02-01"}).json()["values"], {})
+
     def test_life_status(self) -> None:
         from mousekinetics.core import animals  # noqa: PLC0415
 

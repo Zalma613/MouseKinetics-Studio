@@ -1889,6 +1889,28 @@
                 <input type="text" id="inpJrRecorder" placeholder="név vagy monogram" autocomplete="off">
               </div>
             </div>
+            <div class="jr-quick" id="jrQuick">
+              <h3>Gyors bevitel</h3>
+              <p class="hint">Mondd vagy írd be egy sorban, pl. „13-as állat, 14,34 érték, 20 tömeg”. Telefonon a billentyűzet mikrofon gombjával diktálhatsz. A program kitölti az űrlapot, te ellenőrzöd, és a Mérés mentése gombbal mented.</p>
+              <div class="field">
+                <label for="inpJrSay">Diktálás vagy beírás</label>
+                <textarea id="inpJrSay" rows="2" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="13-as állat, 14,34 érték, 20 tömeg"></textarea>
+              </div>
+              <p class="status" id="stJrSay" role="status"></p>
+              <div class="jr-quick-form">
+                <div class="field">
+                  <label for="selJrQAnimal">Állat</label>
+                  <select id="selJrQAnimal"></select>
+                </div>
+                <div class="jr-quick-values" id="jrQValues"></div>
+              </div>
+              <p class="hint" id="jrQDate"></p>
+              <div class="actions">
+                <button class="btn btn-primary" type="button" id="btnJrQSave">Mérés mentése</button>
+                <button class="btn btn-quiet" type="button" id="btnJrQClear">Törlés</button>
+              </div>
+              <ul class="jr-recent" id="jrQRecent" aria-label="Most mentve"></ul>
+            </div>
             <div class="table-wrap">
               <table class="grid-table sheet jr-sheet" id="tblJrDay">
                 <thead></thead>

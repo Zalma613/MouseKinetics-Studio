@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.13
+- **Quick entry with dictation on the Journal page (`journal.py`, `app.py`, `journal.js`, `index.html`, `styles.css`, `i18n_en.js`)**: a new *Quick entry* card for entering one animal's measurements from a phone. A line said with the keyboard's microphone key (or typed), e.g. "13-as állat, 14,34 érték, 20 tömeg", is understood by the new `/api/journal/parse` (number before or after its name, comma or spoken decimal point, animal ids with letters, a second line can add a missing value) and fills a form with the animal and one large field per quantity, with the usual previous-value and change warnings. Nothing is saved until *Save measurement* is pressed; what was not understood is listed. The phone's own speech recognition is used, so it works on iPhone and Android without extra permissions
+
 ## v1.10.12
 - **Camera-only phone page, recording sent while it is filmed (`telefon.html`, `telefon.js`, `app.py`, `record.js`, `index.html`, `styles.css`, `i18n_en.js`)**: the Recording page has a new *Phone camera* section with a QR code. Scanning it opens a page that is only the camera: full-screen picture, one status line (connected, recording, how much was sent) and a small settings menu for the picture width and the video quality. The camera and the connection start by themselves, the screen stays awake and the connection is rebuilt after a Wi-Fi gap. A button next to the QR code makes the phone the program's camera. While the phone films a recording it sends the video to the computer in one-second pieces and keeps only the pieces not yet confirmed, so the phone needs hardly any free storage, and a recording survives a dead battery or a lost connection up to that point; pieces are numbered, so a repeated or missing piece is detected. The old remote-control view keeps its own buttons
 
