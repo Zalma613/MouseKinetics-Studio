@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.14
+- **Shorter interface texts (`index.html`, `analysis.js`, `pose.js`, `record.js`, `review.js`, `i18n_en.js`)**: about fifty hints and descriptions that explained more than needed were shortened in Hungarian and English (project start, backup, ID cards, phone camera, calibration, analysis, review, statistics, journal, settings). Warnings and the facts a step needs are kept; repeated explanations and obvious restatements of the heading were removed
+
 ## v1.10.13
 - **Quick entry with dictation on the Journal page (`journal.py`, `app.py`, `journal.js`, `index.html`, `styles.css`, `i18n_en.js`)**: a new *Quick entry* card for entering one animal's measurements from a phone. A line said with the keyboard's microphone key (or typed), e.g. "13-as állat, 14,34 érték, 20 tömeg", is understood by the new `/api/journal/parse` (number before or after its name, comma or spoken decimal point, animal ids with letters, a second line can add a missing value) and fills a form with the animal and one large field per quantity, with the usual previous-value and change warnings. Nothing is saved until *Save measurement* is pressed; what was not understood is listed. The phone's own speech recognition is used, so it works on iPhone and Android without extra permissions
 
