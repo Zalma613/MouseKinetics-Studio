@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.12
+- **Camera-only phone page, recording sent while it is filmed (`telefon.html`, `telefon.js`, `app.py`, `record.js`, `index.html`, `styles.css`, `i18n_en.js`)**: the Recording page has a new *Phone camera* section with a QR code. Scanning it opens a page that is only the camera: full-screen picture, one status line (connected, recording, how much was sent) and a small settings menu for the picture width and the video quality. The camera and the connection start by themselves, the screen stays awake and the connection is rebuilt after a Wi-Fi gap. A button next to the QR code makes the phone the program's camera. While the phone films a recording it sends the video to the computer in one-second pieces and keeps only the pieces not yet confirmed, so the phone needs hardly any free storage, and a recording survives a dead battery or a lost connection up to that point; pieces are numbered, so a repeated or missing piece is detected. The old remote-control view keeps its own buttons
+
 ## v1.10.11
 - **Phone films the recording itself at its full frame rate (`recorder.py`, `app.py`, `record.js`)**: with the phone browser as the camera, a recording started on the computer (ID card or button) is no longer built from the Wi-Fi picture. The computer sends a start command, the phone records the video with its own camera at the frame rate it really delivers (60 fps where the browser gives it) and uploads the file into the same session folder with the computer's file name when the recording stops. The Wi-Fi picture stays the live view for ID-card recognition and the image check. In the recordings table the entry notes that the file appears after the upload; automatic analysis does not start for these recordings
 

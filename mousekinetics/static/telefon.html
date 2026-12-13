@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Telefonkamera</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+    video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    .bar { position: fixed; left: 0; right: 0; padding: max(10px, env(safe-area-inset-top)) 14px 10px; display: flex; gap: 10px; align-items: center; background: rgba(0,0,0,.55); font-size: 15px; }
+    .bar.bottom { bottom: 0; top: auto; padding: 10px 14px max(10px, env(safe-area-inset-bottom)); justify-content: space-between; font-size: 13px; opacity: .9; }
+    .top { top: 0; }
+    .dot { width: 12px; height: 12px; border-radius: 50%; background: #888; flex: none; }
+    .dot.ok { background: #3ecf8e; }
+    .dot.rec { background: #ff4d4d; animation: pulse 1s infinite; }
+    @keyframes pulse { 50% { opacity: .3; } }
+    #msg { flex: 1; }
+    button, select { font: inherit; color: #fff; background: rgba(255,255,255,.18); border: 0; border-radius: 8px; padding: 8px 12px; }
+    #settings { display: none; gap: 8px; }
+    #settings.open { display: flex; flex-wrap: wrap; }
+    .center { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <video id="vid" playsinline muted autoplay></video>
+  <div class="bar top"><span class="dot" id="dot"></span><span id="msg">Indítás…</span><button id="btnGear" type="button" aria-label="Beállítások">⚙</button></div>
+  <div class="bar top" id="settings" style="top: 52px">
+    <label>Küldött kép <select id="selW"><option value="640">640 px</option><option value="960" selected>960 px</option><option value="1280">1280 px</option></select></label>
+    <label>Videó minősége <select id="selBr"><option value="6000000">Kisebb (6 Mbit/s)</option><option value="10000000" selected>Közepes (10 Mbit/s)</option><option value="16000000">Nagy (16 Mbit/s)</option></select></label>
+  </div>
+  <div class="bar bottom"><span id="info"></span><span id="up"></span></div>
+  <div class="center hidden" id="blocked"><p id="blockedMsg"></p><button id="btnRetry" type="button">Újra</button></div>
+  <script src="/static/js/telefon.js?v=__VERSION__"></script>
+</body>
+</html>
