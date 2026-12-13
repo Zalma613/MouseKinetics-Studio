@@ -2490,6 +2490,16 @@ def journal_save(req: DayReq) -> dict[str, Any]:
     return d
 
 
+class ParseReq(BaseModel):
+    text: str = Field(max_length=500)
+
+
+@app.post("/api/journal/parse")
+def journal_parse(req: ParseReq) -> dict[str, Any]:
+    """Understands a dictated line ("13-as állat 14,34 érték, 20 tömeg"); saves nothing."""
+    return jr.parse_dictation(_project(), req.text)
+
+
 @app.get("/api/journal/series")
 def journal_series(q: str) -> dict[str, Any]:
     try:

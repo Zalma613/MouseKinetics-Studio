@@ -228,3 +228,150 @@ def export_wide(p: Project) -> str:
     for (d, a), vals in sorted(cells.items()):
         lines.append(";".join([d, a, groups.get(a, "")] + [vals.get(q["key"], "") for q in qs]))
     return "﻿" + "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------------ dictation
+_WEIGHT_WORDS = ("suly", "tomeg")
+_ANIMAL_WORDS = {"allat", "egyed", "id", "azonosito", "szam"}
+
+
+def fold(s: str) -> str:
+    """Lower case without accents, so spoken and typed text compare equal."""
+    return unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
+
+
+def _tokens(text: str) -> list[tuple[str, Optional[float]]]:
+    """Words and numbers of a dictated text: ``(token, number or None)``; "13-as" is the number 13."""
+    t = fold(text)
+    t = re.sub(r"(\d+)\s*(?:egesz|pont|vesszo)\s*(\d+)", r"\1.\2", t)
+    out: list[tuple[str, Optional[float]]] = []
+    for m in re.finditer(r"[a-z0-9]+(?:[.,][0-9]+)?(?:-[a-z]+)?", t):
+        tok = m.group(0)
+        base = re.sub(r"-(?:as|es|os)$", "", tok)
+        try:
+            out.append((base, float(base.replace(",", "."))))
+        except ValueError:
+            out.append((tok.split("-")[0], None))
+    return out
+
+
+def _aliases(qs: list[dict[str, Any]]) -> dict[str, set[str]]:
+    """Spoken names of every quantity: the words of its name (those shared by two quantities are dropped)."""
+    words: dict[str, set[str]] = {}
+    for q in qs:
+        w = {x for x in re.findall(r"[a-z]+", fold(q["name"])) if len(x) > 2}
+        w |= {x for x in re.findall(r"[a-z]+", fold(q["key"])) if len(x) > 2}
+        if any(x.startswith(k) or k in x for x in w for k in _WEIGHT_WORDS):
+            w |= {"suly", "tomeg", "testsuly", "testtomeg"}
+        words[q["key"]] = w
+    count: dict[str, int] = {}
+    for w in words.values():
+        for x in w:
+            count[x] = count.get(x, 0) + 1
+    out = {k: {x for x in w if count[x] == 1} for k, w in words.items()}
+    # "value" / "measured value" means the quantity that is not the weight, when that is unambiguous
+    other = [q["key"] for q in qs if not (words[q["key"]] & set(_WEIGHT_WORDS))]
+    if len(other) == 1:
+        out[other[0]] |= {"ertek", "mert"}
+    return out
+
+
+def _is_label(word: str, alias: set[str]) -> bool:
+    return any(word == a or (len(word) >= 4 and len(a) >= 4 and word.startswith(a[:4])) for a in alias)
+
+
+def parse_dictation(p: Project, text: str) -> dict[str, Any]:
+    """Splits "13-as állat 14,34 érték, 20 tömeg" into an animal and the values of the quantities.
+
+    Numbers may come before or after their name ("14,34 érték" or "érték 14,34"). Anything not understood is listed
+    in ``problems`` so the person can fix it before saving; nothing is saved here."""
+    qs = load_quantities(p)
+    alias = _aliases(qs)
+    ids = {fold(a["id"]): a["id"] for a in animals(p)}
+    toks = _tokens(text)
+    used = [False] * len(toks)
+    problems: list[str] = []
+    animal: Optional[str] = None
+
+    def ident(i: int) -> tuple[Optional[str], int]:
+        """A known animal id at token ``i`` (one token, or a letter and a number spoken apart): (id, tokens)."""
+        tok, num = toks[i]
+        cands = [(tok, 1)]
+        if num is not None and num == int(num):
+            cands.append((str(int(num)), 1))
+        if i + 1 < len(toks) and re.fullmatch(r"[a-z]{1,3}", tok) and toks[i + 1][1] is not None:
+            cands.append((tok + toks[i + 1][0], 2))
+        for c, n in cands:
+            if c in ids:
+                return ids[c], n
+        return None, 0
+
+    for i, (tok, _) in enumerate(toks):  # "13 animal" or "animal 13"
+        if tok not in _ANIMAL_WORDS:
+            continue
+        for j in (i - 1, i + 1):
+            if 0 <= j < len(toks) and not used[j]:
+                found, n = ident(j)
+                if found:
+                    animal = found
+                    used[i] = True
+                    for k in range(j, j + n):
+                        used[k] = True
+                    break
+        if animal is None:
+            j = next((j for j in (i - 1, i + 1) if 0 <= j < len(toks) and toks[j][1] is not None and not used[j]), None)
+            if j is not None:
+                problems.append(f"Ismeretlen állat: {toks[j][0]}")
+                used[i] = used[j] = True
+        if animal or problems:
+            break
+    if animal is None and not problems and toks:  # no marker word: the first token may be the animal
+        found, n = ident(0)
+        if found:
+            animal = found
+            for k in range(n):
+                used[k] = True
+    if animal is None and not problems:
+        problems.append("Melyik állat? Mondd: „13-as állat …”")
+
+    items: list[tuple[str, Any]] = []  # ("num", value) / ("q", key) in spoken order
+    for i, (tok, num) in enumerate(toks):
+        if used[i]:
+            continue
+        if num is not None:
+            items.append(("num", num))
+            continue
+        key = next((k for k, a in alias.items() if _is_label(tok, a)), None)
+        if key and items[-1:] != [("q", key)]:  # "mért érték" is one label, not two
+            items.append(("q", key))
+
+    values: dict[str, float] = {}
+    labels = [x for x in items if x[0] == "q"]
+    nums = [x for x in items if x[0] == "num"]
+    if not labels and nums and len(nums) == len(qs):  # only numbers: in the order of the columns
+        values = {q["key"]: n[1] for q, n in zip(qs, nums, strict=True)}
+    elif items:
+        value_first = items[0][0] == "num"
+        pending: Optional[Any] = None
+        for kind, v in items:
+            if kind == ("num" if value_first else "q"):
+                if pending is not None:
+                    problems.append("Egy szám vagy név mellől hiányzik a párja")
+                pending = v
+            else:
+                if pending is None:
+                    problems.append("Egy szám vagy név mellől hiányzik a párja")
+                    continue
+                if value_first:
+                    key, num = v, pending
+                else:
+                    key, num = pending, v
+                if key in values:
+                    problems.append(f"{next(q['name'] for q in qs if q['key'] == key)} kétszer szerepel")
+                values[key] = num
+                pending = None
+        if pending is not None:
+            problems.append("Egy szám vagy név mellől hiányzik a párja")
+    elif animal:
+        problems.append("Nem hallottam mérési értéket")
+    return {"text": text, "animal": animal, "values": values, "problems": list(dict.fromkeys(problems))}

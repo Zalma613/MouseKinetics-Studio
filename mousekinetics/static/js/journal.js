@@ -34,6 +34,7 @@ async function loadJrDay() {
   if (!d) return;
   jr.day = await (await api(`/api/journal/day?date=${encodeURIComponent(d)}`)).json();
   renderJrDay();
+  renderJrQuick();
 }
 
 function jrFlags(q, v, prev) {
@@ -232,7 +233,114 @@ function renderJrChart(d) {
   box.appendChild(leg);
 }
 
+/* ---------------------------------------------------------------- quick entry (phone, dictation) */
+// One animal at a time: a line said or typed ("13-as állat, 14,34 érték, 20 tömeg") is understood by the server
+// (/api/journal/parse) and fills the form below it; nothing is saved until the person presses Mentés.
+function renderJrQuick() {
+  if (!jr.day) return;
+  const keepAnimal = $("selJrQAnimal").value;
+  fillSelect($("selJrQAnimal"), [{ value: "", label: "Válassz…" }, ...jr.animals.map((a) => {
+    const gone = (jr.day.inactive || {})[a.id];
+    return { value: a.id, label: `${a.id}${a.group ? ` · ${a.group}` : ""}${gone ? ` (${gone})` : ""}` };
+  })]);
+  $("selJrQAnimal").value = jr.animals.some((a) => a.id === keepAnimal) ? keepAnimal : "";
+  const box = $("jrQValues");
+  const kept = {};
+  for (const i of box.querySelectorAll("input")) kept[i.dataset.q] = i.value;
+  box.innerHTML = "";
+  for (const q of jr.q) {
+    const f = el("div", { className: "field" });
+    const id = `inpJrQ_${q.key}`;
+    const lab = el("label", { textContent: q.unit ? `${q.name} (${q.unit})` : q.name });
+    lab.htmlFor = id;
+    const inp = el("input", { type: "text", id, inputMode: "decimal", autocomplete: "off", value: kept[q.key] || "" });
+    inp.dataset.q = q.key;
+    const note = el("span", { className: "prev" });
+    inp.addEventListener("input", updateJrQuickNotes);
+    f.append(lab, inp, note);
+    box.appendChild(f);
+  }
+  $("jrQDate").textContent = `Mérési nap: ${$("inpJrDate").value}`;
+  updateJrQuickNotes();
+}
+
+function updateJrQuickNotes() {
+  const animal = $("selJrQAnimal").value;
+  for (const inp of $("jrQValues").querySelectorAll("input")) {
+    const q = jr.q.find((x) => x.key === inp.dataset.q);
+    const prev = animal && jr.day && jr.day.previous[animal] ? jr.day.previous[animal][q.key] : undefined;
+    const val = parseHu(inp.value);
+    const fl = Number.isNaN(val) ? ["nem szám"] : jrFlags(q, val, prev ? prev.value : null);
+    const note = inp.parentElement.querySelector(".prev");
+    note.textContent = fl.length ? fl.join(", ") : prev ? `előző: ${fmtNumHu(prev.value)} (${prev.date.slice(5)})` : "";
+    inp.parentElement.classList.toggle("flag", fl.length > 0);
+  }
+}
+
+const understandJrSay = debounce(async () => {
+  const text = $("inpJrSay").value.trim();
+  if (!text) { setStatus("stJrSay", ""); return; }
+  try {
+    const r = await (await api("/api/journal/parse", { method: "POST", body: JSON.stringify({ text }) })).json();
+    if (r.animal) $("selJrQAnimal").value = r.animal;
+    for (const inp of $("jrQValues").querySelectorAll("input")) {
+      if (r.values[inp.dataset.q] !== undefined) inp.value = fmtNumHu(r.values[inp.dataset.q]);
+    }
+    updateJrQuickNotes();
+    const known = $("selJrQAnimal").value !== "";
+    // a second line may only add the missing value for the animal already chosen
+    const problems = r.problems.filter((p) => !(known && !r.animal && p.startsWith("Melyik állat")));
+    const gone = known ? (jr.day.inactive || {})[$("selJrQAnimal").value] : "";
+    if (gone) problems.push(`${$("selJrQAnimal").value}: ${gone}`);
+    setStatus("stJrSay", problems.length ? problems.join(" · ") : "Értettem, ellenőrizd az űrlapot.", problems.length ? "error" : "ok");
+  } catch (err) {
+    setStatus("stJrSay", err.message, "error");
+  }
+}, 500);
+
+function clearJrQuick() {
+  $("inpJrSay").value = "";
+  $("selJrQAnimal").value = "";
+  for (const i of $("jrQValues").querySelectorAll("input")) i.value = "";
+  updateJrQuickNotes();
+  setStatus("stJrSay", "");
+}
+
+async function saveJrQuick() {
+  const animal = $("selJrQAnimal").value;
+  const cells = {};
+  for (const inp of $("jrQValues").querySelectorAll("input")) {
+    const t = inp.value.trim();
+    if (!t) continue;
+    if (Number.isNaN(parseHu(t))) { setStatus("stJrSay", `Nem szám: ${t}`, "error"); inp.focus(); return; }
+    cells[inp.dataset.q] = t;
+  }
+  if (!animal) { setStatus("stJrSay", "Válaszd ki az állatot.", "error"); $("selJrQAnimal").focus(); return; }
+  if (!Object.keys(cells).length) { setStatus("stJrSay", "Még nincs mért érték.", "error"); return; }
+  const recorder = $("inpJrRecorder").value.trim();
+  try { localStorage.setItem("mks-recorder", recorder); } catch (_) { /* storage unavailable */ }
+  try {
+    const d = await (await api("/api/journal/day", { method: "PUT", body: JSON.stringify({ date: $("inpJrDate").value, values: { [animal]: cells }, recorder }) })).json();
+    jr.day.values = d.values;
+    if (!jr.dates.includes(d.date)) { jr.dates = [d.date, ...jr.dates].sort().reverse(); renderJrDates(); }
+    const said = jr.q.filter((q) => cells[q.key] !== undefined).map((q) => `${q.name} ${fmtNumHu(parseHu(cells[q.key]))}${q.unit ? ` ${q.unit}` : ""}`).join(", ");
+    $("jrQRecent").prepend(el("li", { textContent: `${animal}: ${said}` }));
+    while ($("jrQRecent").children.length > 5) $("jrQRecent").lastChild.remove();
+    renderJrDay();
+    clearJrQuick();
+    setStatus("stJrSay", `Mentve: ${animal}`, "ok");
+    loadJrSeries();
+    $("inpJrSay").focus();
+  } catch (err) {
+    setStatus("stJrSay", err.message, "error");
+  }
+}
+
 function bindJournal() {
+  $("inpJrSay").addEventListener("input", understandJrSay);
+  $("selJrQAnimal").addEventListener("change", updateJrQuickNotes);
+  $("btnJrQSave").addEventListener("click", saveJrQuick);
+  $("btnJrQClear").addEventListener("click", clearJrQuick);
   try { $("inpJrRecorder").value = localStorage.getItem("mks-recorder") || ""; } catch (_) { /* storage unavailable */ }
   $("inpJrDate").addEventListener("change", () => {
     jr.pending = {};
