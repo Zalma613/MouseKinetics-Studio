@@ -64,6 +64,11 @@ final class CameraController: NSObject, ObservableObject {
     ]
     private var previewLevel = 0
     private var sendsOut = 0  // frames handed to the socket and not yet confirmed
+    // The socket's own confirmation only means "the system took it": a VPN relay or a slow Wi-Fi keeps hundreds of KB in the
+    // system's queue, i.e. seconds of delay. The program therefore answers every picture with {"ack": n}; once it does, a picture
+    // is sent only when the earlier ones have really arrived, and the round trip decides the size (an older program sends no ack).
+    private var ackSeen = false
+    private var unacked: [UInt32: Double] = [:]  // picture number -> when it was sent
     private var slowSends = 0
     private var fastSends = 0
     private var recordingNow = false  // while filming, the recording's upload gets the bandwidth first
@@ -335,6 +340,7 @@ final class CameraController: NSObject, ObservableObject {
         comps.scheme = base.scheme == "http" ? "ws" : "wss"
         let task = urlSession.webSocketTask(with: comps.url!)
         socket = task
+        frameQueue.async { self.ackSeen = false; self.unacked = [:] }  // the program at the other end may be an older one
         task.resume()
         // connected as soon as the computer answers a ping: it sends nothing of its own until pictures arrive,
         // and pictures are only sent once connected
@@ -374,7 +380,9 @@ final class CameraController: NSObject, ObservableObject {
 
     private func handle(_ text: String) {
         guard let data = text.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        if let q = obj["quality"] as? [String: Any] {
+        if let n = obj["ack"] as? Int {
+            gotAck(UInt32(truncatingIfNeeded: n))
+        } else if let q = obj["quality"] as? [String: Any] {
             let checks = (q["checks"] as? [[String: Any]] ?? []).filter { ($0["state"] as? String) != "ok" && ($0["key"] as? String) != "fps" }
             let texts = checks.compactMap { $0["text"] as? String }
             DispatchQueue.main.async {
@@ -442,7 +450,9 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
         let now = CACurrentMediaTime()
         let level = max(previewLevel, recordingNow ? 1 : 0)
         let spec = previewLevels[level]
-        guard let socket = socket, connected, inflight < 2, sendsOut < 2, now - lastSent >= spec.interval,
+        unacked = unacked.filter { now - $0.value < 3 }  // a lost answer must not stop the picture for good
+        let busy = ackSeen ? unacked.count >= 1 : sendsOut >= 2
+        guard let socket = socket, connected, inflight < 2, !busy, now - lastSent >= spec.interval,
               let pb = CMSampleBufferGetImageBuffer(sb) else { return }
         lastSent = now
         inflight += 1
@@ -462,22 +472,43 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
                 out.append(jpeg)
                 self.sendsOut += 1
                 let t0 = CACurrentMediaTime()
+                self.unacked[my] = t0
                 socket.send(.data(out)) { error in
                     self.frameQueue.async {
                         self.sendsOut = max(0, self.sendsOut - 1)
                         let took = CACurrentMediaTime() - t0
-                        if error != nil || took > 0.4 {
-                            self.fastSends = 0
-                            self.slowSends += 1
-                            if self.slowSends >= 2 { self.previewLevel = min(self.previewLevels.count - 1, self.previewLevel + 1); self.slowSends = 0 }
+                        if self.ackSeen {
+                            if error != nil { self.unacked[my] = nil }
+                        } else if error != nil || took > 0.4 {
+                            self.judge(slow: true)
                         } else if took < 0.1 {
-                            self.slowSends = 0
-                            self.fastSends += 1
-                            if self.fastSends >= 60 { self.previewLevel = max(0, self.previewLevel - 1); self.fastSends = 0 }
+                            self.judge(slow: false)
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// Smaller and rarer pictures on a slow link, bigger again on a fast one (call on frameQueue).
+    private func judge(slow: Bool) {
+        if slow {
+            fastSends = 0
+            slowSends += 1
+            if slowSends >= 2 { previewLevel = min(previewLevels.count - 1, previewLevel + 1); slowSends = 0 }
+        } else {
+            slowSends = 0
+            fastSends += 1
+            if fastSends >= 40 { previewLevel = max(0, previewLevel - 1); fastSends = 0 }
+        }
+    }
+
+    private func gotAck(_ n: UInt32) {
+        frameQueue.async {
+            self.ackSeen = true
+            guard let t0 = self.unacked.removeValue(forKey: n) else { return }
+            let rtt = CACurrentMediaTime() - t0
+            if rtt > 0.35 { self.judge(slow: true) } else if rtt < 0.12 { self.judge(slow: false) }
         }
     }
 

@@ -1090,6 +1090,7 @@ async def record_phone_feed(ws: WebSocket) -> None:
             if data and len(data) > 4:
                 seq = int.from_bytes(data[:4], "big")  # numbered by the phone, so late frames can be dropped
                 await asyncio.to_thread(_PHONE.push, data[4:], seq)
+                await ws.send_json({"ack": seq})  # the phone sends the next picture only when this one has arrived
     except WebSocketDisconnect:
         pass
     finally:
