@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.15
+- **Skeletons while content loads (`core.js`, `nav.js`, `journal.js`, `stats.js`, `prep.js`, `styles.css`)**: what is still loading from the server now shows grey placeholder bars instead of an empty space or an old value: the numbers on the home page, the home matrix, the journal day table, the backup list, and on the Statistics page the summary tiles, the data check, the rung profile summary and the overview table. New helpers `showBlockSkeleton`/`clearBlockSkeleton` (blocks) and `markLoading`/`unmarkLoading` (single values) sit beside the existing table skeleton, which now also copes with tables whose header is built later. Motion is switched off with the reduced-motion setting
+
 ## v1.10.14
 - **Shorter interface texts (`index.html`, `analysis.js`, `pose.js`, `record.js`, `review.js`, `i18n_en.js`)**: about fifty hints and descriptions that explained more than needed were shortened in Hungarian and English (project start, backup, ID cards, phone camera, calibration, analysis, review, statistics, journal, settings). Warnings and the facts a step needs are kept; repeated explanations and obvious restatements of the heading were removed
 
