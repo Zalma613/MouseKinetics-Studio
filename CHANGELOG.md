@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.27
+- **iPhone app: live picture no longer falls behind (`CameraController.swift`)**: the app counted a picture as sent as soon as it was encoded, so on a slow link (a VPN relay, weak Wi-Fi) pictures piled up in the network queue and the view lagged by minutes. A picture is now sent only when the earlier ones have been confirmed, and on a slow link the picture gets smaller and rarer by itself (960, 640, 480 or 320 px) and returns to full size when the link is fast again. While a recording is filmed the live picture is at most 640 px, so the recording's upload gets the bandwidth first
+
 ## v1.10.26
 - **iPhone app finds the right port by itself (`ios/MouseKineticsCamera/`)**: the program listens on two ports (plain HTTP, and HTTPS one above it), and both move up when a port is taken. With the wrong one typed, the app stopped with a security error (-1200). It now tries the typed address over HTTPS, the neighbouring ports and plain HTTP, uses the first that answers for everything, and searches again when the connection is lost. *Kapcsolat tesztelése* says which one worked, or what each of them answered
 
