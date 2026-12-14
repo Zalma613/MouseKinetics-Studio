@@ -99,5 +99,35 @@ class TestPwaFiles(unittest.TestCase):
         self.assertIn('rel="manifest" href="/telefon.webmanifest"', (static / "telefon.html").read_text(encoding="utf-8"))
 
 
+class TestPhoneOverview(unittest.TestCase):
+    def test_overview_lists_state_recordings_and_journal(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp(prefix="mks_ov_"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        app_mod._STATE["project"] = None
+        c = TestClient(app_mod.app)
+        self.assertEqual(c.get("/api/phone/overview").status_code, 409)  # no project open
+        c.post("/api/project/create", json={"folder": str(tmp / "p"), "name": "P", "code": "EXP9", "tests": ["hotpad"],
+                                            "sessions": [{"name": "t0"}]})
+        c.put("/api/project/animals", json={"csv_text": "Egyed_ID;Csoport\nA1;K\n"})
+        c.put("/api/journal/quantities", json={"quantities": [{"name": "Tömeg", "unit": "g"}]})
+        key = c.get("/api/journal").json()["quantities"][0]["key"]
+        c.put("/api/journal/day", json={"date": "2026-01-02", "values": {"A1": {key: "20,5"}}, "recorder": "ab"})
+        rec_dir = tmp / "p" / "felvetelek" / "t0"
+        rec_dir.mkdir(parents=True)
+        (rec_dir / "EXP9_hotpad_t0_A1_p1.mp4").write_bytes(b"x")
+        r = c.get("/api/phone/overview")
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        self.assertEqual(body["project"]["code"], "EXP9")
+        self.assertEqual(body["recorder"]["state"], "off")
+        self.assertEqual(body["journal"][0]["animal"], "A1")
+        self.assertEqual(body["journal"][0]["value"], "20.5")
+        self.assertEqual([x["name"] for x in body["recordings"]], ["EXP9_hotpad_t0_A1_p1.mp4"])
+
+
 if __name__ == "__main__":
     unittest.main()

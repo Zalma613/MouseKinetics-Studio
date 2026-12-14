@@ -10,7 +10,10 @@ struct MouseKineticsCameraApp: App {
                 .environmentObject(camera)
                 .preferredColorScheme(.dark)
                 .statusBarHidden(true)
-                .onAppear { UIApplication.shared.isIdleTimerDisabled = true }  // the screen stays awake while filming
+                .onAppear {
+                    UIApplication.shared.isIdleTimerDisabled = true
+                    camera.start()  // the camera and the connection run whichever tab is shown
+                }  // the screen stays awake while filming
         }
     }
 }
