@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.30
+- **Shorter interface texts, second pass (`index.html`, `analysis.js`, `calib.js`, `main.js`, `nav.js`, `pose.js`, `record.js`, `review.js`, `stats.js`, `telefon.js`, `updater.js`, `i18n_en.js`, iPhone app)**: another sweep over the hints, descriptions and messages in Hungarian and English (project, preparation, recording, calibration, analysis, review, statistics, journal, settings, phone page and the iPhone app's connection texts). Sentences that restated the heading or the obvious were cut to the minimum; warnings and the facts a step needs stay
+
 ## v1.10.29
 - **iPhone app: live picture follows the real network delay (`CameraController.swift`, `app.py`, `telefon.js`)**: the program now answers every live picture with a short *arrived* message. The app sends the next picture only after the previous one has really arrived on the computer (before, it only knew the phone's system had taken it over, and a VPN relay or slow Wi-Fi kept seconds of pictures in the system's queue). The measured round trip also picks the picture size (960, 640, 480 or 320 px). The browser page ignores the new message; an older program without it keeps the earlier behaviour
 

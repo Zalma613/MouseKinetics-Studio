@@ -599,8 +599,8 @@ function renderPoseState() {
   const hotpad = (d && d.mode === "hotpad") || (rv.cur && rv.cur.test === "hotpad");
   $("posePanel").classList.remove("hidden");
   $("poseLead").textContent = hotpad
-    ? "A beépített hotpad-modell képkockánként megkeresi az egér nyolc felülnézeti testpontját (orr, fülek, nyak, hát, csípő, faroktő), és ráveti a videóra; alatta visszajátssza a mozgást."
-    : "A beépített elemző motor (YOLO + anatómiai illesztés) képkockánként megkeresi az egér kilenc testpontját, és ráveti a videóra; alatta a létrán is visszajátssza a mozgást.";
+    ? "A beépített hotpad-modell képkockánként megkeresi az egér nyolc testpontját (orr, fülek, nyak, hát, csípő, faroktő), és ráveti a videóra."
+    : "A beépített elemző motor képkockánként megkeresi az egér kilenc testpontját, és ráveti a videóra.";
   setLabel($("btnPoseRun"), has ? "Újraszámolás" : "Testhelyzet számítása");
   $("btnPoseRun").disabled = Boolean(running) || !(rv.cur && rv.cur.video);
   $("cnvReplay").classList.toggle("hidden", !has);

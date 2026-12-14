@@ -14,7 +14,7 @@ async function pollPhone() {
       $("imgPhoneQr").src = `/api/network/qr.svg?target=phone&t=${Date.now()}`;
       $("imgPhoneQr").classList.toggle("hidden", !info.phone_url);
     }
-    $("phoneUrl").textContent = info.phone_url || "A telefon-hozzáférés (Wi-Fi) ki van kapcsolva, vagy nincs HTTPS-cím. Kapcsold be a vezérlőablakban.";
+    $("phoneUrl").textContent = info.phone_url || "A telefon-hozzáférés ki van kapcsolva, vagy nincs HTTPS-cím. Kapcsold be a vezérlőablakban.";
     const using = rc.status && rc.status.state !== "off" && rc.camIndex === 99;
     $("phoneState").textContent = st.connected ? `A telefon kapcsolódva (${st.width} × ${st.height}, ${st.fps} kép/s a Wi-Fin)` : "A telefon még nem kapcsolódott.";
     renderPhoneChecks(st.checks || []);
