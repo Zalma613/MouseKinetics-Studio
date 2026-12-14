@@ -3951,6 +3951,61 @@ details.sub-fold[open] > summary::after {
   border-radius: 6px;
 }
 
+.skin-wire-telemetry {
+  grid-template-columns: 22px 1fr;
+  background: #1e1e2e;
+  border-color: #45475a;
+}
+
+.skin-wire-telemetry span {
+  background: #313244;
+  border-radius: 4px;
+}
+
+.skin-wire-telemetry .sw-nav {
+  background: #181825;
+}
+
+.skin-wire-terminal {
+  grid-template-columns: 22px 1fr;
+  grid-template-rows: 1fr 6px;
+  background: #050806;
+  border-color: #1d3b2a;
+  border-radius: 0;
+  gap: 1px;
+}
+
+.skin-wire-terminal span {
+  background: #0f2418;
+  border-radius: 0;
+}
+
+.skin-wire-terminal .sw-nav {
+  grid-row: 1;
+  background: #1d3b2a;
+}
+
+.skin-wire-terminal span:last-child {
+  grid-column: 1 / -1;
+  background: #3fe08a;
+}
+
+.skin-wire-hybrid {
+  grid-template-columns: 22px 1fr;
+  grid-template-rows: 8px 1fr;
+  background: #1e1e2e;
+  border-color: #45475a;
+}
+
+.skin-wire-hybrid span {
+  background: #313244;
+}
+
+.skin-wire-hybrid .sw-nav {
+  grid-row: 1 / 3;
+  background: #181825;
+}
+
 @media (min-width: 861px) {
   :root[data-skin="studio"] .step[aria-current="step"] {
     border-left: 3px solid var(--accent);
@@ -5451,3 +5506,578 @@ a:focus-visible,
 .notice-info { border-left-color: var(--accent); }
 .quick-offer-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .quick-offer-form input { width: auto; min-width: 200px; }
+
+/* ---------------------------------------------------------------- skins: telemetry, terminal, hybrid
+   Three fixed dark looks. They set their own surface colours (whatever palette or light/dark is chosen) and
+   take their default accent only while the accent is still the standard teal; a picked accent wins.
+   Below 861px only the colours apply, as with the other skins. */
+:root[data-skin="telemetry"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-theme][data-palette] {
+  color-scheme: dark;
+  --bg: #1e1e2e;
+  --surface: #181825;
+  --surface-2: #313244;
+  --line: #313244;
+  --line-strong: #45475a;
+  --text: #cdd6f4;
+  --text-dim: #a6adc8;
+  --placeholder: #7f849c;
+  --ghost: #585b70;
+  --input-hover: #6c7086;
+  --ok: #a6e3a1;
+  --warn: #fab387;
+  --danger: #f38ba8;
+  --radius-card: 14px;
+  --r-md: 10px;
+  --shadow-card: none;
+  --font: Inter, "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+:root[data-skin="telemetry"][data-accent="teal"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-accent="teal"][data-theme][data-palette] {
+  --accent: #94e2d5;
+  --accent-strong: #b5ece2;
+  --accent-ink: #11111b;
+}
+
+:root[data-skin="terminal"][data-theme][data-palette] {
+  color-scheme: dark;
+  --bg: #050806;
+  --surface: #050806;
+  --surface-2: #0f2418;
+  --line: #1d3b2a;
+  --line-strong: #1d3b2a;
+  --text: #c8f0d6;
+  --text-dim: #7fa38c;
+  --placeholder: #5d806a;
+  --ghost: #1d5a3a;
+  --input-hover: #3a6a50;
+  --ok: #3fe08a;
+  --warn: #ffcc66;
+  --danger: #ff6b6b;
+  --r-sm: 0;
+  --r-md: 0;
+  --radius-card: 0;
+  --card-pad: 14px 16px;
+  --section-gap: 0;
+  --shadow-card: none;
+  --fs-md: 13px;
+  --font: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+:root[data-skin="terminal"][data-accent="teal"][data-theme][data-palette] {
+  --accent: #3fe08a;
+  --accent-strong: #7cf0b0;
+  --accent-ink: #050806;
+}
+
+/* top bar and status bar exist only in the two skins that have them, on wide screens */
+.skin-topbar,
+.skin-statusbar {
+  display: none;
+}
+
+.tb-path .sep {
+  color: #6c7086;
+}
+
+@media (min-width: 861px) {
+  /* ---- A · Telemetry: dark Catppuccin, rail on the left, content in cards */
+  :root[data-skin="telemetry"] {
+    --rail-w: 264px;
+  }
+
+  :root[data-skin="telemetry"] .step {
+    min-height: 52px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    grid-template-columns: 30px 1fr auto;
+  }
+
+  :root[data-skin="telemetry"] .step[aria-current="step"] {
+    background: var(--surface-2);
+    border-color: var(--line-strong);
+  }
+
+  :root[data-skin="telemetry"] .step-name {
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  :root[data-skin="telemetry"] .step-no {
+    background: transparent;
+    font-family: var(--mono);
+    border-width: 2px;
+  }
+
+  :root[data-skin="telemetry"] .step[data-state="optional"] .step-no,
+  :root[data-skin="hybrid"] .step[data-state="optional"] .step-no {
+    border-color: #6c7086;
+  }
+
+  :root[data-skin="telemetry"] .step[aria-current="step"] .step-no {
+    background: transparent;
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+
+  :root[data-skin="telemetry"] .step-home .step-no {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #11111b;
+    border-radius: 8px;
+  }
+
+  :root[data-skin="telemetry"] .content {
+    padding: 28px 36px 48px;
+  }
+
+  :root[data-skin="telemetry"] .section,
+  :root[data-skin="telemetry"] details.fold-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+
+  :root[data-skin="telemetry"] h1,
+  :root[data-skin="hybrid"] h1 {
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+
+  :root[data-skin="telemetry"] .btn,
+  :root[data-skin="hybrid"] .btn {
+    border-radius: 10px;
+    min-height: 44px;
+  }
+
+  :root[data-skin="telemetry"] .grid-table th,
+  :root[data-skin="hybrid"] .grid-table th {
+    background: #11111b;
+    color: var(--text-dim);
+    font-weight: 500;
+    font-size: 12px;
+  }
+
+  :root[data-skin="telemetry"] .grid-table td:first-child,
+  :root[data-skin="hybrid"] .grid-table td:first-child,
+  :root[data-skin="telemetry"] .grid-table td,
+  :root[data-skin="hybrid"] .grid-table td {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :root[data-skin="telemetry"] .grid-table td:first-child,
+  :root[data-skin="hybrid"] .grid-table td:first-child {
+    font-family: var(--mono);
+  }
+
+  /* ---- G · Hybrid: Catppuccin frame, terminal data layer, top bar */
+  :root[data-skin="hybrid"] {
+    --rail-w: 250px;
+  }
+
+  :root[data-skin="hybrid"] .step {
+    min-height: 50px;
+    border-radius: 10px;
+    grid-template-columns: 28px 1fr auto;
+  }
+
+  :root[data-skin="hybrid"] .step-no {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-weight: 700;
+    background: transparent;
+  }
+
+  :root[data-skin="hybrid"] .step[aria-current="step"] {
+    background: var(--surface-2);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
+  :root[data-skin="hybrid"] .step[aria-current="step"] .step-no,
+  :root[data-skin="hybrid"] .step-home .step-no {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #11111b;
+  }
+
+  :root[data-skin="hybrid"] .step-state {
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  :root[data-skin="hybrid"] .content {
+    padding: 0 0 48px;
+  }
+
+  :root[data-skin="hybrid"] .content > .page,
+  :root[data-skin="hybrid"] .content > .pwa-banner {
+    margin-left: 28px;
+    margin-right: 28px;
+  }
+
+  :root[data-skin="hybrid"] .content > .page {
+    padding-top: 24px;
+    max-width: 1180px;
+  }
+
+  :root[data-skin="hybrid"] .section,
+  :root[data-skin="hybrid"] details.fold-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+
+  :root[data-skin="hybrid"] .page > h1 {
+    font-size: 26px;
+  }
+
+  :root[data-skin="hybrid"] .page > h1 + p,
+  :root[data-skin="hybrid"] .page > .lead {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  :root[data-skin="hybrid"] .page > h1 + p::before {
+    content: "// ";
+  }
+
+  :root[data-skin="hybrid"] .skin-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s4);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    padding: 12px 28px;
+    min-height: 56px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text-dim);
+  }
+
+  :root[data-skin="hybrid"] .tb-path .tb-last {
+    color: var(--text);
+  }
+
+  :root[data-skin="hybrid"] .tb-path .sep {
+    margin: 0 6px;
+  }
+
+  :root[data-skin="hybrid"] .tb-path .tb-cmd,
+  :root[data-skin="hybrid"] .tb-path .tb-dir,
+  :root[data-skin="hybrid"] .tb-path .tb-prompt {
+    display: none;
+  }
+
+  :root[data-skin="hybrid"] .tb-gpu,
+  :root[data-skin="terminal"] .tb-gpu {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  :root[data-skin="hybrid"] .tb-gpu {
+    padding: 6px 12px;
+    background: #11111b;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+
+  :root[data-skin="hybrid"] .tb-gpu b {
+    font-family: var(--font);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  :root[data-skin="hybrid"] .tb-gpu span {
+    color: var(--accent);
+  }
+
+  /* step state tags: ok / -- / the data-state of each step, in the monospace data layer */
+  :root[data-skin="hybrid"] .step[data-state="done"]::after {
+    content: "ok";
+    color: var(--ok);
+    font-family: var(--mono);
+    font-size: 11px;
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  :root[data-skin="hybrid"] .step[data-state="optional"]::after {
+    content: "--";
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 11px;
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  /* ---- F · Terminal panels: phosphor green, monospace, sharp lines, no cards */
+  :root[data-skin="terminal"] {
+    --rail-w: 264px;
+  }
+
+  :root[data-skin="terminal"] body {
+    line-height: 1.5;
+    font-size: 13px;
+  }
+
+  :root[data-skin="terminal"] .rail {
+    border-right: 1px solid var(--line);
+  }
+
+  :root[data-skin="terminal"] .wordmark img {
+    filter: grayscale(1) brightness(1.4) sepia(1) hue-rotate(80deg) saturate(2);
+    width: 168px;
+  }
+
+  :root[data-skin="terminal"] .steps::before {
+    display: none;
+  }
+
+  :root[data-skin="terminal"] .step {
+    min-height: 44px;
+    grid-template-columns: auto 1fr auto;
+    gap: 8px;
+    padding: 4px 10px;
+    margin: 0;
+    border-radius: 0;
+    color: var(--text);
+  }
+
+  :root[data-skin="terminal"] .step-no {
+    display: inline-block;
+    white-space: nowrap;
+    width: auto;
+    height: auto;
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+    font-weight: 500;
+    color: var(--text-dim);
+  }
+
+  :root[data-skin="terminal"] .steps li .step .step-no::before {
+    content: "├─ ";
+    color: var(--text-dim);
+    white-space: pre;
+  }
+
+  :root[data-skin="terminal"] .steps li:last-child .step .step-no::before {
+    content: "└─ ";
+  }
+
+  :root[data-skin="terminal"] .step-home .step-no::before {
+    content: "  ";
+    white-space: pre;
+  }
+
+  :root[data-skin="terminal"] .step-state,
+  :root[data-skin="terminal"] .step-no::after {
+    display: none;
+  }
+
+  :root[data-skin="terminal"] .step[aria-current="step"] {
+    background: var(--surface-2);
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  :root[data-skin="terminal"] .step[aria-current="step"] .step-no {
+    background: transparent;
+    color: var(--accent);
+  }
+
+  :root[data-skin="terminal"] .step[aria-current="step"] .step-no::before {
+    content: "▶ ";
+    color: var(--accent);
+  }
+
+  :root[data-skin="terminal"] .step[aria-current="step"].step-home .step-no::before {
+    content: "▶ ";
+  }
+
+  :root[data-skin="terminal"] .step[data-state="done"] .step-no {
+    color: var(--text);
+    background: transparent;
+  }
+
+  :root[data-skin="terminal"] .step[data-state="done"]::after {
+    content: "[ok]";
+    color: var(--accent);
+    font-size: 12px;
+  }
+
+  :root[data-skin="terminal"] .step[data-state="optional"]::after {
+    content: "[--]";
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+
+  :root[data-skin="terminal"] .rail-label {
+    text-transform: lowercase;
+  }
+
+  :root[data-skin="terminal"] .rail-label::before {
+    content: "┌─ ";
+  }
+
+  :root[data-skin="terminal"] .rail-label::after {
+    content: " ───";
+  }
+
+  :root[data-skin="terminal"] .content {
+    padding: 0 0 48px;
+  }
+
+  :root[data-skin="terminal"] .content > .page,
+  :root[data-skin="terminal"] .content > .pwa-banner {
+    margin-left: 18px;
+    margin-right: 18px;
+  }
+
+  :root[data-skin="terminal"] .content > .page {
+    padding-top: 16px;
+    max-width: 1280px;
+  }
+
+  :root[data-skin="terminal"] .section,
+  :root[data-skin="terminal"] details.fold-card {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  :root[data-skin="terminal"] .section h2,
+  :root[data-skin="terminal"] .section > summary,
+  :root[data-skin="terminal"] details.fold-card > summary {
+    font-weight: 700;
+    color: var(--text-dim);
+    text-transform: lowercase;
+  }
+
+  :root[data-skin="terminal"] .section h2::before {
+    content: "─ ";
+  }
+
+  :root[data-skin="terminal"] .section h2::after {
+    content: " ─";
+  }
+
+  :root[data-skin="terminal"] h1 {
+    font-weight: 700;
+    text-transform: lowercase;
+  }
+
+  :root[data-skin="terminal"] input,
+  :root[data-skin="terminal"] select,
+  :root[data-skin="terminal"] textarea,
+  :root[data-skin="terminal"] .btn {
+    border-radius: 0;
+    font-family: var(--mono);
+  }
+
+  :root[data-skin="terminal"] .btn {
+    min-height: 44px;
+  }
+
+  :root[data-skin="terminal"] .btn-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: var(--accent);
+    font-weight: 700;
+  }
+
+  :root[data-skin="terminal"] .grid-table thead th {
+    text-transform: lowercase;
+    font-weight: 400;
+    color: var(--text-dim);
+    background: transparent;
+  }
+
+  :root[data-skin="terminal"] .grid-table td {
+    border-bottom: 1px solid var(--surface-2);
+  }
+
+  :root[data-skin="terminal"] .skin-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s4);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    padding: 10px 18px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text-dim);
+  }
+
+  :root[data-skin="terminal"] .tb-path .tb-prompt {
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  :root[data-skin="terminal"] .tb-path .sep,
+  :root[data-skin="terminal"] .tb-path .tb-last {
+    display: none;
+  }
+
+  :root[data-skin="terminal"] .tb-path .tb-cmd::before {
+    content: "  $ ";
+  }
+
+  :root[data-skin="terminal"] .tb-gpu b {
+    color: var(--text-dim);
+    font-weight: 500;
+  }
+
+  :root[data-skin="terminal"] .tb-gpu span {
+    color: var(--accent);
+  }
+
+  :root[data-skin="terminal"] .skin-statusbar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    position: fixed;
+    left: var(--rail-w);
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    padding: 6px 18px;
+    background: var(--surface-2);
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  :root[data-skin="terminal"] .skin-statusbar .sb-mode {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+    padding: 0 8px;
+  }
+
+  :root[data-skin="terminal"] .skin-statusbar .sb-right {
+    margin-left: auto;
+  }
+}
+
+.tb-gpu.hidden {
+  display: none !important;
+}
