@@ -340,6 +340,7 @@ final class CameraController: NSObject, ObservableObject {
         comps.scheme = base.scheme == "http" ? "ws" : "wss"
         let task = urlSession.webSocketTask(with: comps.url!)
         socket = task
+        frameQueue.async { self.ackSeen = false; self.unacked = [:] }  // the program at the other end may be an older one
         task.resume()
         // connected as soon as the computer answers a ping: it sends nothing of its own until pictures arrive,
         // and pictures are only sent once connected
