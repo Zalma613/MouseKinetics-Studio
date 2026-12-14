@@ -21,6 +21,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.mousekinetics.studio.camera
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Info.plist  # only what has no INFOPLIST_KEY_ setting; merged with the generated keys
         INFOPLIST_KEY_CFBundleDisplayName: "MouseKinetics Studio"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

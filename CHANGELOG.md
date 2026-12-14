@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.23
+- **iPhone app connects over a VPN address too (`ios/MouseKineticsCamera/`)**: iOS refused the computer's self-signed certificate on addresses it does not count as local network (for example a VPN address), so the app never got through. The app now allows this, and still trusts only the computer whose address was typed or scanned. It also no longer waits for a message from the computer before it counts itself connected and starts sending the picture (the computer only answers once pictures arrive, so the two could wait for each other). The status line says why the computer cannot be reached, and a new *Kapcsolat tesztelése* button in the settings checks it on demand
+
 ## v1.10.22
 - **iPhone app turns with the phone (`ios/MouseKineticsCamera/`)**: the live view, the picture sent to the computer and the recorded video now follow the phone's orientation (portrait, landscape, upside down). A recording keeps the direction it started in, so its size does not change in the middle; if the phone is turned during a recording, the next one takes the new direction
 
