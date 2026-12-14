@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.30
+- **Server code split into one class per area (`app.py`, new `mousekinetics/api/`)**: first step of taking the 2,800-line `app.py` apart. A shared `AppContext` (the open project, its lock and the small request helpers) and a base class `ApiArea` are new. The pages and phone/PWA files with the health check and network info (`PagesApi`), the preparation tools (`PrepApi`), the native file picker (`DialogApi`), the Journal (`JournalApi`) and the audit log (`AuditApi`) now live there, about 450 lines out of `app.py`. Nothing changes for the user: every address, request and answer is the same (checked against the generated API description); the remaining areas follow in the next releases
+
 ## v1.10.29
 - **iPhone app: live picture follows the real network delay (`CameraController.swift`, `app.py`, `telefon.js`)**: the program now answers every live picture with a short *arrived* message. The app sends the next picture only after the previous one has really arrived on the computer (before, it only knew the phone's system had taken it over, and a VPN relay or slow Wi-Fi kept seconds of pictures in the system's queue). The measured round trip also picks the picture size (960, 640, 480 or 320 px). The browser page ignores the new message; an older program without it keeps the earlier behaviour
 
