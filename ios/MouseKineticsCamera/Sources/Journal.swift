@@ -159,6 +159,7 @@ func hideKeyboard() {
 struct JournalView: View {
     @EnvironmentObject var cam: CameraController
     @StateObject private var model = JournalModel()
+    @State private var keyboardUp = false
 
     var body: some View {
         NavigationView {
@@ -205,18 +206,23 @@ struct JournalView: View {
             }
             .navigationTitle("Napló")
             .scrollDismissesKeyboard(.interactively)  // dragging the list down also closes the keyboard
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { Task { await model.load(cam) } } label: { Image(systemName: "arrow.clockwise") }
-                }
-                ToolbarItemGroup(placement: .keyboard) {  // a "Kész" button above the keyboard (the decimal pad has no return key)
-                    Spacer()
-                    Button("Kész") { hideKeyboard() }
+            .toolbar { Button { Task { await model.load(cam) } } label: { Image(systemName: "arrow.clockwise") } }
+            // a "Kész" button above the keyboard (the decimal pad has no return key); drawn by the app itself,
+            // because SwiftUI's keyboard toolbar does not show up inside the tabs
+            .safeAreaInset(edge: .bottom) {
+                if keyboardUp {
+                    HStack {
+                        Spacer()
+                        Button("Kész") { hideKeyboard() }.buttonStyle(.borderedProminent)
+                    }
+                    .padding(.horizontal).padding(.vertical, 6)
                 }
             }
         }
         .navigationViewStyle(.stack)
         .task { await model.load(cam) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onChange(of: model.status) { _ in
             if !model.statusBad && !model.status.isEmpty { hideKeyboard() }  // saved or understood: the form is checked, not typed
         }
