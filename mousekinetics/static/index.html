@@ -175,6 +175,11 @@
             <strong>Új projekt létrehozása</strong>
             <span class="home-card-desc">Új mappa, mérési alkalmak és állattábla beállítása.</span>
           </button>
+          <button class="home-card" type="button" id="btnHomeQuick">
+            <span class="home-card-kicker">Egy videó</span>
+            <strong>Gyors elemzés</strong>
+            <span class="home-card-desc">Projekt nélkül: válassz egy videót, és megkapod az eredményeket.</span>
+          </button>
         </div>
 
         <div class="home-suggested hidden" id="homeSuggested">
@@ -968,6 +973,19 @@
           </div>
         </header>
 
+        <div class="notice notice-info hidden" id="quickNotice">
+          <p><strong>Gyors elemzés:</strong> nincs szükség projektre. Húzz be egy videót, a program elemzi, az eredmények lent jelennek meg.</p>
+        </div>
+        <div class="notice notice-info hidden" id="quickOffer">
+          <p>Több videót elemzel. Ha összetartoznak, projektbe rendezheted őket, de nem kötelező.</p>
+          <div class="quick-offer-form">
+            <input type="text" id="inpQuickName" placeholder="a projekt neve" autocomplete="off" aria-label="A projekt neve">
+            <button class="btn btn-primary" type="button" id="btnQuickPromote">Projekt létrehozása</button>
+            <button class="btn btn-quiet" type="button" id="btnQuickDismiss">Most nem</button>
+          </div>
+          <p class="status" id="stQuickOffer" role="status"></p>
+        </div>
+
         <details class="section wide fold-card" id="secEngine">
           <summary>
             <div class="fold-head">
@@ -1021,7 +1039,7 @@
                 </div>
                 <div class="import-defaults">
                   <label>Alapértelmezett teszt <select id="selImportTest"></select></label>
-                  <label>Alapértelmezett alkalom <select id="selImportSession"></select></label>
+                  <label id="lblImportSession">Alapértelmezett alkalom <select id="selImportSession"></select></label>
                 </div>
                 <p class="status" id="stImport" role="status"></p>
                 <ul class="source-list" id="lstSources"></ul>

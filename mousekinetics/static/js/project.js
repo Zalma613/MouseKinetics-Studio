@@ -68,6 +68,13 @@ function fillSettings(p) {
 }
 
 /* ---------------------------------------------------------------- project state */
+/* One video without a project: the program makes a hidden project folder and goes straight to the analysis. */
+async function startQuick() {
+  const p = await (await api("/api/quick/start", { method: "POST" })).json();
+  applyProject(p);
+  return p;
+}
+
 function applyProject(p, keepTable = false) {
   state.project = p;
   if (!keepTable) {
@@ -97,6 +104,7 @@ function applyProject(p, keepTable = false) {
   updateFilename();
   renderSummary();
   updateGates();
+  updateQuickUi();
   if (!keepTable) loadCalib();
   loadHomeSummary();
   loadBackup();

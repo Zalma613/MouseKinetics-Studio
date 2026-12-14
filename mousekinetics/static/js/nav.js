@@ -5,6 +5,10 @@
 /* ---------------------------------------------------------------- navigation */
 function showPage(name, opts = {}) {
   if (lockReason(name)) return;
+  if (name === "elemzes" && !state.project) {
+    startQuick().then(() => showPage(name, opts)).catch((err) => toast(err.message, { kind: "error" }));
+    return;
+  }
   setRailOpen(false);
   for (const btn of document.querySelectorAll(".step, .mob-tab")) {
     if (btn.dataset.page === name) btn.setAttribute("aria-current", "step");

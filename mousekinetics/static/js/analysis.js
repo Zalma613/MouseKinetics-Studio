@@ -6,6 +6,35 @@
 const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false, missing: [], engineTimer: null };
 const STATUS_LABELS = { "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"] };
 
+/* Quick analysis (one video, no project): a short note on the page, and, once the videos are of several
+ * animals, a gentle offer to keep them as a project. */
+function updateQuickUi() {
+  const quick = Boolean(state.project && state.project.quick);
+  $("quickNotice").classList.toggle("hidden", !quick);
+  $("lblImportSession").classList.toggle("hidden", quick);
+  const animals = new Set(an.items.map((i) => i.animal).filter(Boolean));
+  $("quickOffer").classList.toggle("hidden", !(quick && animals.size > 1 && !an.quickOfferDismissed));
+}
+
+async function promoteQuick() {
+  const name = $("inpQuickName").value.trim();
+  if (!name) {
+    setStatus("stQuickOffer", "Add meg a projekt nevét.", "error");
+    $("inpQuickName").focus();
+    return;
+  }
+  $("btnQuickPromote").disabled = true;
+  try {
+    const p = await (await api("/api/quick/promote", { method: "POST", body: JSON.stringify({ name }) })).json();
+    applyProject(p, true);
+    setStatus("stQuickOffer", "");
+    toast("A projekt elkészült.", { kind: "ok" });
+  } catch (err) {
+    setStatus("stQuickOffer", err.message, "error");
+  }
+  $("btnQuickPromote").disabled = false;
+}
+
 function sessionLabel(key) {
   const s = state.project && state.project.sessions.find((x) => x.key.toLowerCase() === String(key).toLowerCase());
   return s ? s.name : key;
@@ -116,6 +145,7 @@ function renderVideos(r) {
     if ($("foldBeepOpts")) $("foldBeepOpts").classList.toggle("hidden", $("selKindHotpad").value !== "hotpad-hang");
   }
   renderVideoTable();
+  updateQuickUi();
   if ($("foldVideoImport") && (!r.items || !r.items.length)) $("foldVideoImport").open = true;
 }
 
@@ -399,6 +429,7 @@ async function importVideoFiles(fileList) {
       }
       const data = await res.json();
       if (data.matched_by && data.matched_by !== "ismeretlen") matched += 1;
+      if (state.project.quick && data.path && data.matched_by !== "ismeretlen") an.selected.add(data.path); // one video: ready to run
       renderVideos(data);
     } catch (err) {
       lastErr = `${f.name}: ${err.message}`;
@@ -410,6 +441,9 @@ async function importVideoFiles(fileList) {
 }
 
 function bindAnalysis() {
+  $("btnQuickPromote").addEventListener("click", promoteQuick);
+  $("inpQuickName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); promoteQuick(); } });
+  $("btnQuickDismiss").addEventListener("click", () => { an.quickOfferDismissed = true; updateQuickUi(); });
   const dz = $("dropImport");
   const inp = $("inpImportFiles");
   dz.addEventListener("click", () => inp.click());

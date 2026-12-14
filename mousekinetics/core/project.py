@@ -85,6 +85,7 @@ class Project:
     sessions: list[Session] = field(default_factory=list)
     ladder: dict[str, Any] = field(default_factory=dict)  # calibration setup: dictionary, marker size, marker positions
     root: str = ""
+    quick: bool = False  # a quick analysis of a single video: no project was created, so it is not offered or backed up
 
     @property
     def folder(self) -> Path:
@@ -95,13 +96,15 @@ class Project:
         return next((s for s in self.sessions if s.key.lower() == k), None)
 
     def to_json(self) -> dict[str, Any]:
-        return {"name": self.name, "code": self.code, "tests": list(self.tests),
+        return {"name": self.name, "code": self.code, "tests": list(self.tests), "quick": self.quick,
                 "sessions": [asdict(s) | {"key": s.key} for s in self.sessions]}
 
     def save(self) -> None:
         data = {"name": self.name, "code": self.code, "tests": self.tests, "sessions": [asdict(s) for s in self.sessions]}
         if self.ladder:
             data["ladder"] = self.ladder
+        if self.quick:
+            data["quick"] = True
         atomic_write_text(self.folder / PROJECT_FILE, json.dumps(data, ensure_ascii=False, indent=2))
 
     def animals(self) -> tuple[list[str], list[dict[str, str]]]:
@@ -137,7 +140,8 @@ def open_project(folder: Path) -> Project:
     code = data.get("code") or data.get("round_code") or "EXP1"  # older files
     sessions = normalise_sessions(data.get("sessions") or data.get("timepoints") or [])
     return Project(name=data.get("name", folder.name), code=code, tests=list(data.get("tests") or []),
-                   sessions=sessions, ladder=dict(data.get("ladder") or {}), root=str(folder))
+                   sessions=sessions, ladder=dict(data.get("ladder") or {}), root=str(folder),
+                   quick=bool(data.get("quick")))
 
 
 def create_project(folder: Path, name: str, code: str = "EXP1", tests: list[str] | None = None,
@@ -153,6 +157,43 @@ def create_project(folder: Path, name: str, code: str = "EXP1", tests: list[str]
     if not (folder / ANIMALS_FILE).exists():
         write_animals(folder / ANIMALS_FILE, list(BASE_COLUMNS), [])
     return proj
+
+
+QUICK_SESSION = "Gyors"
+
+
+def quick_root() -> Path:
+    """Where the folders of quick analyses are made (``MKS_QUICK_DIR`` overrides it, for the tests)."""
+    env = os.environ.get("MKS_QUICK_DIR")
+    return Path(env).expanduser() if env else Path.home() / "MouseKinetics" / "Gyors elemzések"
+
+
+def create_quick_project(root: Path | None = None) -> Project:
+    """A project made silently for one video: one session, no animals yet, marked ``quick``."""
+    base = Path(root) if root is not None else quick_root()
+    stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    folder, n = base / stamp, 2
+    while folder.exists():
+        folder = base / f"{stamp}_{n}"
+        n += 1
+    proj = create_project(folder, "Gyors elemzés", "GYORS", ["letra", "hotpad"],
+                          [{"name": QUICK_SESSION, "date": dt.date.today().isoformat()}])
+    proj.quick = True
+    proj.save()
+    return proj
+
+
+def is_quick_folder(folder: Path) -> bool:
+    try:
+        return bool(json.loads((Path(folder) / PROJECT_FILE).read_text(encoding="utf-8")).get("quick"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def promote_quick(proj: Project, name: str, code: str) -> Project:
+    """Keep a quick analysis as a regular project."""
+    proj.quick = False
+    return update_settings(proj, name, code, list(proj.tests), [asdict(s) for s in proj.sessions])
 
 
 def update_settings(proj: Project, name: str, code: str, tests: list[str], sessions: list[Any]) -> Project:
@@ -236,6 +277,8 @@ def detect_project_folder(folder: Path) -> Optional[dict[str, Any]]:
             mtime = int(pf.stat().st_mtime)
         except (OSError, ValueError):
             return None
+        if data.get("quick"):
+            return None  # a quick analysis is not a project to open
         code = str(data.get("code") or data.get("round_code") or "EXP1")
         return {
             "folder": str(folder),
@@ -339,6 +382,8 @@ def discover_projects(
             continue
         if (cur / _BACKUP_INFO_FILE).is_file():
             continue  # a backup copy (backup.INFO_FILE): opening it would make the backup the working project
+        if is_quick_folder(cur):
+            continue
 
         if key not in found:
             info = detect_project_folder(cur)
