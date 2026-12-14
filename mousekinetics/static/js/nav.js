@@ -95,8 +95,8 @@ function applyStepStates(steps = {}) {
 /* The one thing to do next, worked out from the project's counts (first unmet condition wins). */
 function nextStepFor(s) {
   const toAnalyze = Math.max(0, (s.recordings || 0) - (s.analyzed || 0));
-  if (!s.animals) return { page: "projekt", title: "Írd be az állatokat", desc: "Az állattábla még üres, a kártyák, a felvétel és az elemzés ebből dolgoznak.", cta: "Projekt megnyitása" };
-  if (!s.recordings) return { page: "felvetel", title: "Még nincs felvétel", desc: "Nyomtasd ki az ID-kártyákat, és vegyél fel, vagy add hozzá a meglévő videók mappáját az Elemzésben.", cta: "Ugrás a Felvételhez" };
+  if (!s.animals) return { page: "projekt", title: "Írd be az állatokat", desc: "Az állattábla még üres.", cta: "Projekt megnyitása" };
+  if (!s.recordings) return { page: "felvetel", title: "Még nincs felvétel", desc: "Nyomtass ID-kártyát és vegyél fel, vagy add hozzá a meglévő videókat az Elemzésben.", cta: "Ugrás a Felvételhez" };
   if (s.active_jobs) return { page: "elemzes", title: `Fut az elemzés (${s.active_jobs} aktív)`, desc: "Az Elemzés lépésben látod az élő naplót.", cta: "Elemzés megnyitása" };
   if (toAnalyze) return { page: "elemzes", title: `${toAnalyze} felvétel még nincs elemezve`, desc: "Jelöld ki őket, és indítsd el a kötegelt elemzést.", cta: "Ugrás az Elemzéshez" };
   if ((s.unreviewed || 0) > 0) return { page: "atnezes", title: `${s.unreviewed} állat átnézése vár`, desc: "Ellenőrizd a talált eseményeket, mielőtt a statisztikát futtatod.", cta: "Átnézés megnyitása" };

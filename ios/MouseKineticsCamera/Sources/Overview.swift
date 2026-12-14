@@ -71,7 +71,7 @@ final class OverviewModel: ObservableObject {
             let (d, resp) = try await cam.urlSession.data(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if code == 409 { data = nil; error = "A programban nincs megnyitva projekt."; return }
-            if code == 404 { data = nil; error = "A számítógépen régebbi a program: frissítsd, hogy az áttekintés megjelenjen."; return }
+            if code == 404 { data = nil; error = "A számítógépen régebbi a program: frissítsd az áttekintéshez."; return }
             guard (200..<300).contains(code) else { error = "A gép hibát jelzett (HTTP \(code))"; return }
             data = try JSONDecoder().decode(Overview.self, from: d)
             error = ""
