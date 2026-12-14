@@ -42,7 +42,7 @@ struct GridLines: Shape {
 struct UploadCard: View {
     let state: UploadState
 
-    private func mb(_ b: Int64) -> String { String(format: "%.1f MB", Double(b) / 1_048_576) }
+    private func mb(_ b: Int64) -> String { String(format: "%.1f MB", Double(b) / 1_048_576).replacingOccurrences(of: ".", with: ",") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -54,8 +54,7 @@ struct UploadCard: View {
                 if !state.done && !state.recordingOpen { Text("\(Int(state.fraction * 100))%").monospacedDigit() }
             }
             if !state.done {
-                if state.recordingOpen { ProgressView().progressViewStyle(.linear) }
-                else { ProgressView(value: state.fraction) }
+                if !state.recordingOpen { ProgressView(value: state.fraction) }  // while filming the end is not known: no bar
                 Text("Elküldve: \(mb(state.sentBytes)) · vár a telefonon: \(mb(state.queuedBytes))").font(.caption)
             }
             Text(state.name).font(.caption2).opacity(0.7).lineLimit(1)
