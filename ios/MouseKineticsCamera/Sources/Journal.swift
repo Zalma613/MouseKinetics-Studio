@@ -37,7 +37,7 @@ struct JParse: Decodable {
     let problems: [String]
 }
 
-/// The program's Journal (body weight, blood glucose, …) entered from the phone: the same endpoints as the Journal page.
+/// The program's Journal (body weight and other measures) entered from the phone: the same endpoints as the Journal page.
 @MainActor
 final class JournalModel: ObservableObject {
     @Published var quantities: [JQuantity] = []
