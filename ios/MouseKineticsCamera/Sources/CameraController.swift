@@ -43,7 +43,7 @@ final class CameraController: NSObject, ObservableObject {
 
     // ---- connection
     private let link = LinkDelegate()
-    private lazy var urlSession = URLSession(configuration: .default, delegate: link, delegateQueue: nil)
+    lazy var urlSession = URLSession(configuration: .default, delegate: link, delegateQueue: nil)
     private var socket: URLSessionWebSocketTask?
     private var retry = 0
     private var seq: UInt32 = 0
@@ -72,7 +72,11 @@ final class CameraController: NSObject, ObservableObject {
 
     // MARK: - camera
 
+    private var started = false
+
     func start() {
+        guard !started else { return }  // the camera tab appears again after the Journal tab
+        started = true
         AVCaptureDevice.requestAccess(for: .video) { ok in
             guard ok else { DispatchQueue.main.async { self.status = "Nincs kameraengedély (Beállítások > Telefonkamera)" }; return }
             AVCaptureDevice.requestAccess(for: .audio) { _ in
@@ -193,7 +197,7 @@ final class CameraController: NSObject, ObservableObject {
         URL(string: address.contains("://") ? address : "https://\(address)")?.host ?? ""
     }
 
-    private var baseURL: URL? {
+    var baseURL: URL? {
         let text = address.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, var comps = URLComponents(string: text.contains("://") ? text : "https://\(text)"), comps.host != nil else { return nil }
         comps.scheme = "https"
