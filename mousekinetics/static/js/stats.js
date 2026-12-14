@@ -1023,7 +1023,7 @@ function renderStats() {
   }
   $("statDataLead").textContent = open
     ? `A bevont alkalmakban még ${open} esemény nincs átnézve: ezek a program döntése szerint számítanak. Csak a bejelölt alkalmak kerülnek a számításba.`
-    : "Csak a bejelölt mérési alkalmak kerülnek a számításba, a projektben megadott sorrendben.";
+    : "Csak a bejelölt alkalmak számítanak, a projektbeli sorrendben.";
   // comparisons
   const cb = $("tblStatComps").tBodies[0];
   cb.innerHTML = "";

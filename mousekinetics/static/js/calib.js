@@ -109,7 +109,7 @@ async function measureLens() {
   try {
     const data = await (await api("/api/calib/lens", { method: "POST", body: JSON.stringify({ path: p }) })).json();
     renderCalib(data);
-    setStatus("stLens", "A lencseprofil elmentve. Az új bemérések és elemzések már ezzel számolnak.", "ok");
+    setStatus("stLens", "A lencseprofil elmentve.", "ok");
   } catch (err) {
     setStatus("stLens", err.message, "error");
   } finally {
