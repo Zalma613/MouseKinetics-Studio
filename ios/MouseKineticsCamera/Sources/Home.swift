@@ -18,13 +18,13 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     connectionCard
-                    Text("Felvétel indítása").font(.headline)
+                    Text("Felvétel indítása sablonnal").font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                         ForEach(profiles.profiles) { p in
                             Button { start(p) } label: { profileCard(p) }.buttonStyle(.plain)
                         }
                     }
-                    Button { nav.tab = .camera } label: { Label("Csak a kamera, profil nélkül", systemImage: "camera") }
+                    Button { nav.tab = .camera } label: { Label("Csak a kamera, sablon nélkül", systemImage: "camera") }
                         .buttonStyle(.bordered)
                     if let u = cam.uploadState { UploadCard(state: u) }
                     Text("Tovább").font(.headline).padding(.top, 4)
@@ -36,7 +36,7 @@ struct HomeView: View {
                 .padding(16)
             }
             .navigationTitle("MouseKinetics Studio")
-            .toolbar { Button { showProfiles = true } label: { Label("Profilok", systemImage: "slider.horizontal.3") } }
+            .toolbar { Button { showProfiles = true } label: { Label("Felvételi sablonok", systemImage: "slider.horizontal.3") } }
             .sheet(isPresented: $showProfiles) { ProfilesView() }
         }
         .navigationViewStyle(.stack)
@@ -94,7 +94,7 @@ struct ProfilesView: View {
     var body: some View {
         NavigationView {
             Form {
-                Section(footer: Text("A profil csak kamerabeállítást tárol (objektív, képsebesség, hang, rács). Állat- vagy kísérletadat nincs benne.")) {
+                Section(footer: Text("A sablon csak kamerabeállítást tárol (objektív, képsebesség, hang, rács). Állat- vagy kísérletadat nincs benne.")) {
                     ForEach($profiles.profiles) { $p in
                         VStack(alignment: .leading, spacing: 8) {
                             TextField("Név", text: $p.name).font(.headline)
@@ -114,12 +114,12 @@ struct ProfilesView: View {
                 }
                 Section {
                     Button {
-                        profiles.profiles.append(RecordingProfile(name: "Új profil", test: "", lens: cam.lens, fps: cam.fps, audio: cam.audioMode, grid: cam.showGrid, symbol: "video"))
-                    } label: { Label("Új profil a kamera mostani beállításából", systemImage: "plus") }
-                    Button("Alap profilok visszaállítása", role: .destructive) { profiles.resetToStandard() }
+                        profiles.profiles.append(RecordingProfile(name: "Új sablon", test: "", lens: cam.lens, fps: cam.fps, audio: cam.audioMode, grid: cam.showGrid, symbol: "video"))
+                    } label: { Label("Új sablon a kamera mostani beállításából", systemImage: "plus") }
+                    Button("Alap sablonok visszaállítása", role: .destructive) { profiles.resetToStandard() }
                 }
             }
-            .navigationTitle("Profilok")
+            .navigationTitle("Felvételi sablonok")
             .toolbar { Button("Kész") { dismiss() } }
         }
     }
