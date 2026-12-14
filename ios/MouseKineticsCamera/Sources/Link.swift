@@ -98,6 +98,7 @@ actor UploadJob {
                 let waiting = queue.count > 3 ? " · vár: \(queue.count) s" : ""
                 report(String(format: "Elküldve: %.1f MB", Double(sentBytes) / 1_048_576) + waiting, false)
             } catch {
+                report("A gép nem érhető el, újrapróbálom: " + connectionProblem(error), false)
                 try? await Task.sleep(nanoseconds: 1_000_000_000)  // Wi-Fi gap: keep the pieces and try again
             }
         }

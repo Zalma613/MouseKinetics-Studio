@@ -252,6 +252,20 @@ final class CameraController: NSObject, ObservableObject {
         connect()
     }
 
+    /// One plain HTTPS request to the computer, with the result in words.
+    func testConnection() {
+        guard let base = baseURL else { hint = "Előbb add meg a gép címét."; return }
+        hint = "Kapcsolat tesztelése: \(base.host ?? ""):\(base.port ?? 443)…"
+        var req = URLRequest(url: base.appendingPathComponent("api/record/phone-status"))
+        req.timeoutInterval = 8
+        urlSession.dataTask(with: req) { _, resp, error in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let text = error.map { "Nem érhető el: " + connectionProblem($0) }
+                ?? (code == 200 ? "A gép elérhető." : "A gép válaszolt, de hibával (HTTP \(code)).")
+            DispatchQueue.main.async { self.hint = text }
+        }.resume()
+    }
+
     func connect() {
         guard let base = baseURL, var comps = URLComponents(url: base.appendingPathComponent("api/record/phone-feed"), resolvingAgainstBaseURL: false) else {
             DispatchQueue.main.async { self.status = "Olvasd be a QR-kódot a gép Felvétel oldaláról" }
@@ -261,7 +275,18 @@ final class CameraController: NSObject, ObservableObject {
         let task = urlSession.webSocketTask(with: comps.url!)
         socket = task
         task.resume()
-        DispatchQueue.main.async { self.status = "Kapcsolódás…" }
+        // connected as soon as the computer answers a ping: it sends nothing of its own until pictures arrive,
+        // and pictures are only sent once connected
+        task.sendPing { [weak self] error in
+            guard error == nil, let self = self else { return }
+            DispatchQueue.main.async {
+                guard self.socket === task else { return }
+                self.retry = 0
+                self.connected = true
+                self.status = self.recording ? "Felvétel…" : "Kapcsolódva a géphez"
+            }
+        }
+        if retry == 0 { DispatchQueue.main.async { self.status = "Kapcsolódás…" } }  // a retry keeps the reason on screen
         receive(task)
     }
 
@@ -269,8 +294,8 @@ final class CameraController: NSObject, ObservableObject {
         task.receive { [weak self] result in
             guard let self = self, self.socket === task else { return }
             switch result {
-            case .failure:
-                DispatchQueue.main.async { self.connected = false; self.status = "Újracsatlakozás a géphez…" }
+            case .failure(let error):
+                DispatchQueue.main.async { self.connected = false; self.status = "Nem érhető el: " + connectionProblem(error) }
                 self.retry += 1
                 let delay = min(5.0, 0.5 + 0.5 * Double(self.retry))
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { if self.socket === task { self.socket = nil; self.connect() } }

@@ -50,7 +50,7 @@ struct CameraView: View {
             VStack(spacing: 6) {
                 HStack(spacing: 10) {
                     Circle().fill(cam.recording ? Color.red : (cam.connected ? Color.green : Color.gray)).frame(width: 12, height: 12)
-                    Text(cam.status).lineLimit(1)
+                    Text(cam.status).font(.callout).lineLimit(4)
                     Spacer()
                     Text(cam.tilt).monospacedDigit().foregroundColor(cam.tiltOff ? Color(red: 1, green: 0.7, blue: 0.7) : .white)
                     Button { showSettings.toggle() } label: { Image(systemName: "gearshape.fill") }.buttonStyle(.bordered)
@@ -89,6 +89,7 @@ struct CameraView: View {
                 Button("Kapcsolódás") { cam.setAddress(typed) }.buttonStyle(.bordered)
                 Button { cam.beginScan() } label: { Image(systemName: "qrcode.viewfinder") }.buttonStyle(.bordered)
             }
+            Button("Kapcsolat tesztelése") { cam.setAddress(typed); cam.testConnection() }.buttonStyle(.bordered)
             HStack {
                 Picker("Képsebesség", selection: $cam.fps) {
                     Text("30 fps").tag(30); Text("60 fps").tag(60); Text("120 fps").tag(120)
