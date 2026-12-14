@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.25
+- **iPhone app: new layout and an overview page (`ios/MouseKineticsCamera/`, `app.py`)**: three tabs. *Overview* shows everything in one place and refreshes every few seconds: the connection, the running recording and the picture check, the project and the computer's camera, the latest recordings (animal, test, session, time, size, status, sound, and the problems found by the check of the uploaded video), the analyses with their state and the latest Journal entries (new endpoint `/api/phone/overview`). *Camera* has large round buttons (lock focus and light, lamp, grid, save the set-up, settings) and a clear card with a QR button while there is no connection; the settings (address, QR, connection test, frame rate, sound) are on their own sheet. *Journal* is unchanged. The camera and the connection start with the app, whichever tab is open
+
 ## v1.10.24
 - **iPhone app connects over a VPN address too (`ios/MouseKineticsCamera/`)**: iOS refused the computer's self-signed certificate on addresses it does not count as local network (for example a VPN address), so the app never got through. The app now allows this, and still trusts only the computer whose address was typed or scanned. It also no longer waits for a message from the computer before it counts itself connected and starts sending the picture (the computer only answers once pictures arrive, so the two could wait for each other). The status line says why the computer cannot be reached, and a new *Kapcsolat tesztelése* button in the settings checks it on demand
 
