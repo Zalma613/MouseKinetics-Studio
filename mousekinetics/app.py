@@ -20,7 +20,13 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from . import __version__
-from .core import audit, dialogs
+from .api.audit import AuditApi
+from .api.context import AppContext
+from .api.dialogs import DialogApi
+from .api.journal import JournalApi
+from .api.pages import PagesApi
+from .api.prep import PrepApi
+from .core import audit
 from .core import backup as bk
 from .core import integrity
 from .core import settings as ana_settings
@@ -36,8 +42,7 @@ from .core.animals import (
 )
 from .core.animals import status as animal_status
 from .core.animals import status_text as animal_status_text
-from .core.device import detect_device
-from .core.naming import RecordingName, clean_part, parse_filename
+from .core.naming import clean_part, parse_filename
 from .core.project import (
     ANIMALS_FILE,
     CALIB_DIR,
@@ -63,8 +68,7 @@ from .modules.calib import calibrate as calib
 from .modules.calib import lens as lens_mod
 from .modules.export import export as ex_mod
 from .modules.journal import journal as jr
-from .modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
-from .modules.prep.qr_cards import Card, card_svg, id_cards_pdf
+from .modules.prep.qr_cards import Card
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
 from .modules.review import agreement, ai_verdict, local_model, pose_ai, pose_train, review, thresholds
@@ -81,9 +85,13 @@ app = FastAPI(title="MouseKinetics Studio", version=__version__)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.mount("/brand", StaticFiles(directory=str(BRAND_DIR)), name="brand")
 
-_LOCK = threading.Lock()
-_STATE: dict[str, Any] = {"project": None}
-_DEVICE: dict[str, str] = {}
+_CTX = AppContext()
+_LOCK = _CTX.lock
+_STATE = _CTX.state  # the open project; the tests reset it through this name
+_DEVICE = _CTX.device
+
+for _area in (PagesApi(_CTX, STATIC_DIR), PrepApi(_CTX), DialogApi(_CTX), JournalApi(_CTX), AuditApi(_CTX)):
+    app.include_router(_area.router)
 _SHUTDOWN_CB: Optional[Callable[[], None]] = None
 
 
@@ -101,9 +109,7 @@ def _trigger_shutdown() -> None:
 _UPDATER = upd_mod.UpdateManager(current_version=__version__, on_shutdown=_trigger_shutdown)
 
 
-def _current_project() -> Optional[Project]:
-    with _LOCK:
-        return _STATE["project"]
+_current_project = _CTX.current_project
 
 
 _BACKUP = bk.BackupService(_current_project, busy=lambda: _JOBS.busy())
@@ -124,25 +130,14 @@ async def _backup_after_changes(request: Request, call_next):
     return response
 
 
-def _project() -> Project:
-    with _LOCK:
-        p = _STATE["project"]
-    if p is None:
-        raise HTTPException(status_code=409, detail="Nincs megnyitott projekt")
-    return p
+_project = _CTX.project
+_session_or_400 = _CTX.session_or_400
+_bad = _CTX.bad
 
 
 def _project_json(p: Project) -> dict[str, Any]:
     cols, rows = p.animals()
     return {**p.to_json(), "folder": str(p.folder), "animal_columns": cols, "animals": rows, "included": len(included(rows))}
-
-
-def _bad(exc: Exception) -> HTTPException:
-    msg = str(exc)
-    return HTTPException(status_code=400, detail=msg[:1].upper() + msg[1:])
-
-
-_ASSET_REF = re.compile(r'((?:href|src)="/static/[^"?]+\.(?:css|js))"')
 
 
 @app.middleware("http")
@@ -156,53 +151,6 @@ async def _revalidate_ui_files(request: Request, call_next):
     if request.url.path.startswith("/static/") and "cache-control" not in response.headers:
         response.headers["Cache-Control"] = "no-cache"
     return response
-
-
-@app.get("/")
-def index() -> Response:
-    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    html = _ASSET_REF.sub(lambda m: f'{m.group(1)}?v={__version__}"', html)  # a new version means new file URLs
-    return Response(content=html, media_type="text/html", headers={"Cache-Control": "no-cache"})
-
-
-@app.get("/telefon")
-def phone_page() -> Response:
-    """Camera-only page for a phone: it films and uploads what the computer asks for, nothing else."""
-    html = (STATIC_DIR / "telefon.html").read_text(encoding="utf-8").replace("__VERSION__", __version__)
-    return Response(content=html, media_type="text/html", headers={"Cache-Control": "no-cache"})
-
-
-@app.get("/favicon.ico")
-def favicon() -> FileResponse:
-    return FileResponse(STATIC_DIR / "favicon.ico")
-
-
-@app.get("/manifest.webmanifest")
-def pwa_manifest() -> FileResponse:
-    return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
-
-
-@app.get("/telefon.webmanifest")
-def phone_manifest() -> FileResponse:
-    """Own manifest: the phone page installs as its own app (icon on the home screen, no browser bars)."""
-    return FileResponse(STATIC_DIR / "telefon.webmanifest", media_type="application/manifest+json")
-
-
-@app.get("/sw.js")
-def pwa_service_worker() -> Response:
-    return Response(
-        content=(STATIC_DIR / "sw.js").read_text(encoding="utf-8"),
-        media_type="application/javascript",
-        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
-    )
-
-
-@app.get("/api/health")
-def health() -> dict[str, Any]:
-    if not _DEVICE:
-        _DEVICE.update(detect_device())
-    return {"status": "ok", "version": __version__, "device": _DEVICE, "aruco_dictionaries": list(DICTIONARIES),
-            "aruco_presets": PRESETS, "today": dt.date.today().isoformat()}
 
 
 # ------------------------------------------------------------------------------------- updater
@@ -232,62 +180,6 @@ def update_install() -> dict[str, Any]:
         return _UPDATER.start_install()
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-def _tls_listening(port: int) -> bool:
-    import socket  # noqa: PLC0415
-
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-            return True
-    except OSError:
-        return False
-
-
-@app.get("/api/network/info")
-def network_info(request: Request) -> dict[str, Any]:
-    from . import launcher  # noqa: PLC0415
-
-    lan_enabled = bool(ana_settings.load().get("lan_access", False))
-    ip = launcher.detect_lan_ip()
-    port = int(request.url.port or 8010)
-    tls_port = port + 1
-    https_url = ""
-    if request.url.scheme == "https":  # asked through the HTTPS port itself
-        tls_port, port = port, port - 1
-        https_url = f"https://{ip}:{tls_port}/" if ip else ""
-    elif lan_enabled and ip and _tls_listening(tls_port):
-        https_url = f"https://{ip}:{tls_port}/"
-    return {
-        "lan_enabled": lan_enabled,
-        "lan_ip": ip,
-        "port": port,
-        "https_url": https_url,
-        "phone_url": f"{https_url}telefon" if https_url else "",
-        "lan_url": f"http://{ip}:{port}/" if ip else "",
-        "local_url": f"http://127.0.0.1:{port}/",
-    }
-
-
-@app.get("/api/network/qr.svg")
-def network_qr(request: Request, target: str = "") -> Response:
-    info = network_info(request)
-    url = info["phone_url"] if target == "phone" else (info["lan_url"] or info["local_url"])
-    target = url or " "
-    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"></svg>'
-    if not url:
-        return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
-    try:
-        import segno  # noqa: PLC0415
-
-        buf = io.BytesIO()
-        segno.make(target, error="m", micro=False).save(
-            buf, kind="svg", scale=4, border=2, dark="#111111", light="#ffffff", omitsize=True,
-        )
-        svg = buf.getvalue().decode("utf-8")
-    except Exception:  # noqa: BLE001
-        pass
-    return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
 # ------------------------------------------------------------------------------------- project
@@ -638,109 +530,6 @@ def animals_template(groups: int = 2, per_group: int = 5) -> Response:
 
 
 # --------------------------------------------------------------------------------- preparation
-def _session_or_400(p: Project, key: str):
-    s = p.session(key)
-    if s is None:
-        raise HTTPException(status_code=400, detail=f"Nincs ilyen mérési alkalom: {key}")
-    return s
-
-
-class CardsReq(BaseModel):
-    test: str
-    session: str
-    animals: Optional[list[str]] = None  # None = every included animal
-    copies: int = Field(default=1, ge=1, le=5)
-    size: str = "compact"
-
-
-@app.post("/api/prep/idcards.pdf")
-def prep_idcards(req: CardsReq) -> Response:
-    p = _project()
-    s = _session_or_400(p, req.session)
-    _, rows = p.animals()
-    rows = included(rows)
-    if req.animals is not None:
-        wanted = {a.strip().upper() for a in req.animals}
-        rows = [r for r in rows if r["Egyed_ID"].upper() in wanted]
-    date = s.date or dt.date.today().isoformat()
-    if req.animals is None:  # the whole set: only animals that are in the experiment on the session's day
-        rows = [r for r in rows if active_on(r, date)]
-    cards = [Card(animal=r["Egyed_ID"], group=r.get("Csoport", ""), test=clean_part(req.test), time=s.key,
-                  round=p.code, date=date, time_label=s.name) for r in rows for _ in range(req.copies)]
-    try:
-        pdf = id_cards_pdf(cards, title=f"ID-kártyák · {p.name}", size=req.size)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    fname = f"id_kartyak_{p.code}_{clean_part(req.test)}_{s.key}.pdf"
-    return Response(content=pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{fname}"'})
-
-
-class ArucoReq(BaseModel):
-    preset: Optional[str] = None
-    ids: Optional[list[int]] = None
-    dictionary: str = "DICT_4X4_50"
-    size_mm: float = 25.0
-    quiet_mm: float = 5.0
-
-
-@app.post("/api/prep/aruco.pdf")
-def prep_aruco(req: ArucoReq) -> Response:
-    if req.ids:
-        ids, title = req.ids, "ArUco markers"
-    elif req.preset in PRESETS:
-        ids, title = PRESETS[req.preset]["ids"], f"ArUco markers – {PRESETS[req.preset]['pdf_label']}"
-    else:
-        raise HTTPException(status_code=400, detail="Válassz készletet, vagy adj meg azonosítókat")
-    try:
-        pdf = aruco_sheet_pdf(ids, req.dictionary, req.size_mm, req.quiet_mm, title=title)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    return Response(content=pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="aruco_{req.preset or "custom"}_{req.size_mm:g}mm.pdf"'})
-
-
-class NameReq(BaseModel):
-    test: str
-    session: str
-    animal: str
-    trial: int = Field(default=1, ge=1, le=99)
-    ext: str = "MOV"
-
-
-@app.post("/api/prep/filename")
-def prep_filename(req: NameReq) -> dict[str, Any]:
-    p = _project()
-    s = _session_or_400(p, req.session)
-    try:
-        name = RecordingName(p.code, req.test, s.key, req.animal, req.trial, req.ext).filename()
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    return {"filename": name, "parsed": parse_filename(name).__dict__}
-
-
-@app.get("/api/prep/card-preview.svg")
-def prep_card_preview(animal: str = "A1", group: str = "", test: str = "", session: str = "") -> Response:
-    p = _STATE.get("project")
-    code = p.code if p else "EXP1"
-    s = p.session(session) if (p and session) else None
-    date = s.date if (s and s.date) else dt.date.today().isoformat()
-    svg = card_svg(Card(animal=animal[:24] or "A1", group=group[:40], test=clean_part(test),
-                        time=s.key if s else clean_part(session), round=code, date=date,
-                        time_label=s.name if s else session))
-    return Response(content=svg, media_type="image/svg+xml")
-
-
-@app.get("/api/prep/aruco-preview.svg")
-def prep_aruco_preview(marker_id: int = 0, dictionary: str = "DICT_4X4_50") -> Response:
-    if dictionary not in DICTIONARIES:
-        raise HTTPException(status_code=400, detail="Ismeretlen szótár")
-    try:
-        svg = marker_svg(dictionary, marker_id)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    return Response(content=svg, media_type="image/svg+xml")
-
-
 # --------------------------------------------------------------------------------------- backup
 @app.get("/api/backup")
 def backup_state() -> dict[str, Any]:
@@ -812,23 +601,6 @@ def backup_restore(req: RestoreReq) -> dict[str, Any]:
     audit.log(p.folder, "visszaallitas", {"from": Path(req.backup).name, "files": n})
     _start_backup()
     return {"project": _project_json(p), "files": n}
-
-
-# -------------------------------------------------------------------------------------- dialogs
-class DialogReq(BaseModel):
-    kind: str = "folder"  # folder | file
-    title: str = ""
-    extensions: list[str] = Field(default_factory=list)
-
-
-@app.post("/api/dialog")
-def native_dialog(req: DialogReq) -> dict[str, Any]:
-    """Native folder / file picker (the browser cannot hand over a full local path)."""
-    try:
-        path = dialogs.choose(req.kind, req.title, req.extensions)
-    except (ValueError, RuntimeError, OSError) as exc:
-        raise _bad(exc) from exc
-    return {"path": path}
 
 
 # ----------------------------------------------------------------------------------- calibration
@@ -2614,130 +2386,6 @@ def stats_file(name: str) -> FileResponse:
     media = {".png": "image/png", ".pdf": "application/pdf", ".csv": "text/csv"}.get(f.suffix.lower(), "application/octet-stream")
     disp = "inline" if f.suffix.lower() in (".png", ".pdf") else "attachment"
     return FileResponse(f, media_type=media, filename=f.name, content_disposition_type=disp)
-
-
-# ------------------------------------------------------------------------------------- journal
-def _journal_json(p: Project) -> dict[str, Any]:
-    return {"quantities": jr.load_quantities(p), "animals": jr.animals(p), "dates": jr.dates(p)}
-
-
-@app.get("/api/journal")
-def journal_state() -> dict[str, Any]:
-    return _journal_json(_project())
-
-
-class Quantity(BaseModel):
-    key: str = ""
-    name: str
-    unit: str = ""
-    min: Optional[float] = None
-    max: Optional[float] = None
-    change_pct: Optional[float] = None
-
-
-class QuantitiesReq(BaseModel):
-    quantities: list[Quantity] = Field(max_length=30)
-
-
-@app.put("/api/journal/quantities")
-def journal_quantities(req: QuantitiesReq) -> dict[str, Any]:
-    p = _project()
-    try:
-        jr.save_quantities(p, [q.model_dump() for q in req.quantities])
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    return _journal_json(p)
-
-
-@app.get("/api/journal/day")
-def journal_day(date: str) -> dict[str, Any]:
-    try:
-        return jr.day(_project(), date)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-
-
-class DayReq(BaseModel):
-    date: str
-    values: dict[str, dict[str, Optional[str]]] = Field(default_factory=dict)
-    recorder: str = ""
-
-
-@app.put("/api/journal/day")
-def journal_save(req: DayReq) -> dict[str, Any]:
-    p = _project()
-    try:
-        d = jr.save_day(p, req.date, req.values, req.recorder)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    audit.log(p.folder, "naplo", {"date": d["date"], "cells": sum(len(v) for v in d["values"].values())},
-              who=req.recorder, key=d["date"])
-    return d
-
-
-class ParseReq(BaseModel):
-    text: str = Field(max_length=500)
-
-
-@app.post("/api/journal/parse")
-def journal_parse(req: ParseReq) -> dict[str, Any]:
-    """Understands a dictated line ("13-as állat 14,34 érték, 20 tömeg"); saves nothing."""
-    return jr.parse_dictation(_project(), req.text)
-
-
-@app.get("/api/journal/series")
-def journal_series(q: str) -> dict[str, Any]:
-    try:
-        return jr.series(_project(), q)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-
-
-@app.get("/api/journal/export.csv")
-def journal_export() -> Response:
-    p = _project()
-    return Response(content=jr.export_wide(p).encode("utf-8"), media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{clean_part(p.code) or "projekt"}_naplo.csv"'})
-
-
-# ------------------------------------------------------------------------------------- audit log
-@app.get("/api/audit")
-def audit_state() -> dict[str, Any]:
-    p = _project()
-    ev = audit.read(p.folder)
-    rows = [{"time": e.get("time", ""), "first_time": e.get("first_time", ""), "action": e.get("action", ""),
-             "label": audit.ACTIONS.get(e.get("action", ""), e.get("action", "")), "who": e.get("who", ""),
-             "studio": e.get("studio", ""), "engine": e.get("engine", ""), "text": audit.summary_text(e), "details": e.get("details", {})}
-            for e in reversed(ev)]
-    return {"events": rows, "user_name": str(ana_settings.load().get("user_name") or ""), "default_user": audit.user_name(),
-            "environment": audit.environment(), "actions": audit.ACTIONS}
-
-
-class UserReq(BaseModel):
-    name: str = Field(default="", max_length=60)
-
-
-@app.put("/api/audit/user")
-def audit_user(req: UserReq) -> dict[str, Any]:
-    ana_settings.save({"user_name": req.name.strip()})
-    return {"user_name": req.name.strip(), "default_user": audit.user_name()}
-
-
-@app.get("/api/audit/methods")
-def audit_methods(lang: str = "en") -> dict[str, Any]:
-    return {"text": audit.methods_text(_project().folder, "hu" if lang == "hu" else "en")}
-
-
-@app.get("/api/audit/export.csv")
-def audit_export() -> Response:
-    p = _project()
-    lines = ["Ido;Muvelet;Ki;Studio;Motor;Osszefoglalo;Reszletek"]
-    for e in audit.read(p.folder):
-        cells = [e.get("time", ""), audit.ACTIONS.get(e.get("action", ""), e.get("action", "")), e.get("who", ""), e.get("studio", ""),
-                 e.get("engine", ""), audit.summary_text(e), json.dumps(e.get("details", {}), ensure_ascii=False)]
-        lines.append(";".join('"' + str(c).replace('"', '""') + '"' for c in cells))
-    return Response(content=("﻿" + "\n".join(lines) + "\n").encode("utf-8"), media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{clean_part(p.code) or "projekt"}_jegyzokonyv.csv"'})
 
 
 # ------------------------------------------------------------------------------------- export
