@@ -168,10 +168,10 @@ class JobRunner:
         self.lock = threading.Lock()
         self.jobs: list[Job] = []
         self._next = 1
-        self._proc: Optional[subprocess.Popen] = None
+        self._procs: dict[int, subprocess.Popen] = {}  # running job id -> its engine process
         self._cancel: set[int] = set()
-        self._thread: Optional[threading.Thread] = None
-        self._running = False  # the worker is (still) taking jobs; set and cleared under the lock
+        self._threads: dict[int, threading.Thread] = {}  # running job id -> its worker
+        self.max_parallel = 1  # engine jobs at once; the sound-only (beep) analysis always has a lane of its own
         self.engine: Optional[Engine] = None
 
     def submit(self, engine: Engine, kind: str, test: str, session: str, videos: list[dict[str, Any]], out_dir: Path,
@@ -181,13 +181,32 @@ class JobRunner:
             self._next += 1
             self.jobs.append(job)
             self.engine = engine
-            # not is_alive(): a worker that has just found the queue empty is still alive for a moment, and the
-            # job queued in that moment would wait forever
-            if not self._running:
-                self._running = True
-                self._thread = threading.Thread(target=self._worker, daemon=True)
-                self._thread.start()
+            self._start_ready()
         return job
+
+    def set_parallel(self, n: int) -> None:
+        with self.lock:
+            self.max_parallel = max(1, min(4, int(n)))
+            self._start_ready()
+
+    def _start_ready(self) -> None:
+        """Start the queued jobs that may run now. Called with the lock held.
+
+        A job waits while another one writes into the same result folder, the engine jobs are limited to
+        ``max_parallel`` (they share the GPU), and the beep analysis (sound only, light on the CPU) may run next to them."""
+        while True:
+            running = [j for j in self.jobs if j.state == "fut" or j.id in self._threads]
+            engine_n = sum(1 for j in running if j.kind != "hotpad-hang")
+            beep_n = len(running) - engine_n
+            busy_dirs = {j.out_dir for j in running}
+            job = next((j for j in self.jobs if j.state == "sorban" and j.id not in self._threads and j.out_dir not in busy_dirs
+                        and ((beep_n < 1) if j.kind == "hotpad-hang" else (engine_n < self.max_parallel))), None)
+            if job is None:
+                return
+            job.state, job.started = "fut", time.time()
+            t = threading.Thread(target=self._worker, args=(job,), daemon=True)
+            self._threads[job.id] = t
+            t.start()
 
     def active_dirs(self) -> set[Path]:
         with self.lock:
@@ -200,8 +219,8 @@ class JobRunner:
                     self._cancel.add(j.id)
                     if j.state == "sorban":
                         j.state, j.message = "leállítva", "Elindítás előtt leállítva."
-            proc = self._proc
-        if proc is not None and any(j.state == "fut" and j.id in self._cancel for j in self.jobs):
+            procs = [self._procs[j.id] for j in self.jobs if j.state == "fut" and j.id in self._cancel and j.id in self._procs]
+        for proc in procs:
             self._kill(proc)
 
     @staticmethod
@@ -222,32 +241,35 @@ class JobRunner:
 
     def status(self) -> dict[str, Any]:
         with self.lock:
-            return {"busy": any(j.state in ("sorban", "fut") for j in self.jobs),
+            return {"busy": any(j.state in ("sorban", "fut") for j in self.jobs), "parallel": self.max_parallel,
                     "jobs": [j.to_json() for j in reversed(self.jobs[-30:])]}
 
     def wait(self, timeout: float = 60.0) -> bool:
-        t = self._thread
-        if t is not None:
-            t.join(timeout)
+        deadline = time.time() + timeout
+        while self.busy() and time.time() < deadline:
+            with self.lock:
+                threads = list(self._threads.values())
+            if not threads:
+                time.sleep(0.05)
+                continue
+            for t in threads:
+                t.join(max(0.0, min(0.2, deadline - time.time())))
         return not self.busy()
 
     # ------------------------------------------------------------------ worker
-    def _worker(self) -> None:
-        while True:
+    def _worker(self, job: Job) -> None:
+        try:
+            self._run(job)
+        except Exception as exc:  # noqa: BLE001 - one broken job must not leave the queue "busy" for ever
             with self.lock:
-                job = next((j for j in self.jobs if j.state == "sorban"), None)
-                if job is None:
-                    self._running = False
-                    return
-                job.state, job.started = "fut", time.time()
-            try:
-                self._run(job)
-            except Exception as exc:  # noqa: BLE001 - one broken job must not leave the queue "busy" for ever
-                with self.lock:
-                    self._proc = None
-                    finished = job.state not in ("sorban", "fut")
-                if not finished:
-                    self._end(job, "hiba", f"Váratlan hiba: {exc}")
+                self._procs.pop(job.id, None)
+                finished = job.state not in ("sorban", "fut")
+            if not finished:
+                self._end(job, "hiba", f"Váratlan hiba: {exc}")
+        finally:
+            with self.lock:
+                self._threads.pop(job.id, None)
+                self._start_ready()  # the next waiting job may start now
 
     def _cancelled(self, job: Job) -> bool:
         with self.lock:
@@ -325,7 +347,7 @@ class JobRunner:
                     self._end(job, "hiba", f"Nem indult el: {exc}")
                     return
                 with self.lock:
-                    self._proc = proc
+                    self._procs[job.id] = proc
                     job.message = f"{label or str(len(names)) + ' videó'} elemzése…"
                 if self._cancelled(job):  # cancel() came between the check above and the process start
                     self._kill(proc)
@@ -338,7 +360,7 @@ class JobRunner:
                 proc.stdout.close()  # type: ignore[union-attr]
                 rc = proc.wait()
                 with self.lock:
-                    self._proc = None
+                    self._procs.pop(job.id, None)
                     cancelled = job.id in self._cancel
                 if rc != 0 or cancelled:
                     break

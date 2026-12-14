@@ -116,32 +116,64 @@ class TestJobQueue(_Tmp):
             self.assertTrue(r.wait(10))
         self.assertEqual(job2.state, "kész")
 
-    def test_job_queued_while_the_worker_is_finishing_still_runs(self) -> None:
+    def test_job_queued_while_another_one_is_finishing_still_runs(self) -> None:
         r = jobs_mod.JobRunner()
-        gate = threading.Event()
-        real_worker = r._worker
-
-        def slow_exit() -> None:
-            real_worker()
-            gate.wait(5)  # the thread is still alive after it gave up the queue
-
-        r._worker = slow_exit  # type: ignore[method-assign]
+        out = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0"
         with mock.patch.object(jobs_mod.subprocess, "Popen", side_effect=lambda *a, **k: _FakeProc()):
-            out = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0"
             j1 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
-            for _ in range(200):
-                if j1.state == "kész":
-                    break
-                time.sleep(0.02)
-            time.sleep(0.1)
-            self.assertTrue(r._thread.is_alive())
             j2 = r.submit(self._engine(), "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
-            gate.set()
-            for _ in range(200):
-                if j2.state == "kész":
-                    break
-                time.sleep(0.02)
+            self.assertTrue(r.wait(10))
+        self.assertEqual((j1.state, j2.state), ("kész", "kész"))
+
+    def _gated_runner(self, gate: threading.Event, started: list) -> jobs_mod.JobRunner:
+        r = jobs_mod.JobRunner()
+
+        def run(job):  # noqa: ANN001, ANN202
+            started.append(job.id)
+            gate.wait(5)
+            r._end(job, "kész", "")
+
+        r._run = run  # type: ignore[method-assign]
+        return r
+
+    def _wait_started(self, started: list, n: int) -> None:
+        for _ in range(200):
+            if len(started) >= n:
+                return
+            time.sleep(0.01)
+
+    def test_engine_jobs_run_one_at_a_time_by_default_but_beep_job_has_its_own_lane(self) -> None:
+        gate, started = threading.Event(), []
+        r = self._gated_runner(gate, started)
+        base = self.tmp / "p" / "eredmenyek"
+        e = self._engine()
+        j1 = r.submit(e, "hotpad", "hotpad", "t0", [self._video()], base / "a", _NO_CFR)
+        j2 = r.submit(e, "hotpad", "hotpad", "t1", [self._video()], base / "b", _NO_CFR)
+        j3 = r.submit(e, "hotpad-hang", "hotpad", "t2", [self._video()], base / "c", _NO_CFR)
+        self._wait_started(started, 2)
+        time.sleep(0.1)
+        self.assertEqual(sorted(started), [j1.id, j3.id])  # j2 waits for j1
+        self.assertEqual(j2.state, "sorban")
+        gate.set()
+        self.assertTrue(r.wait(10))
         self.assertEqual(j2.state, "kész")
+
+    def test_parallel_setting_and_same_result_folder_wait(self) -> None:
+        gate, started = threading.Event(), []
+        r = self._gated_runner(gate, started)
+        r.set_parallel(2)
+        base = self.tmp / "p" / "eredmenyek"
+        e = self._engine()
+        j1 = r.submit(e, "hotpad", "hotpad", "t0", [self._video()], base / "a", _NO_CFR)
+        j2 = r.submit(e, "hotpad", "hotpad", "t1", [self._video()], base / "b", _NO_CFR)
+        j3 = r.submit(e, "hotpad", "hotpad", "t0", [self._video()], base / "a", _NO_CFR)  # same folder as j1
+        self._wait_started(started, 2)
+        time.sleep(0.1)
+        self.assertEqual(sorted(started), [j1.id, j2.id])
+        self.assertEqual(j3.state, "sorban")
+        gate.set()
+        self.assertTrue(r.wait(10))
+        self.assertEqual(j3.state, "kész")
 
     def test_cancel_while_looking_for_calibrations_starts_no_process(self) -> None:
         r = jobs_mod.JobRunner()
@@ -164,13 +196,9 @@ class TestJobQueue(_Tmp):
         seen = []
         with mock.patch.object(jobs_mod.subprocess, "Popen", side_effect=lambda cmd, **k: seen.append(cmd[0]) or _FakeProc()):
             out = self.tmp / "p" / "eredmenyek" / "hotpad" / "t0"
-            with r.lock:  # both queued before the worker takes the first
-                r._running = True
-            r.submit(e1, "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
+            r.submit(e1, "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)  # same folder: one after the other
             r.submit(e2, "hotpad", "hotpad", "t0", [self._video()], out, _NO_CFR)
-            with r.lock:
-                r._running = False
-            r._worker()
+            self.assertTrue(r.wait(10))
         self.assertEqual(seen, [sys.executable, "masik-python"])
 
 

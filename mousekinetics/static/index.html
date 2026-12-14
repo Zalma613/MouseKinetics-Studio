@@ -667,6 +667,7 @@
               <div>
                 <p class="hint" id="phoneUrl"></p>
                 <p class="status" id="phoneState" role="status"></p>
+                <ul class="hint phone-checks hidden" id="lstPhoneChecks" aria-label="A telefonról érkezett felvételek ellenőrzése"></ul>
                 <div class="actions"><button class="btn btn-primary" type="button" id="btnUsePhoneCam" disabled>Telefon használata kameraként</button></div>
               </div>
             </div>
@@ -1120,6 +1121,11 @@
               <div class="field">
                 <label><input type="checkbox" id="chkCfr" checked> Változó képkockasebesség javítása</label>
                 <span class="hint">Ingadozó képkockasebességnél az elemzés egy állandó sebességű másolaton fut, így az idők pontosak maradnak. Az eredeti nem változik.</span>
+              </div>
+              <div class="field">
+                <label for="selParallel">Egyszerre futó elemzések</label>
+                <select id="selParallel"><option value="1">1 (egymás után)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
+                <span class="hint">Több ülés vagy teszt elemzése egyszerre fut, ha a gép bírja (videókártyán 1–2 ajánlott). Ugyanannak az ülésnek a mappájába írók sorban mennek. A csippanás-elemzés (hang) mindig külön sávon fut.</span>
               </div>
             </div>
             <details class="sub-fold hidden" id="foldBeepOpts" style="margin-top: var(--s3)">

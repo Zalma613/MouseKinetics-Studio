@@ -181,6 +181,12 @@ def pwa_manifest() -> FileResponse:
     return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
 
 
+@app.get("/telefon.webmanifest")
+def phone_manifest() -> FileResponse:
+    """Own manifest: the phone page installs as its own app (icon on the home screen, no browser bars)."""
+    return FileResponse(STATIC_DIR / "telefon.webmanifest", media_type="application/manifest+json")
+
+
 @app.get("/sw.js")
 def pwa_service_worker() -> Response:
     return Response(
@@ -1058,12 +1064,27 @@ async def record_phone_feed(ws: WebSocket) -> None:
             for cmd in _PHONE.take_commands():
                 await ws.send_json(cmd)
 
+    async def send_quality() -> None:
+        """The same image checks the computer shows, sent back so they are visible where the camera is."""
+        while True:
+            await asyncio.sleep(0.6)
+            try:
+                q = await asyncio.to_thread(_PHONE.check_view)
+            except Exception:  # noqa: BLE001 - a failed check must never stop the picture
+                continue
+            if q:
+                await ws.send_json({"quality": {"state": q["state"], "checks": q["checks"]}})
+
     sender = asyncio.create_task(send_commands())
+    checker = asyncio.create_task(send_quality())
     try:
         while True:
             msg = await ws.receive()
             if msg.get("type") == "websocket.disconnect":
                 break
+            if msg.get("text") == "reference":  # the phone's "remember this set-up" button
+                await asyncio.to_thread(_PHONE.save_reference)
+                continue
             data = msg.get("bytes")
             if data and len(data) > 4:
                 seq = int.from_bytes(data[:4], "big")  # numbered by the phone, so late frames can be dropped
@@ -1072,11 +1093,60 @@ async def record_phone_feed(ws: WebSocket) -> None:
         pass
     finally:
         sender.cancel()
+        checker.cancel()
+
+
+_PHONE_CHECKS: list[dict[str, Any]] = []  # newest first: the check of each video the phone uploaded
 
 
 @app.get("/api/record/phone-status")
 def record_phone_status() -> dict[str, Any]:
-    return {"connected": _PHONE.connected, "width": _PHONE.width, "height": _PHONE.height, "fps": _PHONE.fps if _PHONE.connected else 0}
+    return {"connected": _PHONE.connected, "width": _PHONE.width, "height": _PHONE.height, "fps": _PHONE.fps if _PHONE.connected else 0,
+            "checks": _PHONE_CHECKS[:5]}
+
+
+def _after_phone_upload(p: Project, dest: Path, meta: dict[str, Any], test: str, session: str, animal: str) -> None:
+    """Right after a phone video is saved: check the file itself and queue its analysis when automatic analysis is on."""
+    from .modules.record import preflight  # noqa: PLC0415
+
+    test = str(meta.get("test") or test)
+    session = str(meta.get("session") or session)
+    animal = str(meta.get("animal") or animal)
+    r = _REC["recorder"]
+    try:
+        res = preflight.check(dest, want_audio=test == "hotpad", want_fps=0.0)
+    except Exception as exc:  # noqa: BLE001 - the check is a courtesy
+        res = {"file": dest.name, "problems": [f"Az ellenőrzés nem sikerült: {exc}"]}
+    res.update({"animal": animal, "test": test, "session": session, "time": dt.datetime.now().isoformat(timespec="seconds")})
+    if r is not None and r.settings.auto_analyze and not any("nem olvasható" in x for x in res.get("problems", [])):
+        try:
+            res["analysis"] = _queue_auto_analysis(p, dest, test, session, animal, bool(r.settings.moving_camera))
+        except Exception as exc:  # noqa: BLE001
+            res["analysis"] = f"nem indult: {exc}"
+    _PHONE_CHECKS.insert(0, res)
+    del _PHONE_CHECKS[20:]
+    audit.log(p.folder, "telefon_ellenorzes", {k: res.get(k) for k in ("file", "frames", "fps_real", "audio", "vfr", "problems", "analysis")})
+
+
+def _queue_auto_analysis(p: Project, path: Path, test: str, session: str, animal: str, moving: bool) -> str:
+    """Queue the analysis of a freshly saved recording; returns a short note ('' = nothing queued)."""
+    cur_eng = ana_engine.find_engine()
+    if cur_eng is None or _missing(cur_eng.python):
+        return "elemző csomagok hiányoznak"
+    if test not in ana_inv.KINDS:
+        return ""
+    kind = "hotpad" if test == "hotpad" else ("letra-mozgo" if moving else "letra")
+    if kind not in [k for k, _ in ana_inv.KINDS[test]]:
+        kind = ana_inv.KINDS[test][0][0]
+    known = {str(Path(i["path"]).resolve()): i for i in ana_inv.scan(p)}
+    item = known.get(str(path.resolve())) or {
+        "path": str(path), "name": path.name, "test": test, "session": session, "animal": animal, "trial": 1, "status": "új",
+    }
+    job = _JOBS.submit(
+        cur_eng, kind, test, session, [item], ana_inv.out_dir(p, test, session),
+        {"runs": 3, "gate_cm": 60.0, "cutoff_s": 30.0, "score_cap_s": 20.0},
+    )
+    return f"#{job.id} {animal} ({kind})"
 
 
 def _release_camera() -> None:
@@ -1141,27 +1211,9 @@ def record_camera_start(req: CameraReq) -> dict[str, Any]:
         return {"exists": True, "active": active_on(row, dt.date.today().isoformat()), "text": animal_status_text(row)}
 
     def on_saved(rec_obj: rec.Recording, path: Path) -> str:
-        cur_eng = ana_engine.find_engine()
-        if cur_eng is None or _missing(cur_eng.python):
-            return "elemző csomagok hiányoznak"
-        test = rec_obj.test
-        if test not in ana_inv.KINDS:
-            return ""
         cur_rec = _REC["recorder"]
-        is_mov = bool(cur_rec and cur_rec.settings.moving_camera)
-        kind = "hotpad" if test == "hotpad" else ("letra-mozgo" if is_mov else "letra")
-        if kind not in [k for k, _ in ana_inv.KINDS[test]]:
-            kind = ana_inv.KINDS[test][0][0]
-        known = {str(Path(i["path"]).resolve()): i for i in ana_inv.scan(p)}
-        item = known.get(str(path.resolve())) or {
-            "path": str(path), "name": path.name, "test": test, "session": rec_obj.session,
-            "animal": rec_obj.animal, "trial": 1, "status": "új",
-        }
-        job = _JOBS.submit(
-            cur_eng, kind, test, rec_obj.session, [item], ana_inv.out_dir(p, test, rec_obj.session),
-            {"runs": 3, "gate_cm": 60.0, "cutoff_s": 30.0, "score_cap_s": 20.0},
-        )
-        return f"#{job.id} {rec_obj.animal} ({kind})"
+        return _queue_auto_analysis(p, path, rec_obj.test, rec_obj.session, rec_obj.animal,
+                                    bool(cur_rec and cur_rec.settings.moving_camera))
 
     settings = rec.RecSettings(
         project_code=p.code, folder=folder, stop_on_same_card=req.stop_on_same_card,
@@ -1321,6 +1373,10 @@ def record_preview() -> Response:
 # ------------------------------------------------------------------------------------- analysis
 _JOBS = ana_jobs.JobRunner()
 _JOBS.on_done = _BACKUP.touch
+try:
+    _JOBS.set_parallel(int(ana_settings.load().get("analysis_parallel", 1)))
+except (TypeError, ValueError):
+    pass
 
 
 def _job_calibrations(job: ana_jobs.Job, folder: Path, names: list[str]) -> dict[str, Any]:
@@ -1634,7 +1690,9 @@ async def record_phone_chunk(
         dest = dest.with_name(f"{st['dest'].stem}_{idx}{st['dest'].suffix}")
         idx += 1
     tmp.replace(dest)
-    return {"next": st["next"], "done": True, **await _finish_import(p, dest, test, session, animal)}
+    out = await _finish_import(p, dest, test, session, animal)
+    threading.Thread(target=_after_phone_upload, args=(p, dest, out, test, session, animal), daemon=True).start()
+    return {"next": st["next"], "done": True, **out}
 
 
 class RunReq(BaseModel):
@@ -1718,6 +1776,18 @@ def analysis_resume(req: ResumeReq) -> dict[str, Any]:
 
 @app.get("/api/analysis/jobs")
 def analysis_jobs() -> dict[str, Any]:
+    return _JOBS.status()
+
+
+class ParallelReq(BaseModel):
+    parallel: int = Field(default=1, ge=1, le=4)
+
+
+@app.post("/api/analysis/parallel")
+def analysis_parallel(req: ParallelReq) -> dict[str, Any]:
+    """How many engine analyses may run at once (they share the GPU, so the default is one)."""
+    _JOBS.set_parallel(req.parallel)
+    ana_settings.save({"analysis_parallel": req.parallel})
     return _JOBS.status()
 
 
