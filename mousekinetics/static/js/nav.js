@@ -5,6 +5,10 @@
 /* ---------------------------------------------------------------- navigation */
 function showPage(name, opts = {}) {
   if (lockReason(name)) return;
+  if (name === "elemzes" && !state.project) {
+    startQuick().then(() => showPage(name, opts)).catch((err) => toast(err.message, { kind: "error" }));
+    return;
+  }
   setRailOpen(false);
   for (const btn of document.querySelectorAll(".step, .mob-tab")) {
     if (btn.dataset.page === name) btn.setAttribute("aria-current", "step");
@@ -238,10 +242,12 @@ function renderHomeMatrix() {
 
 async function loadHomeMatrix() {
   if (!state.project) return;
+  if (!state.matrix) showSkeleton($("tblHomeMatrix"), 4, 6);
   try {
     state.matrix = await (await api("/api/home/matrix")).json();
     renderHomeMatrix();
   } catch (_) { /* ignore */ }
+  revealRows($("tblHomeMatrix"));
 }
 
 async function loadHomeSummary() {
@@ -261,6 +267,9 @@ async function loadHomeSummary() {
   }
   $("homeProjBadge").textContent = `${state.project.name} (${state.project.code})`;
   $("homeProjSub").textContent = state.project.folder;
+  const pills = ["homeStatAnimals", "homeStatRecs", "homeStatAnalyzed", "homeStatReviewed", "homeStatCalib"].map($);
+  const firstLoad = !$("homeStatAnimals").dataset.count;
+  if (firstLoad) markLoading(...pills);
   try {
     const s = await (await api("/api/home/summary")).json();
     setCount($("homeStatAnimals"), s.animals || 0);
@@ -275,6 +284,7 @@ async function loadHomeSummary() {
     applyStepStates(s.steps || {});
     renderNextStep(s);
   } catch (_) { /* ignore */ }
+  unmarkLoading(...pills);
   loadHomeMatrix();
   loadIntegrity();
 }

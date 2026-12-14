@@ -152,10 +152,10 @@ function toast(text, { kind = "", action = "", onAction = null, timeout = 7000 }
 }
 
 // tables that load from the server: grey placeholder rows while the first load runs, then the real rows fade in
-function showSkeleton(table, rows = 4) {
+function showSkeleton(table, rows = 4, fallbackCols = 4) {
   const body = table && table.tBodies[0];
   if (!body || body.rows.length) return;
-  const cols = table.tHead ? table.tHead.rows[0].cells.length : 4;
+  const cols = (table.tHead && table.tHead.rows[0] && table.tHead.rows[0].cells.length) || fallbackCols;
   const wrap = table.closest(".table-wrap");
   if (wrap) wrap.classList.remove("hidden");
   for (let r = 0; r < rows; r++) {
@@ -184,6 +184,35 @@ function revealRows(table) {
     tr.classList.add("reveal");
     tr.style.animationDelay = `${i * 28}ms`;
   });
+}
+
+// a block (card list, summary, chart area) that loads from the server: grey bars until the real content replaces them
+function showBlockSkeleton(node, lines = 3) {
+  if (!node || node.childElementCount) return;
+  const box = el("div", { className: "skeleton-block" });
+  box.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < lines; i++) {
+    const bar = el("span", { className: "skel" });
+    bar.style.width = `${90 - ((i * 17) % 4) * 14}%`;
+    box.appendChild(bar);
+  }
+  node.appendChild(box);
+  node.setAttribute("aria-busy", "true");
+}
+
+function clearBlockSkeleton(node) {
+  if (!node) return;
+  for (const b of node.querySelectorAll(":scope > .skeleton-block")) b.remove();
+  node.removeAttribute("aria-busy");
+}
+
+// small values (the numbers on the home page): a grey bar replaces the old figure until the answer is in
+function markLoading(...nodes) {
+  for (const n of nodes) if (n) n.classList.add("is-loading");
+}
+
+function unmarkLoading(...nodes) {
+  for (const n of nodes) if (n) n.classList.remove("is-loading");
 }
 
 // a counter: only the digits that changed pop in, one after the other
@@ -276,6 +305,7 @@ const STEP_INFO = {
 function lockReason(step) {
   const info = STEP_INFO[step];
   if (step === "home" || step === "projekt" || step === "beallitasok") return null;
+  if (step === "elemzes" && (!state.project || state.project.quick)) return null; // one video needs no project
   if (!state.project) return "Előbb nyiss meg vagy hozz létre egy projektet";
   const animals = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r)).length;
   if (!animals) return "Írj be legalább egy állatot az állattáblába";

@@ -19,6 +19,7 @@ async function loadRungProfile() {
   if (!sum) return;
   const useRev = $("chkStatReview") ? $("chkStatReview").checked : true;
   if ($("lnkRungCsv")) $("lnkRungCsv").href = `/api/stats/rung-profile.csv?use_review=${useRev ? 1 : 0}`;
+  showBlockSkeleton(sum, 2);
   try {
     sx.rungProfile = await (await api(`/api/stats/rung-profile?use_review=${useRev ? 1 : 0}`)).json();
     renderRungProfile(sx.rungProfile);
@@ -140,6 +141,7 @@ function renderRungProfile(d) {
 }
 
 async function loadStats() {
+  showBlockSkeleton($("statKpis"), 2);
   try {
     sx.data = await (await api("/api/stats")).json();
     renderStats();
@@ -148,6 +150,7 @@ async function loadStats() {
     loadStatExplorer();
     if (sx.data.runner.state === "fut") pollStats();
   } catch (err) {
+    clearBlockSkeleton($("statKpis"));
     setStatus("stStat", err.message, "error");
   }
 }
@@ -269,11 +272,15 @@ async function loadStatExplorer() {
   const comp = ($("selExpComp") && $("selExpComp").value) || "";
   const qs = `use_review=${useRev ? 1 : 0}&group_col=${encodeURIComponent(gcol)}&stat_test=${encodeURIComponent(stest)}&baseline=${encodeURIComponent(base)}&compare=${encodeURIComponent(comp)}`;
   if ($("lnkExpCsv")) $("lnkExpCsv").href = `/api/stats/explore.csv?${qs}`;
+  showSkeleton($("tblExpAll"), 4, 5);
   try {
     const d = await (await api(`/api/stats/explore?${qs}`)).json();
     exp.data = d;
+    revealRows($("tblExpAll"));
     renderStatExplorer();
   } catch (err) {
+    revealRows($("tblExpAll"));
+    clearBlockSkeleton($("statKpis"));
     if ($("expEmpty")) {
       $("expEmpty").textContent = err.message;
       $("expEmpty").classList.remove("hidden");
@@ -880,10 +887,13 @@ async function loadStatQualityCheck() {
   const list = $("lstStatQC");
   const sum = $("statQCSummary");
   if (!list || !sum) return;
+  showBlockSkeleton(sum, 2);
   try {
     const d = await (await api("/api/stats/quality-check")).json();
+    clearBlockSkeleton(sum);
     renderStatQualityCheck(d);
   } catch (err) {
+    clearBlockSkeleton(sum);
     sum.innerHTML = "";
     list.innerHTML = "";
     list.appendChild(el("p", { className: "status error", textContent: err.message }));

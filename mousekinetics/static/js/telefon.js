@@ -33,19 +33,25 @@ async function startCamera() {
     return;
   }
   const video = { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, min: 30 } };
+  const relaxed = { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } }; // nothing is a must
   // the sound is raw on purpose: echo cancelling and noise reduction would also remove the hot plate's steady beep
   const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  const open = async (v, a) => {
+    try { return await navigator.mediaDevices.getUserMedia({ audio: a, video: v }); } catch (err) {
+      if (err && err.name === "OverconstrainedError" && v === video) return open(relaxed, a); // a camera that cannot do 30 fps: take what it gives
+      throw err;
+    }
+  };
   try {
     try {
-      T.stream = await navigator.mediaDevices.getUserMedia({ audio, video });
-      T.hasAudio = T.stream.getAudioTracks().length > 0;
+      T.stream = await open(video, audio);
     } catch (err) {
-      if (err && err.name === "NotFoundError" || err && err.name === "OverconstrainedError") throw err;
-      T.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video }); // microphone refused: film without sound
-      T.hasAudio = false;
+      if (!err || (err.name !== "NotAllowedError" && err.name !== "NotFoundError" && err.name !== "OverconstrainedError")) throw err;
+      T.stream = await open(video, false); // microphone refused or missing: film without sound
     }
+    T.hasAudio = T.stream.getAudioTracks().length > 0;
   } catch (err) {
-    $("blockedMsg").textContent = `A kamera nem indítható: ${err.message}. Engedélyezd a kamerát a böngészőben.`;
+    $("blockedMsg").textContent = `A kamera nem indítható: ${err.message || err.name}. Engedélyezd a kamerát a böngészőben.`;
     $("blocked").classList.remove("hidden");
     return;
   }
