@@ -34,7 +34,7 @@ struct GridLines: Shape {
     }
 }
 
-struct ContentView: View {
+struct CameraView: View {
     @EnvironmentObject var cam: CameraController
     @State private var showSettings = false
     @State private var typed = ""
@@ -90,8 +90,8 @@ struct ContentView: View {
                 Picker("Képsebesség", selection: $cam.fps) {
                     Text("30 fps").tag(30); Text("60 fps").tag(60); Text("120 fps").tag(120)
                 }.pickerStyle(.segmented)
-                Picker("Hang", selection: $cam.audioMode) {
-                    Text("Hotpadnál").tag("auto"); Text("Mindig").tag("on"); Text("Ki").tag("off")
+                Picker("Hang a videóban", selection: $cam.audioMode) {
+                    Text("Csak hotpad").tag("auto"); Text("Mindig").tag("on"); Text("Soha").tag("off")
                 }.pickerStyle(.segmented)
             }
             HStack {
@@ -101,8 +101,18 @@ struct ContentView: View {
                 Toggle("Rács", isOn: $cam.showGrid).labelsHidden()
                 Text("Rács")
             }
+            Text("Hang a videóban: a hotpad-késleltetést a készülék csippanásából méri a program, ezért hotpadnál kell hang. A létránál nem kell.").font(.caption2).opacity(0.7)
             if !cam.hint.isEmpty { Text(cam.hint).font(.footnote).opacity(0.85) }
         }
         .padding(10).background(Color.black.opacity(0.6))
+    }
+}
+
+struct ContentView: View {
+    var body: some View {
+        TabView {
+            CameraView().tabItem { Label("Kamera", systemImage: "camera.fill") }
+            JournalView().tabItem { Label("Napló", systemImage: "square.and.pencil") }
+        }
     }
 }
