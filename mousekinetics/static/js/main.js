@@ -415,14 +415,14 @@ function initPwa() {
         "Görgess lefelé, és válaszd a „Főképernyőhöz adás” opciót.",
         "Koppints a „Hozzáadás” gombra — az ikon megjelenik a főképernyőn.",
       ];
-      noteTxt = "Ha iPhone-on Chrome-ból nyitottad meg, nyisd meg a címet Safariban a főképernyőhöz adáshoz.";
+      noteTxt = "iPhone-on Safariban nyisd meg a címet a főképernyőhöz adáshoz.";
     } else if (info.isAndroid) {
       steps = [
         "Koppints a böngésző jobb felső sarkában a Menü (⋮) ikonra.",
         "Válaszd a „Főképernyőhöz adás” vagy „Alkalmazás telepítése” lehetőséget.",
         "Erősítsd meg a „Telepítés” / „Hozzáadás” gombbal.",
       ];
-      noteTxt = "Helyi Wi-Fi (HTTP) címen a mobil böngészők a menüből engedik a főképernyőhöz adást.";
+      noteTxt = "Helyi Wi-Fi címen a főképernyőhöz adás a böngésző menüjéből megy.";
     } else {
       steps = [
         "Nyisd meg a böngésző menüjét vagy a megosztás gombot.",

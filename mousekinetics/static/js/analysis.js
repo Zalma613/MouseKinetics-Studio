@@ -65,8 +65,8 @@ function renderEngine(r) {
     $("btnBundledEngine").classList.toggle("hidden", e.bundled);
     $("engineAdvanced").open = $("engineAdvanced").open || !e.bundled;
     $("engineLead").textContent = e.bundled
-      ? "A program a beépített MouseAnalyzer-elemzőkkel dolgozik, külön telepítés nélkül."
-      : "A program most egy külön MouseAnalyzer mappát használ a beépített elemzők helyett.";
+      ? "Beépített MouseAnalyzer, külön telepítés nélkül."
+      : "Külön MouseAnalyzer mappa van használatban.";
   } else {
     $("engineLead").textContent = "A beépített elemző hiányzik. Töltsd le újra a programot, vagy add meg lent egy MouseAnalyzer mappát.";
   }

@@ -89,7 +89,7 @@ async function loadNetworkInfo() {
       $("imgNetQr").src = `/api/network/qr.svg?t=${Date.now()}`;
       card.classList.remove("hidden");
     } else if (d.lan_enabled) {
-      setStatus("stNetInfo", "Telefon / Wi-Fi elérés bekapcsolva, de nem található helyi Wi-Fi IP-cím.");
+      setStatus("stNetInfo", "A Wi-Fi elérés be van kapcsolva, de nincs helyi Wi-Fi IP-cím.");
       card.classList.add("hidden");
     } else {
       setStatus("stNetInfo", `Csak helyi gépről elérhető (${d.local_url}). Kapcsold be az asztali ablakban: TELEFON / WI-FI → BE.`);

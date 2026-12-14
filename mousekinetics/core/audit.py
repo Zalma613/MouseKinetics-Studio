@@ -74,6 +74,11 @@ def user_name() -> str:
         return ""
 
 
+def who(given: str = "") -> str:
+    """Who is doing it: the name sent with a request, else the active profile (else the computer's account name)."""
+    return (given or "").strip() or user_name()
+
+
 def fingerprint(path: Path, chunk: int = 4 * 1024 * 1024) -> str:
     p = Path(path)
     size = p.stat().st_size
