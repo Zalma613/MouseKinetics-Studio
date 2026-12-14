@@ -2,8 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.31
+## v1.10.32
 - **Server code split, step 2: calibration (`app.py`, `mousekinetics/api/calib.py`)**: the ladder set-up, camera view fit, drift check and lens profile endpoints are now the class `CalibApi`. The set-up helper that the analysis jobs use stays reachable from `app.py`. Nothing changes for the user (same addresses and answers)
+
+## v1.10.31
 - **Shorter interface texts, second pass (`index.html`, `analysis.js`, `calib.js`, `main.js`, `nav.js`, `pose.js`, `record.js`, `review.js`, `stats.js`, `telefon.js`, `updater.js`, `i18n_en.js`, iPhone app)**: another sweep over the hints, descriptions and messages in Hungarian and English (project, preparation, recording, calibration, analysis, review, statistics, journal, settings, phone page and the iPhone app's connection texts). Sentences that restated the heading or the obvious were cut to the minimum; warnings and the facts a step needs stay
 
 ## v1.10.30
