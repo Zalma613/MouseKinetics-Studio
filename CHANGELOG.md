@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.21
+- **iPhone app journal: decimals starting with zero (`ios/MouseKineticsCamera/Sources/Journal.swift`)**: a dictated or previous value such as 10,05 was shown as 105 and could be saved that way. Only the trailing ",0" of whole numbers is removed now
+
 ## v1.10.20
 - **iPhone app: Journal, name and icon (`ios/MouseKineticsCamera/`)**: the app is now called *MouseKinetics Studio* and has the program's icon. A new *Journal* tab enters measurements (body weight and any other measure the Journal page has set up) from the phone: choose the animal or say a line with the keyboard's microphone key (the same understanding as the Journal page's quick entry), type the values, and the previous value and the warnings (outside the normal range, large change) show under each field; *Save measurement* writes into the project's Journal on the computer. The sound setting reads *Sound in the video: only hot plate / always / never* (also on the browser page), with a note that the hot plate latency is measured from the beep. The camera starts once, not again when returning from the Journal tab
 
