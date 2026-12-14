@@ -6081,3 +6081,68 @@ a:focus-visible,
 .tb-gpu.hidden {
   display: none !important;
 }
+
+/* the three dark skins keep the dark accent variants also when the light theme is chosen */
+:root[data-skin="telemetry"][data-accent="blue"][data-theme][data-palette],
+:root[data-skin="terminal"][data-accent="blue"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-accent="blue"][data-theme][data-palette] {
+  --accent: #38bdf8;
+  --accent-strong: #7dd3fc;
+  --accent-ink: #071926;
+}
+
+:root[data-skin="telemetry"][data-accent="emerald"][data-theme][data-palette],
+:root[data-skin="terminal"][data-accent="emerald"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-accent="emerald"][data-theme][data-palette] {
+  --accent: #10b981;
+  --accent-strong: #34d399;
+  --accent-ink: #052e20;
+}
+
+:root[data-skin="telemetry"][data-accent="indigo"][data-theme][data-palette],
+:root[data-skin="terminal"][data-accent="indigo"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-accent="indigo"][data-theme][data-palette] {
+  --accent: #818cf8;
+  --accent-strong: #a5b4fc;
+  --accent-ink: #111336;
+}
+
+:root[data-skin="telemetry"][data-accent="violet"][data-theme][data-palette],
+:root[data-skin="terminal"][data-accent="violet"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-accent="violet"][data-theme][data-palette] {
+  --accent: #c084fc;
+  --accent-strong: #d8b4fe;
+  --accent-ink: #1f0a36;
+}
+
+:root[data-skin="telemetry"][data-accent="amber"][data-theme][data-palette],
+:root[data-skin="terminal"][data-accent="amber"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-accent="amber"][data-theme][data-palette] {
+  --accent: #fbbf24;
+  --accent-strong: #fcd34d;
+  --accent-ink: #291802;
+}
+
+:root[data-skin="telemetry"][data-accent="rose"][data-theme][data-palette],
+:root[data-skin="terminal"][data-accent="rose"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-accent="rose"][data-theme][data-palette] {
+  --accent: #fb7185;
+  --accent-strong: #fda4af;
+  --accent-ink: #2b0710;
+}
+
+:root[data-skin="telemetry"][data-accent="cyan"][data-theme][data-palette],
+:root[data-skin="terminal"][data-accent="cyan"][data-theme][data-palette],
+:root[data-skin="hybrid"][data-accent="cyan"][data-theme][data-palette] {
+  --accent: #22d3ee;
+  --accent-strong: #67e8f9;
+  --accent-ink: #062229;
+}
+
+#skinAccentRow.hidden {
+  display: none;
+}
+
+#skinAccentRow {
+  margin-bottom: var(--s2);
+}

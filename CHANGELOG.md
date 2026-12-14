@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.22
+- **Colours for the Telemetry, Terminal and Hybrid styles (`theme.js`, `index.html`, `styles.css`)**: under *Kiemelő szín* a row with each style's own accent colours appears while one of these styles is on (Telemetry: mint, violet, blue, green; Hybrid: mint, violet, blue, yellow; Terminal: green, amber, cyan, white). The ready-made accent colours and *Saját szín* now keep their bright dark-surface variants in these styles also when the light theme is selected, and a chosen own colour is kept when the style is switched. The base-colour palettes stay without effect in these three styles, which have fixed surfaces
+
 ## v1.10.21
 - **iPhone app journal: decimals starting with zero (`ios/MouseKineticsCamera/Sources/Journal.swift`)**: a dictated or previous value such as 10,05 was shown as 105 and could be saved that way. Only the trailing ",0" of whole numbers is removed now
 
