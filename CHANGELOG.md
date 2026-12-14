@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.22
+- **iPhone app turns with the phone (`ios/MouseKineticsCamera/`)**: the live view, the picture sent to the computer and the recorded video now follow the phone's orientation (portrait, landscape, upside down). A recording keeps the direction it started in, so its size does not change in the middle; if the phone is turned during a recording, the next one takes the new direction
+
 ## v1.10.21
 - **iPhone app journal: decimals starting with zero (`ios/MouseKineticsCamera/Sources/Journal.swift`)**: a dictated or previous value such as 10,05 was shown as 105 and could be saved that way. Only the trailing ",0" of whole numbers is removed now
 
