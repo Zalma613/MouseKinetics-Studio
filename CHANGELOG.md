@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.31
+- **Server code split, step 2: calibration (`app.py`, `mousekinetics/api/calib.py`)**: the ladder set-up, camera view fit, drift check and lens profile endpoints are now the class `CalibApi`. The set-up helper that the analysis jobs use stays reachable from `app.py`. Nothing changes for the user (same addresses and answers)
+
 ## v1.10.30
 - **Server code split into one class per area (`app.py`, new `mousekinetics/api/`)**: first step of taking the 2,800-line `app.py` apart. A shared `AppContext` (the open project, its lock and the small request helpers) and a base class `ApiArea` are new. The pages and phone/PWA files with the health check and network info (`PagesApi`), the preparation tools (`PrepApi`), the native file picker (`DialogApi`), the Journal (`JournalApi`) and the audit log (`AuditApi`) now live there, about 450 lines out of `app.py`. Nothing changes for the user: every address, request and answer is the same (checked against the generated API description); the remaining areas follow in the next releases
 

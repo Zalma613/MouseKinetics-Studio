@@ -21,6 +21,7 @@ from starlette.background import BackgroundTask
 
 from . import __version__
 from .api.audit import AuditApi
+from .api.calib import CalibApi
 from .api.context import AppContext
 from .api.dialogs import DialogApi
 from .api.journal import JournalApi
@@ -46,7 +47,6 @@ from .core.naming import clean_part, parse_filename
 from .core.project import (
     ANIMALS_FILE,
     CALIB_DIR,
-    LADDER_MODEL_FILE,
     Project,
     create_project,
     create_quick_project,
@@ -65,10 +65,8 @@ from .modules.analysis import inventory as ana_inv
 from .modules.analysis import jobs as ana_jobs
 from .modules.analysis import resume as ana_resume
 from .modules.calib import calibrate as calib
-from .modules.calib import lens as lens_mod
 from .modules.export import export as ex_mod
 from .modules.journal import journal as jr
-from .modules.prep.qr_cards import Card
 from .modules.record import recorder as rec
 from .modules.review import pose as pose_mod
 from .modules.review import agreement, ai_verdict, local_model, pose_ai, pose_train, review, thresholds
@@ -90,7 +88,9 @@ _LOCK = _CTX.lock
 _STATE = _CTX.state  # the open project; the tests reset it through this name
 _DEVICE = _CTX.device
 
-for _area in (PagesApi(_CTX, STATIC_DIR), PrepApi(_CTX), DialogApi(_CTX), JournalApi(_CTX), AuditApi(_CTX)):
+_CALIB = CalibApi(_CTX)
+_setup = _CALIB.setup  # also used by the analysis jobs below
+for _area in (PagesApi(_CTX, STATIC_DIR), PrepApi(_CTX), DialogApi(_CTX), JournalApi(_CTX), AuditApi(_CTX), _CALIB):
     app.include_router(_area.router)
 _SHUTDOWN_CB: Optional[Callable[[], None]] = None
 
@@ -601,195 +601,6 @@ def backup_restore(req: RestoreReq) -> dict[str, Any]:
     audit.log(p.folder, "visszaallitas", {"from": Path(req.backup).name, "files": n})
     _start_backup()
     return {"project": _project_json(p), "files": n}
-
-
-# ----------------------------------------------------------------------------------- calibration
-DEFAULT_MODEL = PKG_DIR / "assets" / "ladder_model_default.json"
-
-
-def _ladder_model(p: Project) -> tuple[dict[str, Any], str]:
-    own = p.folder / LADDER_MODEL_FILE
-    if own.is_file():
-        return calib.validate_model(json.loads(own.read_text(encoding="utf-8"))), "projekt"
-    return calib.validate_model(json.loads(DEFAULT_MODEL.read_text(encoding="utf-8"))), "alapértelmezett"
-
-
-def _setup(p: Project) -> calib.LadderSetup:
-    model, _ = _ladder_model(p)
-    setup = calib.LadderSetup.from_json(p.ladder, model) if p.ladder else calib.LadderSetup.default(model)
-    setup.lenses = lens_mod.load(p.folder / CALIB_DIR)
-    return setup
-
-
-def _calib_json(p: Project) -> dict[str, Any]:
-    model, source = _ladder_model(p)
-    setup = _setup(p)
-    saved = []
-    cdir = p.folder / CALIB_DIR
-    if cdir.is_dir():
-        for f in sorted(cdir.glob("*.json")):
-            try:
-                d = json.loads(f.read_text(encoding="utf-8"))
-                saved.append({"file": f.name, "video": d.get("video", {}).get("name"), "created": d.get("created"),
-                              "rms_mm": d.get("fit", {}).get("rms_mm"), "ok": d.get("fit", {}).get("ok"),
-                              "moved": (d.get("drift") or {}).get("moved")})
-            except (OSError, ValueError):
-                continue
-    meta = model.get("metadata", {})
-    return {"setup": setup.to_json(), "model": {"name": meta.get("name"), "length_mm": meta.get("length_mm"),
-                                                "rung_count": len(model.get("rungs", [])), "source": source},
-            "saved": saved, "video_exts": calib.VIDEO_EXTS,
-            "lenses": [{k: v for k, v in x.items() if k not in ("K", "dist")} for x in setup.lenses],
-            "lens_board": lens_mod.BOARD}
-
-
-@app.get("/api/calib")
-def calib_get() -> dict[str, Any]:
-    return _calib_json(_project())
-
-
-class MarkerIn(BaseModel):
-    id: int = Field(ge=0, le=999)
-    x_mm: float
-    y_mm: float
-
-
-class SetupReq(BaseModel):
-    dictionary: str = "DICT_4X4_50"
-    marker_size_mm: float = 25.0
-    markers: list[MarkerIn] = Field(default_factory=list)
-
-
-@app.put("/api/calib/setup")
-def calib_setup(req: SetupReq) -> dict[str, Any]:
-    p = _project()
-    model, _ = _ladder_model(p)
-    setup = calib.LadderSetup(req.dictionary, req.marker_size_mm, [calib.MarkerPos(m.id, m.x_mm, m.y_mm) for m in req.markers], model)
-    try:
-        calib.validate_setup(setup)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    p.ladder = setup.to_json()
-    p.save()
-    return _calib_json(p)
-
-
-class PathReq(BaseModel):
-    path: str
-
-
-@app.post("/api/calib/model")
-def calib_model(req: PathReq) -> dict[str, Any]:
-    p = _project()
-    try:
-        model = calib.validate_model(json.loads(Path(req.path).expanduser().read_text(encoding="utf-8")))
-    except (OSError, ValueError) as exc:
-        raise _bad(exc if isinstance(exc, ValueError) else ValueError(f"a fájl nem olvasható: {Path(req.path).name}")) from exc
-    (p.folder / LADDER_MODEL_FILE).write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
-    return _calib_json(p)
-
-
-def _video_path(path: str) -> Path:
-    vp = Path(path).expanduser()
-    if not vp.is_file():
-        raise HTTPException(status_code=400, detail=f"Nincs ilyen videó: {vp.name or path}")
-    if vp.suffix.lower().lstrip(".") not in calib.VIDEO_EXTS:
-        raise HTTPException(status_code=400, detail="Ez nem videófájl (mov, mp4, avi, mkv, mts)")
-    return vp
-
-
-@app.post("/api/calib/video")
-def calib_video(req: PathReq) -> dict[str, Any]:
-    _project()
-    vp = _video_path(req.path)
-    try:
-        info = calib.video_info(vp)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    return {"video": info, "id_card": calib.scan_id_card(vp)}
-
-
-class FrameReq(BaseModel):
-    path: str
-    t_s: float = 0.0
-
-
-def _fit_at(p: Project, req: FrameReq):
-    vp = _video_path(req.path)
-    setup = _setup(p)
-    try:
-        frames, idx = calib.read_frames(vp, req.t_s)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    return vp, setup, frames[0], idx, calib.fit_frames(frames, setup)
-
-
-@app.post("/api/calib/detect")
-def calib_detect(req: FrameReq) -> dict[str, Any]:
-    p = _project()
-    _, _, _, idx, fit = _fit_at(p, req)
-    return {"frame_index": idx, "fit": fit.summary()}
-
-
-@app.get("/api/calib/frame.jpg")
-def calib_frame(path: str, t_s: float = 0.0, overlay: bool = True) -> Response:
-    p = _project()
-    _, setup, frame, _, fit = _fit_at(p, FrameReq(path=path, t_s=t_s))
-    img = calib.draw_overlay(frame, fit, setup) if overlay else frame
-    return Response(content=calib.encode_jpeg(img), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
-
-
-@app.post("/api/calib/drift")
-def calib_drift(req: FrameReq) -> dict[str, Any]:
-    p = _project()
-    vp, setup, _, _, fit = _fit_at(p, req)
-    return calib.check_drift(vp, setup, fit)
-
-
-class SaveReq(FrameReq):
-    check_drift: bool = True
-
-
-@app.post("/api/calib/save")
-def calib_save(req: SaveReq) -> dict[str, Any]:
-    p = _project()
-    vp, setup, _, idx, fit = _fit_at(p, req)
-    if not fit.ok:
-        raise HTTPException(status_code=400, detail=f"Nem menthető: {fit.message}")
-    drift = calib.check_drift(vp, setup, fit) if req.check_drift else None
-    scan = calib.scan_id_card(vp)
-    card = Card(**scan["card"]) if scan.get("found") else None
-    out = calib.save_calibration(p.folder / CALIB_DIR, calib.video_info(vp), req.t_s, idx, fit, setup, drift, card)
-    audit.log(p.folder, "kalibracio", {"video": vp.name, "file": out.name, "rms_mm": fit.summary()["rms_mm"], "frame": idx})
-    return {"file": out.name, "drift": drift, **_calib_json(p)}
-
-
-@app.post("/api/calib/lens/board.pdf")
-def calib_lens_board() -> Response:
-    return Response(content=lens_mod.board_pdf(), media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="lencse_tabla.pdf"'})
-
-
-@app.post("/api/calib/lens")
-def calib_lens(req: PathReq) -> dict[str, Any]:
-    p = _project()
-    vp = _video_path(req.path)
-    try:
-        prof = lens_mod.calibrate_video(vp)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    lens_mod.save(p.folder / CALIB_DIR, prof)
-    audit.log(p.folder, "lencse", {"video": vp.name, "size": f"{prof['width']}x{prof['height']}", "rms_px": prof["rms_px"],
-                                   "frames": prof["frames"], "max_correction_px": prof["max_correction_px"]})
-    return _calib_json(p)
-
-
-@app.delete("/api/calib/lens")
-def calib_lens_remove(width: int, height: int) -> dict[str, Any]:
-    p = _project()
-    lens_mod.remove(p.folder / CALIB_DIR, width, height)
-    audit.log(p.folder, "lencse", {"size": f"{width}x{height}", "removed": True})
-    return _calib_json(p)
 
 
 # ------------------------------------------------------------------------------------- recording
