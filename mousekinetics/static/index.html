@@ -101,6 +101,10 @@
           <dt>Mentés</dt><dd id="footBackup">–</dd>
           <dt>Verzió</dt><dd id="footVersion">…</dd>
         </dl>
+        <button class="btn btn-quiet profile-btn" type="button" id="btnProfile" title="Profil váltása">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg>
+          <span id="lblProfile">Profil</span>
+        </button>
         <div class="rail-foot-actions">
           <button class="btn btn-quiet rail-settings-btn" type="button" data-goto="beallitasok" id="btnRailSettings">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
@@ -1564,10 +1568,7 @@
                 </div>
                 <h3 class="side-h">Hozzáadott események</h3>
                 <ul class="added-list" id="lstAdded"></ul>
-                <div class="field">
-                  <label for="inpReviewer">Ki nézte át</label>
-                  <input type="text" id="inpReviewer" placeholder="név vagy monogram" autocomplete="off">
-                </div>
+                <input type="hidden" id="inpReviewer">
                 <p class="status" id="stReview" role="status"></p>
               </div>
             </div>
@@ -1913,10 +1914,7 @@
                 <label for="selJrDates">Korábbi mérési napok</label>
                 <select id="selJrDates"></select>
               </div>
-              <div class="field">
-                <label for="inpJrRecorder">Ki rögzítette</label>
-                <input type="text" id="inpJrRecorder" placeholder="név vagy monogram" autocomplete="off">
-              </div>
+              <input type="hidden" id="inpJrRecorder">
             </div>
             <div class="jr-quick" id="jrQuick">
               <h3>Gyors bevitel</h3>
@@ -2000,15 +1998,9 @@
         <div class="section">
           <div>
             <h2>Ki dolgozik ezen a gépen</h2>
-            <p class="lead">Ez a név kerül a jegyzőkönyvbe; üresen a gép felhasználóneve.</p>
-            <div class="fields">
-              <div class="field">
-                <label for="inpAuditUser">Név</label>
-                <input type="text" id="inpAuditUser" autocomplete="off">
-              </div>
-            </div>
+            <p class="lead">A kiválasztott profil neve kerül a jegyzőkönyvbe, külön beírás nélkül. Jelszó nincs.</p>
             <div class="actions">
-              <button class="btn" type="button" id="btnAuditUser">Mentés</button>
+              <button class="btn" type="button" id="btnAuditUser">Profil váltása vagy új profil</button>
             </div>
             <p class="status" id="stAuditUser" role="status"></p>
             <dl class="facts" id="auditEnv"></dl>
@@ -2403,6 +2395,17 @@
       </button>
     </nav>
   </div>
+  <dialog class="keys-dialog profile-dialog" id="dlgProfile" aria-labelledby="hProfileDlg">
+    <h2 id="hProfileDlg">Ki dolgozik?</h2>
+    <p class="lead">Válassz profilt, vagy hozz létre újat. A neved a jegyzőkönyvbe kerül; jelszó nincs.</p>
+    <ul class="profile-list" id="lstProfiles"></ul>
+    <form class="profile-new" id="frmProfileNew">
+      <input type="text" id="inpProfileNew" placeholder="Új profil neve" maxlength="60" autocomplete="off" aria-label="Új profil neve">
+      <button class="btn btn-primary" type="submit">Létrehozás</button>
+    </form>
+    <p class="status" id="stProfile" role="status"></p>
+    <div class="actions"><button class="btn btn-quiet" type="button" id="btnProfileClose">Bezárás</button></div>
+  </dialog>
   <dialog class="keys-dialog" id="dlgRevKeys" aria-labelledby="hRevKeysDlg">
     <div class="keys-dlg-head">
       <h2 id="hRevKeysDlg">Gyorsbillentyűk (Átnézés)</h2>
@@ -2516,6 +2519,7 @@
   <script src="/static/js/journal.js"></script>
   <script src="/static/js/export.js"></script>
   <script src="/static/js/updater.js"></script>
+  <script src="/static/js/profile.js"></script>
   <script src="/static/js/main.js"></script>
 </body>
 </html>

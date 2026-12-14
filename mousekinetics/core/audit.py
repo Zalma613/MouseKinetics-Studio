@@ -62,8 +62,10 @@ def engine_version() -> str:
 
 
 def user_name() -> str:
-    """The name set in the studio, else the computer's account name."""
-    name = str(settings.load().get("user_name") or "").strip()
+    """The active profile, else the name set by an older version, else the computer's account name."""
+    from . import profiles  # noqa: PLC0415
+
+    name = profiles.active() or str(settings.load().get("user_name") or "").strip()
     if name:
         return name
     try:

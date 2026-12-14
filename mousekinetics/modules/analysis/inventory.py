@@ -137,6 +137,8 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str,
     if item["test"] not in KINDS:
         item["warning"] = item["warning"] or "ehhez a teszthez nincs elemző"
     row = (animal_rows or {}).get(str(item["animal"]).upper())
+    if row is not None:  # the animal sheet's own columns (group, dose, ...), for sorting the list
+        item["fields"] = {k: v for k, v in row.items() if k != "Egyed_ID"}
     sess = p.session(item["session"])
     if animal_rows is not None and row is None:
         item["warning"] = item["warning"] or "nincs az állattáblában"

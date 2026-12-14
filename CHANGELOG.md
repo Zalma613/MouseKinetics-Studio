@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.30
+- **Profiles instead of typing a name (`core/profiles.py`, `app.py`, `profile.js`)**: pick who is working once (button at the bottom of the side menu, or on first start) and stop typing it. The *Who reviewed* and *Who recorded* fields are gone: the active profile fills Review, point fixes, the Hotpad end point, depth threshold and Journal entries, and goes into the Jegyzőkönyv by itself, so the name is only seen there when needed. No password. Profiles are stored on the computer (`/api/profiles`: list, add, switch, delete), so the iPhone app can later use the same list. A name set by an older version becomes a profile; deleting a profile keeps the earlier log lines
+- **Sortable video list on the Analysis page (`analysis.js`, `inventory.py`)**: click a column title to sort ascending, again for descending, a third time for the original order. The animal table's own columns (group, dose, ...) are columns of the list now, so it can be sorted by them; numbers sort as numbers (2 before 10), empty values go last
+
 ## v1.10.29
 - **iPhone app: live picture follows the real network delay (`CameraController.swift`, `app.py`, `telefon.js`)**: the program now answers every live picture with a short *arrived* message. The app sends the next picture only after the previous one has really arrived on the computer (before, it only knew the phone's system had taken it over, and a VPN relay or slow Wi-Fi kept seconds of pictures in the system's queue). The measured round trip also picks the picture size (960, 640, 480 or 320 px). The browser page ignores the new message; an older program without it keeps the earlier behaviour
 

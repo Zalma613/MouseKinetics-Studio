@@ -821,7 +821,6 @@ const saveReview = debounce(async () => {
   badge.textContent = "Mentés…";
   delete badge.dataset.state;
   const reviewer = $("inpReviewer").value.trim();
-  try { localStorage.setItem("mks-reviewer", reviewer); } catch (_) { /* storage unavailable */ }
   try {
     const d = await (await api("/api/review/subject", {
       method: "PUT",

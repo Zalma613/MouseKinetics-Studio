@@ -1156,8 +1156,6 @@ function bindReview() {
   $("btnAiAccept").addEventListener("click", acceptAiVerdicts);
   bindHotpadBeep();
   for (const id of ["selRevTest", "selRevSession", "selRevState", "selRevOrder"]) $(id).addEventListener("change", renderReviewSubjects);
-  try { $("inpReviewer").value = localStorage.getItem("mks-reviewer") || ""; } catch (_) { /* storage unavailable */ }
-  $("inpReviewer").addEventListener("input", saveReview);
   try {
     rv.blindCodes = JSON.parse(sessionStorage.getItem("mks-review-blind-codes") || "{}") || {};
     rv.blind = localStorage.getItem("mks-review-blind") === "1";

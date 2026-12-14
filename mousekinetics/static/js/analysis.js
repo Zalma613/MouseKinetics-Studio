@@ -3,7 +3,7 @@
 "use strict";
 
 /* ---------------------------------------------------------------- analysis */
-const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false, missing: [], engineTimer: null };
+const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false, missing: [], engineTimer: null, columns: [], sort: { key: "", dir: 1 } };
 const STATUS_LABELS = { "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"] };
 
 /* Quick analysis (one video, no project): a short note on the page, and, once the videos are of several
@@ -132,6 +132,8 @@ function renderVideos(r) {
   an.items = r.items;
   an.sources = r.sources;
   an.kinds = r.kinds;
+  an.columns = r.animal_columns || [];
+  if (an.sort.key.startsWith("f:") && !an.columns.includes(an.sort.key.slice(2))) an.sort = { key: "", dir: 1 };
   const paths = new Set(r.items.map((i) => i.path));
   for (const p of [...an.selected]) if (!paths.has(p)) an.selected.delete(p);
   renderSources();
@@ -156,8 +158,54 @@ function visibleVideos() {
   return an.items.filter((i) => (!t || i.test === t) && (!s || i.session === s) && (!st || i.status === st));
 }
 
+/* Sorting of the video list: click a column title (first click ascending, second descending, third back to the
+ * original order). Animal-sheet columns (group, dose, ...) are columns of their own. Numbers sort as numbers. */
+const VID_COLS = () => [
+  { key: "name", label: "Fájl", val: (i) => i.name },
+  { key: "animal", label: "Állat", val: (i) => i.animal },
+  ...an.columns.map((c) => ({ key: `f:${c}`, label: COL_LABELS[c] || c, val: (i) => (i.fields || {})[c] || "" })),
+  { key: "test", label: "Teszt", val: (i) => (i.test ? TEST_LABELS[i.test] || i.test : "") },
+  { key: "session", label: "Alkalom", val: (i) => (i.session ? sessionOrderIdx(i.session) : "") },
+  { key: "trial", label: "Próba", val: (i) => (i.status === "ismeretlen" ? "" : i.trial) },
+  { key: "how", label: "Azonosítva", val: (i) => i.how || "" },
+  { key: "status", label: "Állapot", val: (i) => (STATUS_LABELS[i.status] || [i.status])[0] },
+];
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+function sortedVideos(rows) {
+  const col = VID_COLS().find((c) => c.key === an.sort.key);
+  if (!col) return rows;
+  // empty values always last, whichever way it is sorted
+  return rows.map((r, n) => [r, n]).sort(([a, na], [b, nb]) => {
+    const va = String(col.val(a) ?? ""), vb = String(col.val(b) ?? "");
+    if (!va !== !vb) return va ? -1 : 1;
+    return collator.compare(va, vb) * an.sort.dir || na - nb;
+  }).map(([r]) => r);
+}
+
+function renderVideoHead() {
+  const hr = $("tblVideos").tHead.rows[0];
+  const all = hr.cells[0];
+  hr.textContent = "";
+  hr.appendChild(all);
+  for (const c of VID_COLS()) {
+    const on = an.sort.key === c.key;
+    const th = el("th", { scope: "col", className: "sortable" });
+    th.setAttribute("aria-sort", on ? (an.sort.dir > 0 ? "ascending" : "descending") : "none");
+    const b = el("button", { type: "button", className: "sort-btn", textContent: c.label });
+    b.appendChild(el("span", { className: "sort-mark", textContent: on ? (an.sort.dir > 0 ? " ↑" : " ↓") : "" }));
+    b.addEventListener("click", () => {
+      an.sort = !on ? { key: c.key, dir: 1 } : an.sort.dir > 0 ? { key: c.key, dir: -1 } : { key: "", dir: 1 };
+      renderVideoTable();
+    });
+    th.appendChild(b);
+    hr.appendChild(th);
+  }
+}
+
 function renderVideoTable() {
-  const rows = visibleVideos();
+  renderVideoHead();
+  const rows = sortedVideos(visibleVideos());
   const body = $("tblVideos").tBodies[0];
   body.innerHTML = "";
   for (const it of rows) {
@@ -175,6 +223,7 @@ function renderVideoTable() {
     const tdName = el("td", { className: "mono", textContent: it.name, title: it.path });
     tr.appendChild(tdName);
     tr.appendChild(el("td", { textContent: it.animal || "–" }));
+    for (const c of an.columns) tr.appendChild(el("td", { textContent: (it.fields || {})[c] || "–" }));
     tr.appendChild(el("td", { textContent: it.test ? TEST_LABELS[it.test] || it.test : "–" }));
     tr.appendChild(el("td", { textContent: it.session ? sessionLabel(it.session) : "–" }));
     tr.appendChild(el("td", { textContent: it.status === "ismeretlen" ? "–" : `p${it.trial}` }));
