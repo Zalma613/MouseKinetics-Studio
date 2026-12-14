@@ -123,11 +123,13 @@ function renderBackup(d) {
 }
 
 async function loadBackup() {
+  showSkeleton($("tblBackups"), 2, 4);
   try {
     renderBackup(await (await api("/api/backup")).json());
   } catch (err) {
     setStatus("stBackup", err.message, "error");
   }
+  revealRows($("tblBackups"));
 }
 
 async function saveBackupSettings(values) {

@@ -32,7 +32,12 @@ function renderJrDates() {
 async function loadJrDay() {
   const d = $("inpJrDate").value;
   if (!d) return;
-  jr.day = await (await api(`/api/journal/day?date=${encodeURIComponent(d)}`)).json();
+  showSkeleton($("tblJrDay"), 4, 5);
+  try {
+    jr.day = await (await api(`/api/journal/day?date=${encodeURIComponent(d)}`)).json();
+  } finally {
+    revealRows($("tblJrDay"));
+  }
   renderJrDay();
   renderJrQuick();
 }
