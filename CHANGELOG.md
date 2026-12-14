@@ -3,6 +3,9 @@
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
 ## v1.10.30
+- **Server code split into one class per area (`app.py`, new `mousekinetics/api/`)**: first step of taking the 2,800-line `app.py` apart. A shared `AppContext` (the open project, its lock and the small request helpers) and a base class `ApiArea` are new. The pages and phone/PWA files with the health check and network info (`PagesApi`), the preparation tools (`PrepApi`), the native file picker (`DialogApi`), the Journal (`JournalApi`) and the audit log (`AuditApi`) now live there, about 450 lines out of `app.py`. Nothing changes for the user: every address, request and answer is the same (checked against the generated API description); the remaining areas follow in the next releases
+
+## v1.10.31
 - **iPhone app: home screen, lens switcher and recording templates (`Home.swift`, `Profiles.swift`, `CameraController.swift`, `ContentView.swift`)**: the app opens on a *Home* tab instead of the camera: connection state (with QR scan and retry), one card per recording template, the running upload and links to the overview and the journal. A template (camera settings only: lens, frame rate, sound, grid) is applied with one tap and opens the camera. Two profiles come ready: *Hotpad* (0.5x ultra wide lens, sound on) and *Ladder* (1x, sound off); they can be renamed, changed, deleted, or made from the camera's current settings. The camera has a lens switcher (0.5x, 1x, tele, front, whichever the phone has), also locked while filming. Templates stay on the phone (user profiles come separately)
 
 ## v1.10.29
