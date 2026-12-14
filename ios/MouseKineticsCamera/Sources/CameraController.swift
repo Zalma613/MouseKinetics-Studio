@@ -26,6 +26,7 @@ final class CameraController: NSObject, ObservableObject {
     @Published var hint = ""
     @Published var previewOrientation: AVCaptureVideoOrientation = .landscapeRight  // follows the phone at once
     private var captureOrientation: AVCaptureVideoOrientation = .landscapeRight  // of the pictures and videos; fixed while recording
+    private var deviceOrientation: AVCaptureVideoOrientation = .landscapeRight  // the last known one of the phone
     @Published var fps = UserDefaults.standard.integer(forKey: "fps") == 0 ? 60 : UserDefaults.standard.integer(forKey: "fps") {
         didSet { UserDefaults.standard.set(fps, forKey: "fps"); sessionQueue.async { self.applyFormat() } }
     }
@@ -105,7 +106,8 @@ final class CameraController: NSObject, ObservableObject {
         case .landscapeRight: o = .landscapeLeft
         default: return  // flat or unknown: keep the last one
         }
-        previewOrientation = o
+        deviceOrientation = o
+        previewOrientation = o == .portraitUpsideDown ? .portrait : o  // the interface itself never turns upside down
         if !recording { applyCaptureOrientation(o) }
     }
 
@@ -354,7 +356,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
         inflight += 1
         let my = seq
         seq &+= 1
-        let scale = 960.0 / Double(CVPixelBufferGetWidth(pb))
+        let scale = 960.0 / Double(max(CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb)))  // same size upright
         let image = CIImage(cvPixelBuffer: pb).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         DispatchQueue.global(qos: .userInitiated).async {
             let jpeg = self.ci.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(),
@@ -465,7 +467,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
         DispatchQueue.main.async {
             self.recording = false
             self.status = "Kapcsolódva a géphez"
-            self.applyCaptureOrientation(self.previewOrientation)  // turned during the recording: take the new direction now
+            self.applyCaptureOrientation(self.deviceOrientation)  // turned during the recording: take the new direction now
         }
     }
 }
