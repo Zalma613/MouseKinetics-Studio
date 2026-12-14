@@ -686,7 +686,7 @@ function renderHotpadBeepPanel() {
   chips.innerHTML = "";
   if (scan && Array.isArray(scan.beeps)) {
     if (!scan.beeps.length) {
-      setStatus("stBeep", sug.note || "Nem található csippanás. Állítsd a küszöböt alacsonyabbra, vagy add meg kézzel az időket.", "error");
+      setStatus("stBeep", sug.note || "Nincs csippanás. Csökkentsd a küszöböt, vagy add meg kézzel az időket.", "error");
     } else {
       setStatus("stBeep", sug.note || `${scan.beeps.length} csippanás felismerve.`, "ok");
     }

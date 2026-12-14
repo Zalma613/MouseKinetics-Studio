@@ -28,7 +28,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 async function startCamera() {
   $("blocked").classList.add("hidden");
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    $("blockedMsg").textContent = "A kamerához HTTPS-címen kell megnyitni az oldalt. Olvasd be újra a QR-kódot a gép Felvétel oldaláról.";
+    $("blockedMsg").textContent = "HTTPS-cím kell a kamerához: olvasd be újra a QR-kódot a gép Felvétel oldaláról.";
     $("blocked").classList.remove("hidden");
     return;
   }
@@ -261,7 +261,7 @@ function setupControls() {
   const can = ["focusMode", "exposureMode", "whiteBalanceMode"].some((k) => (caps[k] || []).includes("manual"));
   if (!can) {
     $("hint").textContent = IOS
-      ? "iPhone: a Safari nem engedi a fókusz- és fényzárat weboldalnak. Állandó fényben és fix távolságból filmezz, a gép ellenőrzi a képet."
+      ? "iPhone: a Safari nem engedi a fókusz- és fényzárat. Filmezz állandó fényben, fix távolságból."
       : "Ez a telefon nem enged fókusz- és fényzárat a böngészőből.";
   }
 }

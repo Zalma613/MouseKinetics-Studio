@@ -151,7 +151,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             Form {
-                Section(header: Text("Kapcsolat a géppel"), footer: Text("A gép címe a program Felvétel oldalán, a Telefonkamera QR-kódja alatt látszik. Ugyanazon a Wi-Fi-n vagy VPN-en kell lennie a telefonnak.")) {
+                Section(header: Text("Kapcsolat a géppel"), footer: Text("A gép címe a Felvétel oldalon van, a Telefonkamera QR-kódja alatt. A telefon legyen ugyanazon a Wi-Fi-n vagy VPN-en.")) {
                     TextField("a gép címe (IP:port)", text: $typed).textInputAutocapitalization(.never)
                         .autocorrectionDisabled().keyboardType(.URL).onSubmit { cam.setAddress(typed) }
                     Button { dismiss(); cam.beginScan() } label: { Label("QR-kód beolvasása", systemImage: "qrcode.viewfinder") }
@@ -167,10 +167,10 @@ struct SettingsView: View {
                     Picker("Hang a videóban", selection: $cam.audioMode) {
                         Text("Csak hotpad").tag("auto"); Text("Mindig").tag("on"); Text("Soha").tag("off")
                     }.pickerStyle(.segmented)
-                    Text("A hotpad-késleltetést a készülék csippanásából méri a program, ezért hotpadnál kell hang. A létránál nem kell.").font(.footnote).foregroundColor(.secondary)
+                    Text("Hotpadnál hang kell: a késleltetést a csippanásból méri a program.").font(.footnote).foregroundColor(.secondary)
                 }
                 Section(header: Text("Beállítás")) {
-                    Text("A kamera gombjai: Fókusz, fény (zár), Lámpa, Rács, Mentés (a mostani kép és dőlésszög mentése, utána jelzi az elmozdulást).").font(.footnote).foregroundColor(.secondary)
+                    Text("Gombok: Fókusz, Fény (zár), Lámpa, Rács. A Mentés elmenti a mostani képet és dőlésszöget, utána jelzi az elmozdulást.").font(.footnote).foregroundColor(.secondary)
                 }
             }
             .navigationTitle("Beállítások")

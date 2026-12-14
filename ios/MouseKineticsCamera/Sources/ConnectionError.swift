@@ -6,9 +6,9 @@ func connectionProblem(_ error: Error) -> String {
     guard e.domain == NSURLErrorDomain else { return e.localizedDescription }
     switch e.code {
     case NSURLErrorTimedOut:
-        return "nem válaszol (időtúllépés). Egy hálózaton van a telefon és a gép, illetve be van kapcsolva a VPN?"
+        return "nem válaszol. Egy hálózaton van a telefon és a gép? A VPN zavarhat."
     case NSURLErrorCannotConnectToHost:
-        return "a gép elutasította. Fut a program, és be van kapcsolva a telefonos elérés? A cím portja a QR-kódé legyen."
+        return "a gép elutasította. Fut a program, be van kapcsolva a telefonos elérés, és a QR-kód portját adtad meg?"
     case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
         return "nincs ilyen cím. Olvasd be újra a QR-kódot."
     case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost:
