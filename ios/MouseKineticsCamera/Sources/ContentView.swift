@@ -129,6 +129,7 @@ struct SettingsView: View {
                     Button { dismiss(); cam.beginScan() } label: { Label("QR-kód beolvasása", systemImage: "qrcode.viewfinder") }
                     Button("Kapcsolódás") { cam.setAddress(typed) }
                     Button("Kapcsolat tesztelése") { cam.setAddress(typed); cam.testConnection() }
+                    if !cam.hint.isEmpty { Text(cam.hint).font(.footnote) }
                     Text(cam.status).font(.footnote).foregroundColor(cam.connected ? .green : .orange)
                 }
                 Section(header: Text("Videó")) {
@@ -142,7 +143,6 @@ struct SettingsView: View {
                 }
                 Section(header: Text("Beállítás")) {
                     Text("A kamera gombjai: Fókusz, fény (zár), Lámpa, Rács, Mentés (a mostani kép és dőlésszög mentése, utána jelzi az elmozdulást).").font(.footnote).foregroundColor(.secondary)
-                    if !cam.hint.isEmpty { Text(cam.hint).font(.footnote) }
                 }
             }
             .navigationTitle("Beállítások")
