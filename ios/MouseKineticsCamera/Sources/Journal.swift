@@ -130,7 +130,11 @@ final class JournalModel: ObservableObject {
 
     func number(_ s: String) -> Double? { Double(s.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: " ", with: "")) }
 
-    func format(_ v: Double) -> String { String(v).replacingOccurrences(of: ".0", with: "").replacingOccurrences(of: ".", with: ",") }
+    /// Decimal comma, without the ".0" of whole numbers (only at the end: 10.05 must stay 10,05).
+    func format(_ v: Double) -> String {
+        let s = String(v)
+        return (s.hasSuffix(".0") ? String(s.dropLast(2)) : s).replacingOccurrences(of: ".", with: ",")
+    }
 
     /// Previous value and warnings, like the Journal page.
     func note(_ q: JQuantity) -> String {
