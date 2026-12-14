@@ -37,6 +37,34 @@ struct GridLines: Shape {
     }
 }
 
+/// "When is it uploaded?": the recording is sent in one-second pieces while it is filmed, and what is left after the
+/// stop goes at once. The card shows how much has arrived on the computer and how much still waits on the phone.
+struct UploadCard: View {
+    let state: UploadState
+
+    private func mb(_ b: Int64) -> String { String(format: "%.1f MB", Double(b) / 1_048_576) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: state.done ? "checkmark.circle.fill" : "icloud.and.arrow.up")
+                    .foregroundColor(state.done ? .green : .white)
+                Text(state.done ? "Mentve a gépen" : (state.recordingOpen ? "Feltöltés felvétel közben" : "Feltöltés a gépre")).font(.subheadline).bold()
+                Spacer()
+                if !state.done && !state.recordingOpen { Text("\(Int(state.fraction * 100))%").monospacedDigit() }
+            }
+            if !state.done {
+                if state.recordingOpen { ProgressView().progressViewStyle(.linear) }
+                else { ProgressView(value: state.fraction) }
+                Text("Elküldve: \(mb(state.sentBytes)) · vár a telefonon: \(mb(state.queuedBytes))").font(.caption)
+            }
+            Text(state.name).font(.caption2).opacity(0.7).lineLimit(1)
+            if !state.problem.isEmpty { Text(state.problem).font(.caption).foregroundColor(.orange) }
+        }
+        .padding(10).foregroundColor(.white).background(Color.black.opacity(0.65)).cornerRadius(10)
+    }
+}
+
 struct RoundButton: View {
     let icon: String
     let label: String
@@ -86,10 +114,11 @@ struct CameraView: View {
                     .padding(16).background(Color.black.opacity(0.7)).cornerRadius(14).padding(.top, 20)
                 }
                 Spacer()
+                if let u = cam.uploadState { UploadCard(state: u).padding(.horizontal, 10) }
                 HStack {
                     Text(cam.info)
                     Spacer()
-                    Text(cam.upload).lineLimit(2).multilineTextAlignment(.trailing)
+                    if cam.uploadState == nil { Text(cam.upload).lineLimit(2).multilineTextAlignment(.trailing) }
                 }
                 .font(.footnote).padding(10).background(Color.black.opacity(0.55))
                 HStack(spacing: 18) {

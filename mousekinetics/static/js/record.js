@@ -18,10 +18,30 @@ async function pollPhone() {
     const using = rc.status && rc.status.state !== "off" && rc.camIndex === 99;
     $("phoneState").textContent = st.connected ? `A telefon kapcsolódva (${st.width} × ${st.height}, ${st.fps} kép/s a Wi-Fin)` : "A telefon még nem kapcsolódott.";
     renderPhoneChecks(st.checks || []);
+    renderPhoneUploads(st.uploads || []);
     $("btnUsePhoneCam").disabled = !st.connected || using;
     setLabel($("btnUsePhoneCam"), using ? "A telefon a kamera" : "Telefon használata kameraként");
   } catch (_) { /* server busy */ }
   rc.phoneTimer = setTimeout(pollPhone, 2500);
+}
+
+// A recording the phone is sending right now: how much has arrived and how much the phone still holds.
+function renderPhoneUploads(uploads) {
+  const ul = $("lstPhoneUploads");
+  ul.classList.toggle("hidden", !uploads.length);
+  ul.innerHTML = "";
+  for (const u of uploads) {
+    const total = u.mb + u.pending_mb;
+    const li = el("li", {}, [`⬆ ${u.file}: ${u.mb.toFixed(1).replace(".", ",")} MB megérkezett`
+      + (u.pending_mb > 0 ? `, ${u.pending_mb.toFixed(1).replace(".", ",")} MB vár a telefonon` : "")
+      + (u.idle_s > 10 ? ` · ${u.idle_s} s óta nem jött adat` : "")]);
+    ul.appendChild(li);
+    if (total > 0) {
+      const bar = el("progress", { max: total, value: u.mb });
+      bar.style.cssText = "display:block;width:100%;max-width:320px";
+      ul.appendChild(bar);
+    }
+  }
 }
 
 // What the computer found in the videos the phone uploaded: missing sound, uneven frame rate, dark or unsharp film.

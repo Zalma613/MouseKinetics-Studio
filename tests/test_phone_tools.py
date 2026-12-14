@@ -129,5 +129,28 @@ class TestPhoneOverview(unittest.TestCase):
         self.assertEqual([x["name"] for x in body["recordings"]], ["EXP9_hotpad_t0_A1_p1.mp4"])
 
 
+class TestPhoneUploadProgress(unittest.TestCase):
+    def test_status_lists_running_upload_with_what_the_phone_still_holds(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp(prefix="mks_up_"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        app_mod._STATE["project"] = None
+        c = TestClient(app_mod.app)
+        c.post("/api/project/create", json={"folder": str(tmp / "p"), "name": "P", "code": "EXP8", "tests": ["hotpad"],
+                                            "sessions": [{"name": "t0"}]})
+        q = {"id": "abcdef123456", "filename": "EXP8_hotpad_t0_A1_p1.mp4", "test": "hotpad", "session": "t0", "animal": "A1"}
+        r = c.post("/api/record/phone-chunk", params={**q, "n": 0, "pending": 3145728}, content=b"x" * 1048576)
+        self.assertEqual(r.status_code, 200, r.text)
+        up = c.get("/api/record/phone-status").json()["uploads"]
+        self.assertEqual(len(up), 1)
+        self.assertEqual((up[0]["mb"], up[0]["pending_mb"], up[0]["pieces"]), (1.0, 3.0, 1))
+        r = c.post("/api/record/phone-chunk", params={**q, "n": 1, "last": 1}, content=b"")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(c.get("/api/record/phone-status").json()["uploads"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
