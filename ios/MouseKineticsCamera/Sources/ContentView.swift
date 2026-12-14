@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PreviewView: UIViewRepresentable {
     let session: AVCaptureSession
+    let orientation: AVCaptureVideoOrientation
 
     func makeUIView(context: Context) -> PreviewLayerView {
         let v = PreviewLayerView()
@@ -11,7 +12,9 @@ struct PreviewView: UIViewRepresentable {
         return v
     }
 
-    func updateUIView(_ uiView: PreviewLayerView, context: Context) {}
+    func updateUIView(_ uiView: PreviewLayerView, context: Context) {
+        if let c = uiView.previewLayer.connection, c.isVideoOrientationSupported { c.videoOrientation = orientation }
+    }
 }
 
 final class PreviewLayerView: UIView {
@@ -42,7 +45,7 @@ struct CameraView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            PreviewView(session: cam.session).ignoresSafeArea()
+            PreviewView(session: cam.session, orientation: cam.previewOrientation).ignoresSafeArea()
             if cam.showGrid { GridLines().stroke(Color.white.opacity(0.55), lineWidth: 1).ignoresSafeArea().allowsHitTesting(false) }
             VStack(spacing: 6) {
                 HStack(spacing: 10) {

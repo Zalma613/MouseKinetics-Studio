@@ -24,6 +24,8 @@ final class CameraController: NSObject, ObservableObject {
     @Published var tilt = ""
     @Published var tiltOff = false
     @Published var hint = ""
+    @Published var previewOrientation: AVCaptureVideoOrientation = .landscapeRight  // follows the phone at once
+    private var captureOrientation: AVCaptureVideoOrientation = .landscapeRight  // of the pictures and videos; fixed while recording
     @Published var fps = UserDefaults.standard.integer(forKey: "fps") == 0 ? 60 : UserDefaults.standard.integer(forKey: "fps") {
         didSet { UserDefaults.standard.set(fps, forKey: "fps"); sessionQueue.async { self.applyFormat() } }
     }
@@ -84,7 +86,34 @@ final class CameraController: NSObject, ObservableObject {
             }
         }
         startMotion()
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.orientationChanged()
+        }
+        orientationChanged()
         connect()
+    }
+
+    /// The phone turned: the preview turns with it, the pictures and videos too (but not in the middle of a recording,
+    /// which keeps the size it started with).
+    private func orientationChanged() {
+        let o: AVCaptureVideoOrientation
+        switch UIDevice.current.orientation {  // the device's landscape-left is the camera's landscape-right
+        case .portrait: o = .portrait
+        case .portraitUpsideDown: o = .portraitUpsideDown
+        case .landscapeLeft: o = .landscapeRight
+        case .landscapeRight: o = .landscapeLeft
+        default: return  // flat or unknown: keep the last one
+        }
+        previewOrientation = o
+        if !recording { applyCaptureOrientation(o) }
+    }
+
+    private func applyCaptureOrientation(_ o: AVCaptureVideoOrientation) {
+        captureOrientation = o
+        sessionQueue.async {
+            if let c = self.videoOut.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = o }
+        }
     }
 
     private func configure() {
@@ -119,6 +148,7 @@ final class CameraController: NSObject, ObservableObject {
             metaOut.setMetadataObjectsDelegate(self, queue: .main)
             if metaOut.availableMetadataObjectTypes.contains(.qr) { metaOut.metadataObjectTypes = [.qr] }
         }
+        if let c = videoOut.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = captureOrientation }
         session.commitConfiguration()
         applyFormat()
         session.startRunning()
@@ -432,7 +462,11 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
             }
         }
         writer = nil; videoInput = nil; audioInput = nil; pending = nil; sessionStarted = false
-        DispatchQueue.main.async { self.recording = false; self.status = "Kapcsolódva a géphez" }
+        DispatchQueue.main.async {
+            self.recording = false
+            self.status = "Kapcsolódva a géphez"
+            self.applyCaptureOrientation(self.previewOrientation)  // turned during the recording: take the new direction now
+        }
     }
 }
 
