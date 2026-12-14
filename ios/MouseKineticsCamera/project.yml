@@ -1,0 +1,31 @@
+# Xcode project description for XcodeGen (https://github.com/yonaskolb/XcodeGen).
+# The generated MouseKineticsCamera.xcodeproj is not stored in the repository; see README.md.
+name: MouseKineticsCamera
+options:
+  bundleIdPrefix: org.mousekinetics.studio
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  MouseKineticsCamera:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.mousekinetics.studio.camera
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Telefonkamera
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_NSCameraUsageDescription: "A telefon a MouseKinetics Studio kamerája."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "A hotpad-csippanás méréséhez kell a hang."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Kapcsolódás a MouseKinetics Studio programhoz ugyanazon a Wi-Fi-n."
+        TARGETED_DEVICE_FAMILY: "1"
