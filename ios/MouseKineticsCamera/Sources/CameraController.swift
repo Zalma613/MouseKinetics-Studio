@@ -56,6 +56,16 @@ final class CameraController: NSObject, ObservableObject {
     private var seq: UInt32 = 0
     private var inflight = 0
     private var lastSent = CACurrentMediaTime()
+    // The live picture is only a view: it must never fall behind. A frame is sent only when the earlier ones have been
+    // confirmed by the network, and on a slow link (VPN relay, weak Wi-Fi) the picture gets smaller and rarer by itself.
+    private let previewLevels: [(width: Double, interval: Double, quality: Double)] = [
+        (960, 1.0 / 20, 0.7), (640, 1.0 / 10, 0.65), (480, 1.0 / 5, 0.55), (320, 1.0 / 2, 0.5),
+    ]
+    private var previewLevel = 0
+    private var sendsOut = 0  // frames handed to the socket and not yet confirmed
+    private var slowSends = 0
+    private var fastSends = 0
+    private var recordingNow = false  // while filming, the recording's upload gets the bandwidth first
     private let ci = CIContext()
 
     // ---- recording
@@ -429,23 +439,44 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
 
     private func sendPreview(_ sb: CMSampleBuffer) {
         let now = CACurrentMediaTime()
-        guard let socket = socket, connected, inflight < 3, now - lastSent >= 1.0 / 20, let pb = CMSampleBufferGetImageBuffer(sb) else { return }
+        let level = max(previewLevel, recordingNow ? 1 : 0)
+        let spec = previewLevels[level]
+        guard let socket = socket, connected, inflight < 2, sendsOut < 2, now - lastSent >= spec.interval,
+              let pb = CMSampleBufferGetImageBuffer(sb) else { return }
         lastSent = now
         inflight += 1
         let my = seq
         seq &+= 1
-        let scale = 960.0 / Double(max(CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb)))  // same size upright
+        let scale = spec.width / Double(max(CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb)))  // same size upright
         let image = CIImage(cvPixelBuffer: pb).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         DispatchQueue.global(qos: .userInitiated).async {
             let jpeg = self.ci.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(),
-                                                  options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.7])
-            self.frameQueue.async { self.inflight -= 1 }
-            guard let jpeg = jpeg else { return }
-            var out = Data()
-            var be = my.bigEndian
-            withUnsafeBytes(of: &be) { out.append(contentsOf: $0) }
-            out.append(jpeg)
-            socket.send(.data(out)) { _ in }
+                                                  options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: spec.quality])
+            self.frameQueue.async {
+                self.inflight -= 1
+                guard let jpeg = jpeg else { return }
+                var out = Data()
+                var be = my.bigEndian
+                withUnsafeBytes(of: &be) { out.append(contentsOf: $0) }
+                out.append(jpeg)
+                self.sendsOut += 1
+                let t0 = CACurrentMediaTime()
+                socket.send(.data(out)) { error in
+                    self.frameQueue.async {
+                        self.sendsOut = max(0, self.sendsOut - 1)
+                        let took = CACurrentMediaTime() - t0
+                        if error != nil || took > 0.4 {
+                            self.fastSends = 0
+                            self.slowSends += 1
+                            if self.slowSends >= 2 { self.previewLevel = min(self.previewLevels.count - 1, self.previewLevel + 1); self.slowSends = 0 }
+                        } else if took < 0.1 {
+                            self.slowSends = 0
+                            self.fastSends += 1
+                            if self.fastSends >= 60 { self.previewLevel = max(0, self.previewLevel - 1); self.fastSends = 0 }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -455,6 +486,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
         writerQueue.async {
             if self.recording { self.finishWriter() }
             self.pending = meta
+            self.frameQueue.async { self.recordingNow = true }
             self.qCounts = [:]; self.qN = 0
             let test = meta["test"] ?? ""
             self.wantAudio = self.hasAudioInput && (self.audioMode == "on" || (self.audioMode == "auto" && test == "hotpad"))
@@ -532,7 +564,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
     }
 
     private func finishWriter() {
-        guard let w = writer else { pending = nil; return }
+        guard let w = writer else { pending = nil; frameQueue.async { self.recordingNow = false }; return }
         videoInput?.markAsFinished()
         audioInput?.markAsFinished()
         let job = self.job
@@ -542,6 +574,7 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
             }
         }
         writer = nil; videoInput = nil; audioInput = nil; pending = nil; sessionStarted = false
+        frameQueue.async { self.recordingNow = false }
         DispatchQueue.main.async {
             self.recording = false
             self.status = "Kapcsolódva a géphez"

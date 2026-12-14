@@ -152,17 +152,23 @@ final class JournalModel: ObservableObject {
     }
 }
 
+func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
 struct JournalView: View {
     @EnvironmentObject var cam: CameraController
     @StateObject private var model = JournalModel()
+    @State private var keyboardUp = false
 
     var body: some View {
         NavigationView {
             Form {
                 Section(header: Text("Mérési nap: \(model.date)")) {
                     TextField("Diktálás: „13-as állat, 14,34 érték, 20 tömeg”", text: $model.say)
-                        .onSubmit { Task { await model.parse(cam) } }
-                    Button("Értelmezés") { Task { await model.parse(cam) } }
+                        .submitLabel(.done)
+                        .onSubmit { hideKeyboard(); Task { await model.parse(cam) } }
+                    Button("Értelmezés") { hideKeyboard(); Task { await model.parse(cam) } }
                     if !model.status.isEmpty {
                         Text(model.status).foregroundColor(model.statusBad ? .orange : .green).font(.footnote)
                     }
@@ -192,16 +198,33 @@ struct JournalView: View {
                     TextField("név vagy monogram", text: $model.recorder)
                 }
                 Section {
-                    Button("Mérés mentése") { Task { await model.save(cam) } }.font(.headline)
+                    Button("Mérés mentése") { hideKeyboard(); Task { await model.save(cam) } }.font(.headline)
                 }
                 if !model.recent.isEmpty {
                     Section(header: Text("Most mentve")) { ForEach(model.recent, id: \.self) { Text($0) } }
                 }
             }
             .navigationTitle("Napló")
+            .scrollDismissesKeyboard(.interactively)  // dragging the list down also closes the keyboard
             .toolbar { Button { Task { await model.load(cam) } } label: { Image(systemName: "arrow.clockwise") } }
+            // a "Kész" button above the keyboard (the decimal pad has no return key); drawn by the app itself,
+            // because SwiftUI's keyboard toolbar does not show up inside the tabs
+            .safeAreaInset(edge: .bottom) {
+                if keyboardUp {
+                    HStack {
+                        Spacer()
+                        Button("Kész") { hideKeyboard() }.buttonStyle(.borderedProminent)
+                    }
+                    .padding(.horizontal).padding(.vertical, 6)
+                }
+            }
         }
         .navigationViewStyle(.stack)
         .task { await model.load(cam) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onChange(of: model.status) { _ in
+            if !model.statusBad && !model.status.isEmpty { hideKeyboard() }  // saved or understood: the form is checked, not typed
+        }
     }
 }
