@@ -49,6 +49,10 @@ final class CameraController: NSObject, ObservableObject {
     lazy var urlSession = URLSession(configuration: .default, delegate: link, delegateQueue: nil)
     private var socket: URLSessionWebSocketTask?
     private var retry = 0
+    private var found: URL?  // the address that answered last (scheme and port may differ from what was typed)
+    private var needsSearch = true
+    private var searching = false
+    private var generation = 0  // a new address makes running searches and retries void
     private var seq: UInt32 = 0
     private var inflight = 0
     private var lastSent = CACurrentMediaTime()
@@ -71,6 +75,7 @@ final class CameraController: NSObject, ObservableObject {
     override init() {
         super.init()
         link.trustedHost = host(of: address)
+        if UserDefaults.standard.string(forKey: "foundFor") == address { found = UserDefaults.standard.url(forKey: "found") }
     }
 
     // MARK: - camera
@@ -229,16 +234,11 @@ final class CameraController: NSObject, ObservableObject {
         URL(string: address.contains("://") ? address : "https://\(address)")?.host ?? ""
     }
 
-    var baseURL: URL? {
-        let text = address.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty, var comps = URLComponents(string: text.contains("://") ? text : "https://\(text)"), comps.host != nil else { return nil }
-        comps.scheme = "https"
-        comps.path = "/"
-        comps.query = nil
-        return comps.url
-    }
+    /// The one address everything uses: the picture, the uploads, the Journal and the overview.
+    var baseURL: URL? { found ?? addressCandidates(address).first }
 
     func setAddress(_ text: String) {
+        if text != address { found = nil }
         address = text
         UserDefaults.standard.set(text, forKey: "address")
         link.trustedHost = host(of: text)
@@ -249,29 +249,79 @@ final class CameraController: NSObject, ObservableObject {
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
         retry = 0
+        generation += 1
+        searching = false
+        needsSearch = true
+        connected = false
         connect()
     }
 
-    /// One plain HTTPS request to the computer, with the result in words.
-    func testConnection() {
-        guard let base = baseURL else { hint = "Előbb add meg a gép címét."; return }
-        hint = "Kapcsolat tesztelése: \(base.host ?? ""):\(base.port ?? 443)…"
-        var req = URLRequest(url: base.appendingPathComponent("api/record/phone-status"))
-        req.timeoutInterval = 8
-        urlSession.dataTask(with: req) { _, resp, error in
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            let text = error.map { "Nem érhető el: " + connectionProblem($0) }
-                ?? (code == 200 ? "A gép elérhető." : "A gép válaszolt, de hibával (HTTP \(code)).")
-            DispatchQueue.main.async { self.hint = text }
-        }.resume()
+    private func remember(_ url: URL) {
+        found = url
+        needsSearch = false
+        UserDefaults.standard.set(url, forKey: "found")
+        UserDefaults.standard.set(address, forKey: "foundFor")
     }
 
+    /// Tries every candidate and says which one works, or why each does not.
+    func testConnection() {
+        var candidates = addressCandidates(address)
+        guard !candidates.isEmpty else { hint = "Előbb add meg a gép címét."; return }
+        if let f = found { candidates = [f] + candidates.filter { $0 != f } }
+        hint = "Kapcsolat tesztelése…"
+        let gen = generation
+        Task { @MainActor in
+            let result = await findComputer(candidates, session: urlSession)
+            guard gen == generation else { return }
+            if let url = result.url {
+                let changed = url != found
+                hint = "A gép elérhető: \(addressName(url))."
+                remember(url)
+                if changed || !connected { reconnect() }
+            } else {
+                hint = "Egyik sem válaszol:\n" + result.failures.map { "\(addressName($0.0)): \(connectionProblem($0.1))" }.joined(separator: "\n")
+            }
+        }
+    }
+
+    /// Opens the live connection; first looks for the address that answers, if that is not known or stopped working.
     func connect() {
-        guard let base = baseURL, var comps = URLComponents(url: base.appendingPathComponent("api/record/phone-feed"), resolvingAgainstBaseURL: false) else {
+        let candidates = addressCandidates(address)
+        guard !candidates.isEmpty else {
             DispatchQueue.main.async { self.status = "Olvasd be a QR-kódot a gép Felvétel oldaláról" }
             return
         }
-        comps.scheme = "wss"
+        guard needsSearch else { openSocket(); return }
+        guard !searching else { return }
+        searching = true
+        if retry == 0 { DispatchQueue.main.async { self.status = "Kapcsolódás…" } }  // a retry keeps the reason on screen
+        let order = found.map { f in [f] + candidates.filter { $0 != f } } ?? candidates
+        let gen = generation
+        Task { @MainActor in
+            let result = await findComputer(order, session: urlSession)
+            guard gen == generation else { return }
+            searching = false
+            if let url = result.url {
+                remember(url)
+                openSocket()
+            } else {
+                connected = false
+                status = "Nem érhető el: " + mainProblem(result.failures)
+                retryLater(gen)
+            }
+        }
+    }
+
+    private func retryLater(_ gen: Int) {
+        retry += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(5.0, 0.5 + 0.5 * Double(retry))) {
+            if gen == self.generation && self.socket == nil { self.connect() }
+        }
+    }
+
+    private func openSocket() {
+        guard let base = baseURL, var comps = URLComponents(url: base.appendingPathComponent("api/record/phone-feed"), resolvingAgainstBaseURL: false) else { return }
+        comps.scheme = base.scheme == "http" ? "ws" : "wss"
         let task = urlSession.webSocketTask(with: comps.url!)
         socket = task
         task.resume()
@@ -286,7 +336,6 @@ final class CameraController: NSObject, ObservableObject {
                 self.status = self.recording ? "Felvétel…" : "Kapcsolódva a géphez"
             }
         }
-        if retry == 0 { DispatchQueue.main.async { self.status = "Kapcsolódás…" } }  // a retry keeps the reason on screen
         receive(task)
     }
 
@@ -295,10 +344,14 @@ final class CameraController: NSObject, ObservableObject {
             guard let self = self, self.socket === task else { return }
             switch result {
             case .failure(let error):
-                DispatchQueue.main.async { self.connected = false; self.status = "Nem érhető el: " + connectionProblem(error) }
-                self.retry += 1
-                let delay = min(5.0, 0.5 + 0.5 * Double(self.retry))
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { if self.socket === task { self.socket = nil; self.connect() } }
+                DispatchQueue.main.async {
+                    guard self.socket === task else { return }
+                    self.connected = false
+                    self.status = "Nem érhető el: " + connectionProblem(error)
+                    self.socket = nil
+                    self.needsSearch = true  // the program may have restarted on other ports
+                    self.retryLater(self.generation)
+                }
             case .success(let message):
                 self.retry = 0
                 DispatchQueue.main.async { if !self.connected { self.connected = true; self.status = self.recording ? "Felvétel…" : "Kapcsolódva a géphez" } }

@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.26
+- **iPhone app finds the right port by itself (`ios/MouseKineticsCamera/`)**: the program listens on two ports (plain HTTP, and HTTPS one above it), and both move up when a port is taken. With the wrong one typed, the app stopped with a security error (-1200). It now tries the typed address over HTTPS, the neighbouring ports and plain HTTP, uses the first that answers for everything, and searches again when the connection is lost. *Kapcsolat tesztelése* says which one worked, or what each of them answered
+
 ## v1.10.25
 - **iPhone app: new layout and an overview page (`ios/MouseKineticsCamera/`, `app.py`)**: three tabs. *Overview* shows everything in one place and refreshes every few seconds: the connection, the running recording and the picture check, the project and the computer's camera, the latest recordings (animal, test, session, time, size, status, sound, and the problems found by the check of the uploaded video), the analyses with their state and the latest Journal entries (new endpoint `/api/phone/overview`). *Camera* has large round buttons (lock focus and light, lamp, grid, save the set-up, settings) and a clear card with a QR button while there is no connection; the settings (address, QR, connection test, frame rate, sound) are on their own sheet. *Journal* is unchanged. The camera and the connection start with the app, whichever tab is open
 
