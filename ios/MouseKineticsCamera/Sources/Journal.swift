@@ -152,6 +152,10 @@ final class JournalModel: ObservableObject {
     }
 }
 
+func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
 struct JournalView: View {
     @EnvironmentObject var cam: CameraController
     @StateObject private var model = JournalModel()
@@ -161,8 +165,9 @@ struct JournalView: View {
             Form {
                 Section(header: Text("Mérési nap: \(model.date)")) {
                     TextField("Diktálás: „13-as állat, 14,34 érték, 20 tömeg”", text: $model.say)
-                        .onSubmit { Task { await model.parse(cam) } }
-                    Button("Értelmezés") { Task { await model.parse(cam) } }
+                        .submitLabel(.done)
+                        .onSubmit { hideKeyboard(); Task { await model.parse(cam) } }
+                    Button("Értelmezés") { hideKeyboard(); Task { await model.parse(cam) } }
                     if !model.status.isEmpty {
                         Text(model.status).foregroundColor(model.statusBad ? .orange : .green).font(.footnote)
                     }
@@ -192,16 +197,28 @@ struct JournalView: View {
                     TextField("név vagy monogram", text: $model.recorder)
                 }
                 Section {
-                    Button("Mérés mentése") { Task { await model.save(cam) } }.font(.headline)
+                    Button("Mérés mentése") { hideKeyboard(); Task { await model.save(cam) } }.font(.headline)
                 }
                 if !model.recent.isEmpty {
                     Section(header: Text("Most mentve")) { ForEach(model.recent, id: \.self) { Text($0) } }
                 }
             }
             .navigationTitle("Napló")
-            .toolbar { Button { Task { await model.load(cam) } } label: { Image(systemName: "arrow.clockwise") } }
+            .scrollDismissesKeyboard(.interactively)  // dragging the list down also closes the keyboard
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { Task { await model.load(cam) } } label: { Image(systemName: "arrow.clockwise") }
+                }
+                ToolbarItemGroup(placement: .keyboard) {  // a "Kész" button above the keyboard (the decimal pad has no return key)
+                    Spacer()
+                    Button("Kész") { hideKeyboard() }
+                }
+            }
         }
         .navigationViewStyle(.stack)
         .task { await model.load(cam) }
+        .onChange(of: model.status) { _ in
+            if !model.statusBad && !model.status.isEmpty { hideKeyboard() }  // saved or understood: the form is checked, not typed
+        }
     }
 }
