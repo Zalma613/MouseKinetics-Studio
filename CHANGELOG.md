@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.28
+- **Upload progress of phone recordings (`Link.swift`, `ContentView.swift`, `Overview.swift`, `app.py`, `record.js`, `index.html`)**: a recording is sent while it is filmed, in one-second pieces, and what is left after the stop goes at once; the file appears on the computer when the last piece has arrived. The iPhone app now shows an upload card (on the Camera tab and at the top of the Overview): how much has been sent, how much still waits on the phone, a progress bar that is exact once the recording has stopped, the file name, a problem line when the computer cannot be reached, and a green *Saved on the computer* at the end. The computer's Recording page lists the recordings the phone is sending right now with a progress bar (what has arrived and what the phone still holds, and how long it has been silent). The phone reports what it still holds with every piece (`pending`)
+
 ## v1.10.27
 - **iPhone app: live picture no longer falls behind (`CameraController.swift`)**: the app counted a picture as sent as soon as it was encoded, so on a slow link (a VPN relay, weak Wi-Fi) pictures piled up in the network queue and the view lagged by minutes. A picture is now sent only when the earlier ones have been confirmed, and on a slow link the picture gets smaller and rarer by itself (960, 640, 480 or 320 px) and returns to full size when the link is fast again. While a recording is filmed the live picture is at most 640 px, so the recording's upload gets the bandwidth first
 - **iPhone app: the keyboard closes in the Journal (`Journal.swift`)**: a *Kész* button above the keyboard, dragging the list down, pressing *Interpret* or *Save measurement*, and a saved or understood entry all close the keyboard (the decimal pad has no return key)

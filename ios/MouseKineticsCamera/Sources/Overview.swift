@@ -90,7 +90,8 @@ struct OverviewView: View {
                     row("Kapcsolat", cam.connected ? "Kapcsolódva" : "Nincs kapcsolat", ok: cam.connected)
                     if cam.recording { row("Felvétel", cam.status, ok: true) }
                     if !cam.quality.isEmpty { row("Kép", cam.quality, ok: !cam.qualityBad) }
-                    if !cam.upload.isEmpty { row("Feltöltés", cam.upload, ok: true) }
+                    if let u = cam.uploadState { UploadCard(state: u).listRowBackground(Color.black) }
+                    else if !cam.upload.isEmpty { row("Feltöltés", cam.upload, ok: true) }
                     if let d = model.data {
                         row("Projekt", "\(d.project.name) (\(d.project.code))", ok: true)
                         row("A gép kamerája", d.recorder.state == "off" ? "nincs bekapcsolva" : d.recorder.message, ok: d.recorder.state != "off")

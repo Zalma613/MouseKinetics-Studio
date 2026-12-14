@@ -9,6 +9,7 @@ import json
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -1101,8 +1102,11 @@ _PHONE_CHECKS: list[dict[str, Any]] = []  # newest first: the check of each vide
 
 @app.get("/api/record/phone-status")
 def record_phone_status() -> dict[str, Any]:
+    now = time.time()
+    uploads = [{"file": u["dest"].name, "mb": round(u["bytes"] / 1048576, 1), "pending_mb": round(u.get("pending", 0) / 1048576, 1),
+                "pieces": u["next"], "idle_s": round(now - u.get("t", now))} for u in _PHONE_UPLOADS.values()]
     return {"connected": _PHONE.connected, "width": _PHONE.width, "height": _PHONE.height, "fps": _PHONE.fps if _PHONE.connected else 0,
-            "checks": _PHONE_CHECKS[:5]}
+            "checks": _PHONE_CHECKS[:5], "uploads": uploads}
 
 
 @app.get("/api/phone/overview")
@@ -1139,7 +1143,7 @@ def phone_overview() -> dict[str, Any]:
                          "recording": {"animal": cur.get("animal", ""), "test": cur.get("test", ""), "session": cur.get("session", ""),
                                        "seconds": cur.get("seconds", 0)} if cur else None},
             "phone": {"connected": _PHONE.connected, "fps": _PHONE.fps if _PHONE.connected else 0},
-            "recordings": recordings, "jobs": jobs, "journal": entries}
+            "recordings": recordings, "jobs": jobs, "journal": entries, "uploads": record_phone_status()["uploads"]}
 
 
 def _after_phone_upload(p: Project, dest: Path, meta: dict[str, Any], test: str, session: str, animal: str) -> None:
@@ -1684,7 +1688,8 @@ _PHONE_UPLOADS: dict[str, dict[str, Any]] = {}  # upload id -> {tmp, dest, next}
 
 @app.post("/api/record/phone-chunk")
 async def record_phone_chunk(
-    request: Request, id: str, n: int, filename: str, last: int = 0, test: str = "", session: str = "", animal: str = ""
+    request: Request, id: str, n: int, filename: str, last: int = 0, test: str = "", session: str = "", animal: str = "",
+    pending: int = 0,
 ) -> dict[str, Any]:
     """One piece of a video the phone is still recording: appended in order, finished by ``last=1``.
 
@@ -1700,7 +1705,7 @@ async def record_phone_chunk(
         if Path(base).suffix.lower() not in ana_inv.VIDEO_EXTS:
             raise HTTPException(status_code=400, detail="Ez nem videófájl")
         target_dir, dest = _import_target(p, base, session)
-        st = {"tmp": target_dir / f".{dest.name}.{id}.part", "dest": dest, "next": 0}
+        st = {"tmp": target_dir / f".{dest.name}.{id}.part", "dest": dest, "next": 0, "bytes": 0, "pending": 0, "t": time.time()}
         _PHONE_UPLOADS[id] = st
         st["tmp"].write_bytes(b"")
     if n < st["next"]:
@@ -1714,6 +1719,9 @@ async def record_phone_chunk(
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"Nem menthető: {exc}") from exc
     st["next"] += 1
+    st["bytes"] += len(data)
+    st["pending"] = max(0, pending)  # bytes the phone still holds (it reports them), for the progress line
+    st["t"] = time.time()
     if not last:
         return {"next": st["next"]}
     _PHONE_UPLOADS.pop(id, None)

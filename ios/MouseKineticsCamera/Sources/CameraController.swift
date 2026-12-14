@@ -24,6 +24,7 @@ final class CameraController: NSObject, ObservableObject {
     @Published var tilt = ""
     @Published var tiltOff = false
     @Published var hint = ""
+    @Published var uploadState: UploadState?  // the running or last upload, for the progress card
     @Published var previewOrientation: AVCaptureVideoOrientation = .landscapeRight  // follows the phone at once
     private var captureOrientation: AVCaptureVideoOrientation = .landscapeRight  // of the pictures and videos; fixed while recording
     private var deviceOrientation: AVCaptureVideoOrientation = .landscapeRight  // the last known one of the phone
@@ -499,7 +500,8 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapt
                     if done && text.hasPrefix("Mentve") { self.status = "Kapcsolódva a géphez" }
                 }
             }
-            self.job = UploadJob(base: base, session: self.urlSession, name: "\(stem).mp4", meta: meta, report: report)
+            let progress: @Sendable (UploadState) -> Void = { st in DispatchQueue.main.async { self.uploadState = st } }
+            self.job = UploadJob(base: base, session: self.urlSession, name: "\(stem).mp4", meta: meta, report: report, progress: progress)
             DispatchQueue.main.async {
                 self.recording = true
                 self.status = "Felvétel: \(meta["animal"] ?? "")" + (self.wantAudio ? " 🎙" : "")
