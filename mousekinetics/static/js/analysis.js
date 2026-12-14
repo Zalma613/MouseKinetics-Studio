@@ -199,6 +199,7 @@ function fmtElapsed(s) {
 
 function renderJobs(r) {
   an.jobs = r.jobs;
+  if (r.parallel && $("selParallel") && document.activeElement !== $("selParallel")) $("selParallel").value = String(r.parallel);
   $("secJobs").classList.toggle("hidden", !r.jobs.length);
   const ol = $("lstJobs");
   const openLogs = new Set([...ol.querySelectorAll("details[open]")].map((d) => d.dataset.id));
@@ -488,6 +489,11 @@ function bindAnalysis() {
       setStatus("stVideos", err.message, "error");
       updateVideoSummary();
     }
+  });
+  $("selParallel").addEventListener("change", async () => {
+    try {
+      renderJobs(await (await api("/api/analysis/parallel", { method: "POST", body: JSON.stringify({ parallel: Number($("selParallel").value) }) })).json());
+    } catch (_) { /* the setting stays as it was */ }
   });
   $("btnRun").addEventListener("click", async () => {
     try {

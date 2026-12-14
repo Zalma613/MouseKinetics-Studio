@@ -17,10 +17,26 @@ async function pollPhone() {
     $("phoneUrl").textContent = info.phone_url || "A telefon-hozzáférés (Wi-Fi) ki van kapcsolva, vagy nincs HTTPS-cím. Kapcsold be a vezérlőablakban.";
     const using = rc.status && rc.status.state !== "off" && rc.camIndex === 99;
     $("phoneState").textContent = st.connected ? `A telefon kapcsolódva (${st.width} × ${st.height}, ${st.fps} kép/s a Wi-Fin)` : "A telefon még nem kapcsolódott.";
+    renderPhoneChecks(st.checks || []);
     $("btnUsePhoneCam").disabled = !st.connected || using;
     setLabel($("btnUsePhoneCam"), using ? "A telefon a kamera" : "Telefon használata kameraként");
   } catch (_) { /* server busy */ }
   rc.phoneTimer = setTimeout(pollPhone, 2500);
+}
+
+// What the computer found in the videos the phone uploaded: missing sound, uneven frame rate, dark or unsharp film.
+function renderPhoneChecks(checks) {
+  const ul = $("lstPhoneChecks");
+  const key = JSON.stringify(checks.map((c) => [c.file, c.time, c.analysis]));
+  if (ul.dataset.key === key) return;
+  ul.dataset.key = key;
+  ul.innerHTML = "";
+  ul.classList.toggle("hidden", !checks.length);
+  for (const c of checks) {
+    const bad = (c.problems || []).length > 0;
+    const li = el("li", {}, [`${bad ? "⚠ " : "✓ "}${c.file}: ${bad ? c.problems.join("; ") : "rendben"}${c.audio ? " · hanggal" : ""}${c.analysis ? ` · elemzés: ${c.analysis}` : ""}`]);
+    ul.appendChild(li);
+  }
 }
 
 /* ---------------------------------------------------------------- phone browser as a live camera */

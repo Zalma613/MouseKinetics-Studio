@@ -232,6 +232,25 @@ class PhoneSource:
         self._seq: Optional[int] = None
         self.local_record = True  # the phone records the video itself; the computer only sends start/stop
         self._cmds: list[dict[str, Any]] = []
+        # image checks for the phone's own screen (own monitor: the recorder's one only runs while it is set up)
+        self.view_quality = QualityMonitor(QualitySettings(), nominal_fps=30.0)
+        self._view_frame: Optional[np.ndarray] = None
+
+    def check_view(self) -> dict[str, Any]:
+        """Image check of the newest phone picture (sharpness, light, shake, set-up against the saved reference)."""
+        with self._lock:
+            f = self._view_frame
+        if f is None:
+            return {}
+        return self.view_quality.check(f)
+
+    def save_reference(self) -> bool:
+        with self._lock:
+            f = self._view_frame
+        if f is None:
+            return False
+        self.view_quality.set_reference(f)
+        return True
 
     def push(self, jpeg: bytes, seq: Optional[int] = None) -> bool:
         if seq is not None:
@@ -248,6 +267,7 @@ class PhoneSource:
             self._released = False
             self._latest = frame
             self._thumb = frame
+            self._view_frame = frame
             self.height, self.width = int(frame.shape[0]), int(frame.shape[1])
             self.last_t = now
             self._times.append(now)

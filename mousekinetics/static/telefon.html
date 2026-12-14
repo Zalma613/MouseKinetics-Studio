@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Telefonkamera">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/telefon.webmanifest">
+  <link rel="apple-touch-icon" sizes="256x256" href="/brand/mousekinetics_icon_256.png">
   <title>Telefonkamera</title>
   <style>
     html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
@@ -17,6 +23,14 @@
     @keyframes pulse { 50% { opacity: .3; } }
     #msg { flex: 1; }
     button, select { font: inherit; color: #fff; background: rgba(255,255,255,.18); border: 0; border-radius: 8px; padding: 8px 12px; }
+    #grid { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #qual { top: 52px; justify-content: center; font-size: 14px; background: rgba(0,0,0,.4); }
+    #qual.warn { background: rgba(214,150,0,.75); }
+    #qual.bad { background: rgba(200,40,40,.8); }
+    #tilt { font-variant-numeric: tabular-nums; }
+    #tilt.off { color: #ffb4b4; }
+    #settings label.row { display: flex; align-items: center; gap: 6px; }
+    #hint { font-size: 13px; opacity: .85; flex-basis: 100%; }
     #settings { display: none; gap: 8px; }
     #settings.open { display: flex; flex-wrap: wrap; }
     .center { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; }
@@ -25,8 +39,16 @@
 </head>
 <body>
   <video id="vid" playsinline muted autoplay></video>
-  <div class="bar top"><span class="dot" id="dot"></span><span id="msg">Indítás…</span><button id="btnGear" type="button" aria-label="Beállítások">⚙</button></div>
-  <div class="bar top" id="settings" style="top: 52px">
+  <canvas id="grid"></canvas>
+  <div class="bar top"><span class="dot" id="dot"></span><span id="msg">Indítás…</span><span id="tilt"></span><button id="btnGear" type="button" aria-label="Beállítások">⚙</button></div>
+  <div class="bar top hidden" id="qual"></div>
+  <div class="bar top" id="settings" style="top: 96px">
+    <label>Hang <select id="selAudio"><option value="auto" selected>Hotpadnál be</option><option value="on">Mindig be</option><option value="off">Ki</option></select></label>
+    <label class="row"><input type="checkbox" id="chkGrid" checked> Rács</label>
+    <button id="btnLock" type="button">Fókusz és fény rögzítése</button>
+    <button id="btnTorch" type="button" class="hidden">Lámpa</button>
+    <button id="btnRef" type="button">A mostani beállítás mentése</button>
+    <span id="hint"></span>
     <label>Küldött kép <select id="selW"><option value="640">640 px</option><option value="960" selected>960 px</option><option value="1280">1280 px</option></select></label>
     <label>Videó minősége <select id="selBr"><option value="6000000">Kisebb (6 Mbit/s)</option><option value="10000000" selected>Közepes (10 Mbit/s)</option><option value="16000000">Nagy (16 Mbit/s)</option></select></label>
   </div>
