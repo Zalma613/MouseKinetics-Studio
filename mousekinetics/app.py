@@ -1105,6 +1105,43 @@ def record_phone_status() -> dict[str, Any]:
             "checks": _PHONE_CHECKS[:5]}
 
 
+@app.get("/api/phone/overview")
+def phone_overview() -> dict[str, Any]:
+    """Everything the phone app's overview page shows in one answer: state, recent recordings, jobs, recent journal entries."""
+    p = _project()
+    r = _REC["recorder"]
+    st = r.status() if r is not None else {"state": "off", "message": "A kamera nincs elindítva.", "recording": None}
+    cur = st.get("recording") or {}
+    checks = {c.get("file"): c for c in _PHONE_CHECKS}
+    vids = []
+    for item in ana_inv.scan(p):
+        try:
+            mtime = Path(item["path"]).stat().st_mtime
+        except OSError:
+            continue
+        vids.append((mtime, item))
+    vids.sort(key=lambda t: t[0], reverse=True)
+    recordings = []
+    for mtime, item in vids[:25]:
+        chk = checks.get(item["name"]) or {}
+        recordings.append({"name": item["name"], "animal": item.get("animal", ""), "test": item.get("test", ""),
+                           "session": item.get("session", ""), "status": item.get("status", ""), "size_mb": item.get("size_mb", 0),
+                           "time": dt.datetime.fromtimestamp(mtime).isoformat(timespec="minutes"),
+                           "problems": chk.get("problems", []), "audio": chk.get("audio"), "checked": bool(chk)})
+    jobs = [{"id": j["id"], "kind": j["kind_label"], "state": j["state"], "message": j["message"], "videos": j["videos"],
+             "elapsed_s": j["elapsed_s"]} for j in _JOBS.status()["jobs"][:6]]
+    qs = {q["key"]: q for q in jr.load_quantities(p)}
+    rows = sorted(jr.read_entries(p), key=lambda e: e.get("Rogzitve", ""), reverse=True)[:30]
+    entries = [{"date": e.get("Datum", ""), "animal": e.get("Egyed_ID", ""), "quantity": qs.get(e.get("Mennyiseg", ""), {}).get("name", e.get("Mennyiseg", "")),
+                "value": e.get("Ertek", ""), "unit": e.get("Mertekegyseg", ""), "by": e.get("Rogzitette", "")} for e in rows]
+    return {"project": {"name": p.name, "code": p.code},
+            "recorder": {"state": st.get("state", "off"), "message": st.get("message", ""),
+                         "recording": {"animal": cur.get("animal", ""), "test": cur.get("test", ""), "session": cur.get("session", ""),
+                                       "seconds": cur.get("seconds", 0)} if cur else None},
+            "phone": {"connected": _PHONE.connected, "fps": _PHONE.fps if _PHONE.connected else 0},
+            "recordings": recordings, "jobs": jobs, "journal": entries}
+
+
 def _after_phone_upload(p: Project, dest: Path, meta: dict[str, Any], test: str, session: str, animal: str) -> None:
     """Right after a phone video is saved: check the file itself and queue its analysis when automatic analysis is on."""
     from .modules.record import preflight  # noqa: PLC0415
