@@ -43,9 +43,11 @@ from .core.project import (
     LADDER_MODEL_FILE,
     Project,
     create_project,
+    create_quick_project,
     discover_projects,
     init_existing_project,
     open_project,
+    promote_quick,
     remember_project,
     update_settings,
 )
@@ -351,6 +353,55 @@ def project_create(req: CreateReq) -> dict[str, Any]:
     with _LOCK:
         _STATE["project"] = p
         _REC_SEL.update({"animal": "", "test": "", "session": ""})
+    remember_project(p.folder)
+    _start_backup()
+    audit.log(p.folder, "projekt", {"name": p.name, "code": p.code, "tests": list(p.tests),
+                                    "sessions": [s.key for s in p.sessions], "environment": audit.environment()})
+    return _project_json(p)
+
+
+@app.post("/api/quick/start")
+def quick_start() -> dict[str, Any]:
+    """Analyse one video without a project: a hidden, throw-away project folder is made on the spot."""
+    with _LOCK:
+        cur = _STATE["project"]
+    if cur is not None:
+        if cur.quick:
+            return _project_json(cur)
+        raise HTTPException(status_code=409, detail="Már meg van nyitva egy projekt")
+    try:
+        p = create_quick_project()
+    except (FileExistsError, OSError, ValueError) as exc:
+        raise _bad(exc) from exc
+    _release_camera()
+    with _LOCK:
+        _STATE["project"] = p
+        _REC_SEL.update({"animal": "", "test": "", "session": ""})
+    return _project_json(p)  # not remembered, not backed up: it is not a project unless the user keeps it
+
+
+class PromoteReq(BaseModel):
+    name: str = Field(default="", max_length=120)
+    code: str = Field(default="", max_length=24)
+
+
+@app.post("/api/quick/promote")
+def quick_promote(req: PromoteReq) -> dict[str, Any]:
+    """The user decided to keep the quick analysis as a project (it stays in its folder)."""
+    p = _project()
+    if not p.quick:
+        raise HTTPException(status_code=409, detail="Ez már egy projekt")
+    old = p.code
+    code = clean_part(req.code or req.name)[:8].upper() or "EXP1"
+    try:
+        promote_quick(p, req.name or p.name, code)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    state = ana_inv.load_state(p)  # videos identified under the quick code now belong to the new code
+    for entry in state["identified"].values():
+        if str(entry.get("code", "")).upper() == old.upper():
+            entry["code"] = p.code
+    ana_inv.save_state(p, state)
     remember_project(p.folder)
     _start_backup()
     audit.log(p.folder, "projekt", {"name": p.name, "code": p.code, "tests": list(p.tests),
@@ -1452,6 +1503,8 @@ def _match_imported_video(
         ds = p.session(default_session) if default_session else None
         matched_session = ds.key if ds is not None else (p.sessions[0].key if p.sessions else "")
 
+    if p.quick and not matched_animal:
+        matched_animal = clean_part(dest.stem)[:24] or "Video"  # the video's own name stands for the animal
     if matched_animal and matched_test and matched_session:
         card_meta = {"animal": matched_animal, "test": matched_test, "time": matched_session, "round": p.code}
         ana_inv.remember_card(p, str(dest.resolve()), card_meta, how="fájlnév (felismerve)")
@@ -1511,8 +1564,24 @@ def _import_target(p: Project, base: str, session: str) -> tuple[Path, Path]:
     return target_dir, dest
 
 
+def _quick_add_animal(p: Project, animal: str) -> None:
+    """A quick analysis keeps no animal table of its own: each video's animal is added as it comes."""
+    aid = clean_part(animal)
+    if not aid:
+        return
+    cols, rows = p.animals() if (p.folder / ANIMALS_FILE).is_file() else (list(BASE_COLUMNS), [])
+    if any(r["Egyed_ID"].upper() == aid.upper() for r in rows):
+        return
+    row = {c: "" for c in cols}
+    row.update({"Egyed_ID": aid, "Bevon": "igen", "Bevetel_datum": dt.date.today().isoformat()})
+    cols = list(dict.fromkeys(list(cols) + ["Csoport", "Bevon", "Bevetel_datum"]))
+    write_animals(p.folder / ANIMALS_FILE, cols, rows + [row])
+
+
 async def _finish_import(p: Project, dest: Path, test: str, session: str, animal: str) -> dict[str, Any]:
     matched_by, meta = await asyncio.to_thread(_match_imported_video, p, dest, test, session, animal)
+    if p.quick and meta.get("animal"):
+        _quick_add_animal(p, meta["animal"])
     audit.log(p.folder, "import", {"file": dest.name, "matched_by": matched_by, "animal": meta.get("animal", "")})
     return {"file": dest.name, "path": str(dest.resolve()), "matched_by": matched_by, **meta, **_videos_json(p)}
 

@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.16
+- **Quick analysis of one video without a project (`project.py`, `app.py`, `analysis.js`, `nav.js`, `core.js`, `main.js`, `index.html`, `styles.css`, `i18n_en.js`)**: the home page has a new *Quick analysis* card, and the Analysis step opens even when no project exists. The program silently makes a hidden folder for the video (in `MouseKinetics/Gyors elemzések`), takes the video's own name as the animal, selects the imported video and leaves nothing to set up: pick the test, press *Start analysis*, and the results appear on the page. Quick folders are not listed as projects and are not backed up. When videos of more than one animal are added, a note offers to keep them as a project (just a name is needed, `/api/quick/promote`); *Not now* dismisses it and nothing is forced
+
 ## v1.10.15
 - **Skeletons while content loads (`core.js`, `nav.js`, `journal.js`, `stats.js`, `prep.js`, `styles.css`)**: what is still loading from the server now shows grey placeholder bars instead of an empty space or an old value: the numbers on the home page, the home matrix, the journal day table, the backup list, and on the Statistics page the summary tiles, the data check, the rung profile summary and the overview table. New helpers `showBlockSkeleton`/`clearBlockSkeleton` (blocks) and `markLoading`/`unmarkLoading` (single values) sit beside the existing table skeleton, which now also copes with tables whose header is built later. Motion is switched off with the reduced-motion setting
 

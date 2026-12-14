@@ -305,6 +305,7 @@ const STEP_INFO = {
 function lockReason(step) {
   const info = STEP_INFO[step];
   if (step === "home" || step === "projekt" || step === "beallitasok") return null;
+  if (step === "elemzes" && (!state.project || state.project.quick)) return null; // one video needs no project
   if (!state.project) return "Előbb nyiss meg vagy hozz létre egy projektet";
   const animals = state.rows.filter((r) => (r.Egyed_ID || "").trim() && isIncluded(r)).length;
   if (!animals) return "Írj be legalább egy állatot az állattáblába";

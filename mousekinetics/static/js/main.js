@@ -194,6 +194,7 @@ function bind() {
     showPage("projekt");
     $("inpFolder").focus();
   });
+  $("btnHomeQuick").addEventListener("click", () => showPage("elemzes", { openFold: "foldVideoImport" }));
   $("btnHomeSwitch").addEventListener("click", () => $("btnSwitchProject").click());
   $("btnDiscoverRefresh").addEventListener("click", loadSuggestedProjects);
   if ($("footUpdatePill")) $("footUpdatePill").addEventListener("click", () => showPage("beallitasok"));
