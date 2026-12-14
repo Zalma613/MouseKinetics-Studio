@@ -26,7 +26,7 @@
         ah = localStorage.getItem("mks-accent-hex") || "";
       } catch (e) { /* storage unavailable */ }
       if (t !== "light" && t !== "dark") t = null;
-      if (["studio", "clinical", "lab", "soft"].indexOf(s) < 0) s = "studio";
+      if (["studio", "clinical", "lab", "soft", "telemetry", "terminal", "hybrid"].indexOf(s) < 0) s = "studio";
       if (["graphite", "slate", "forest", "warm", "midnight"].indexOf(p) < 0) p = "graphite";
       if (["teal", "blue", "emerald", "indigo", "violet", "amber", "rose", "cyan", "custom"].indexOf(a) < 0) a = "teal";
       var sys = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
@@ -112,6 +112,10 @@
     </aside>
 
     <main class="content" id="mainContent" tabindex="-1">
+      <div class="skin-topbar" id="skinTopbar">
+        <span class="tb-path" id="tbPath"></span>
+        <span class="tb-gpu hidden" id="tbGpu"><b>GPU</b><span id="tbGpuName"></span></span>
+      </div>
       <aside class="pwa-banner hidden" id="pwaInstallBanner" aria-label="Telepítés telefonra">
         <img class="pwa-banner-icon" src="/brand/mousekinetics_icon_256.png" alt="" width="38" height="38" aria-hidden="true">
         <div class="pwa-banner-text">
@@ -2188,6 +2192,21 @@
                   <strong>Lágy / Klasszikus</strong>
                   <small>Lebegő kerekített sáv · szellős kártyák</small>
                 </button>
+                <button type="button" class="skin-card" data-skin-choice="telemetry" aria-pressed="false">
+                  <span class="skin-wire skin-wire-telemetry" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+                  <strong>Telemetria</strong>
+                  <small>Sötét, kártyás · bal oldali lépéssor</small>
+                </button>
+                <button type="button" class="skin-card" data-skin-choice="terminal" aria-pressed="false">
+                  <span class="skin-wire skin-wire-terminal" aria-hidden="true"><span class="sw-nav"></span><span></span><span></span></span>
+                  <strong>Terminál</strong>
+                  <small>Zöld foszfor · panelek, fa-menü, állapotsor</small>
+                </button>
+                <button type="button" class="skin-card" data-skin-choice="hybrid" aria-pressed="false">
+                  <span class="skin-wire skin-wire-hybrid" aria-hidden="true"><span class="sw-nav"></span><span></span><span></span></span>
+                  <strong>Hibrid</strong>
+                  <small>Telemetria váz · terminálos adatréteg, felső sáv</small>
+                </button>
               </div>
             </div>
             <div style="margin-top: var(--s4)">
@@ -2357,6 +2376,7 @@
         </details>
       </section>
     </main>
+    <div class="skin-statusbar" id="skinStatusbar" aria-hidden="true"><span class="sb-mode">NORMAL</span><span id="sbPage"></span><span class="sb-right" id="sbVer"></span></div>
 
     <nav class="mobile-tabs" aria-label="Gyorsmenü">
       <button type="button" class="mob-tab" data-page="home" aria-current="step">

@@ -91,6 +91,7 @@ function applyProject(p, keepTable = false) {
     mp.classList.remove("hidden");
   }
   document.querySelector('[data-state-for="projekt"]').textContent = p.name;
+  if (typeof updateSkinChrome === "function") updateSkinChrome();
   setMode("edit");
   if (!keepTable) fillSettings(p);
 

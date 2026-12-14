@@ -9,6 +9,8 @@ async function loadHealth() {
     $("footVersion").textContent = `v${h.version}`;
     $("footDevice").textContent = h.device.label;
     $("footDevice").title = h.device.label;
+    window.mksDevice = h.device;
+    updateSkinChrome();
     if ($("homeStatDevice")) $("homeStatDevice").textContent = h.device.label;
     fillSelect($("selArucoDict"), h.aruco_dictionaries.map((d) => ({ value: d, label: d })));
     fillSelect($("selCalDict"), h.aruco_dictionaries.map((d) => ({ value: d, label: d })));

@@ -47,10 +47,35 @@ function showPage(name, opts = {}) {
     loadPoseModels();
     loadNetworkInfo();
   }
+  updateSkinChrome();
   const h = document.querySelector(`#page-${name} h1`);
   if (h) {
     h.tabIndex = -1;
     h.focus({ preventScroll: true });
+  }
+}
+
+/* Top bar path, GPU box and status bar of the terminal and hybrid skins (hidden in the other skins). Only real data. */
+function updateSkinChrome() {
+  const path = $("tbPath");
+  if (!path) return;
+  const cur = document.querySelector(".step[aria-current='step'][data-page]");
+  const page = cur ? cur.dataset.page : "home";
+  const label = ((STEP_INFO[page] && STEP_INFO[page].label) || "Főmenü").toLowerCase();
+  const proj = state.project && state.project.name ? state.project.name : "";
+  const part = (cls, text) => el("span", { className: cls, textContent: text });
+  path.textContent = "";
+  path.append(part("tb-prompt", "mousekinetics"), part("tb-dir", "  ~/projects/ "));
+  if (proj) path.append(part("tb-proj", proj), part("sep", " / "));
+  path.append(part("tb-last", label), part("tb-cmd", label));
+  $("sbPage").textContent = `0:${label}`;
+  $("sbVer").textContent = $("footVersion") ? $("footVersion").textContent : "";
+  const dev = window.mksDevice;
+  const gpu = $("tbGpu");
+  if (gpu) {
+    const has = Boolean(dev && dev.device && dev.device !== "cpu");
+    gpu.classList.toggle("hidden", !has);
+    if (has) $("tbGpuName").textContent = dev.label;
   }
 }
 

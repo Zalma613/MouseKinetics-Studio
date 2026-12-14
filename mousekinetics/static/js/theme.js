@@ -40,7 +40,7 @@ function applyTheme(choice) {
 }
 
 function applySkin(choice) {
-  const skin = ["studio", "clinical", "lab", "soft"].includes(choice) ? choice : "studio";
+  const skin = ["studio", "clinical", "lab", "soft", "telemetry", "terminal", "hybrid"].includes(choice) ? choice : "studio";
   document.documentElement.dataset.skin = skin;
   for (const b of document.querySelectorAll("[data-skin-choice]")) {
     b.setAttribute("aria-pressed", String(b.dataset.skinChoice === skin));
