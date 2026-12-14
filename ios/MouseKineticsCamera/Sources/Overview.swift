@@ -71,10 +71,11 @@ final class OverviewModel: ObservableObject {
             let (d, resp) = try await cam.urlSession.data(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if code == 409 { data = nil; error = "A programban nincs megnyitva projekt."; return }
+            if code == 404 { data = nil; error = "A számítógépen régebbi a program: frissítsd, hogy az áttekintés megjelenjen."; return }
             guard (200..<300).contains(code) else { error = "A gép hibát jelzett (HTTP \(code))"; return }
             data = try JSONDecoder().decode(Overview.self, from: d)
             error = ""
-        } catch { error = "Nem érhető el a gép: \(error.localizedDescription)" }
+        } catch let failure { error = "Nem érhető el a gép: \(connectionProblem(failure))" }
     }
 }
 
@@ -134,7 +135,7 @@ struct OverviewView: View {
                         ForEach(d.journal) { e in
                             HStack {
                                 Text(e.animal).font(.headline)
-                                Text("\(e.quantity): \(e.value)\(e.unit.isEmpty ? "" : " " + e.unit)")
+                                Text("\(e.quantity): \(e.value.replacingOccurrences(of: ".", with: ","))\(e.unit.isEmpty ? "" : " " + e.unit)")
                                 Spacer()
                                 Text(e.date).font(.caption).foregroundColor(.secondary)
                             }
