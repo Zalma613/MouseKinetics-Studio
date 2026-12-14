@@ -214,6 +214,7 @@ final class CameraController: NSObject, ObservableObject {
 
     /// One tap sets everything a kind of recording needs.
     func apply(_ p: RecordingProfile) {
+        guard !recording else { hint = "Felvétel közben nem lehet sablont váltani"; return }  // nor fps or sound
         setLens(p.lens)
         fps = p.fps
         audioMode = p.audio

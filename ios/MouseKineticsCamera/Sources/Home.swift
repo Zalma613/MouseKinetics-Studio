@@ -69,7 +69,7 @@ struct HomeView: View {
 
     private func profileCard(_ p: RecordingProfile) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: p.symbol).font(.title)
+            Image(systemName: p.symbol).font(.title).frame(height: 34)  // the symbols differ in height, the cards should not
             Text(p.name).font(.headline)
             Text("\(p.lens.label) · \(p.fps) fps\(p.audio == "off" ? "" : " · hang")").font(.caption).opacity(0.8)
         }
