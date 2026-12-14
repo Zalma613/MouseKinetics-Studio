@@ -39,12 +39,59 @@ function applyTheme(choice) {
   for (const b of document.querySelectorAll("[data-theme-choice]")) b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
 }
 
+/* Telemetry, Terminal and Hybrid are dark in every theme, so their accents use the dark variants. */
+const DARK_SKINS = ["telemetry", "terminal", "hybrid"];
+const SKIN_ACCENTS = {
+  telemetry: ["#94e2d5", "#cba6f7", "#89b4fa", "#a6e3a1"],
+  hybrid: ["#94e2d5", "#cba6f7", "#89b4fa", "#f9e2af"],
+  terminal: ["#3fe08a", "#ffb000", "#5ccfe6", "#f5f5f5"],
+};
+
+function effectiveTheme() {
+  const root = document.documentElement;
+  return DARK_SKINS.includes(root.dataset.skin) ? "dark" : (root.dataset.theme || "dark");
+}
+
+function renderSkinAccents(skin) {
+  const box = $("skinAccentRow");
+  if (!box) return;
+  const list = SKIN_ACCENTS[skin] || [];
+  box.classList.toggle("hidden", !list.length);
+  box.textContent = "";
+  const cur = document.documentElement.dataset.accent === "custom"
+    ? (($("inpAccentHex") && $("inpAccentHex").value) || "").toLowerCase() : "";
+  for (const hex of list) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "accent-swatch";
+    b.style.setProperty("--sw", hex);
+    b.title = hex;
+    b.setAttribute("aria-label", `Stílus-szín ${hex}`);
+    b.setAttribute("aria-pressed", String(cur === hex));
+    b.addEventListener("click", () => {
+      try {
+        localStorage.setItem("mks-accent", "custom");
+        localStorage.setItem("mks-accent-hex", hex);
+      } catch (_) { /* storage unavailable */ }
+      applyAccent("custom", hex);
+      renderSkinAccents(document.documentElement.dataset.skin);
+    });
+    box.appendChild(b);
+  }
+}
+
 function applySkin(choice) {
   const skin = ["studio", "clinical", "lab", "soft", "telemetry", "terminal", "hybrid"].includes(choice) ? choice : "studio";
   document.documentElement.dataset.skin = skin;
   for (const b of document.querySelectorAll("[data-skin-choice]")) {
     b.setAttribute("aria-pressed", String(b.dataset.skinChoice === skin));
   }
+  if (document.documentElement.dataset.accent === "custom") {
+    let hex = "";
+    try { hex = localStorage.getItem("mks-accent-hex") || ""; } catch (_) { /* ignore */ }
+    if (hex) applyAccent("custom", hex);
+  }
+  renderSkinAccents(skin);
 }
 
 function applyPalette(choice) {
@@ -65,7 +112,7 @@ function applyAccent(choice, customHex) {
   const root = document.documentElement;
   if (choice === "custom") {
     const hex = customHex || ($("inpAccentHex") && $("inpAccentHex").value) || "#5bc0be";
-    const vars = _hexToAccentVars(hex, root.dataset.theme || "dark");
+    const vars = _hexToAccentVars(hex, effectiveTheme());
     root.dataset.accent = "custom";
     if (vars) {
       root.style.setProperty("--accent", vars.accent);
