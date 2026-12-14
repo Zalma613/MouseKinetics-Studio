@@ -428,7 +428,9 @@ class TestPhoneSource(unittest.TestCase):
             for _ in range(3):
                 ws.send_bytes((7).to_bytes(4, "big") + buf.tobytes())
             appmod._PHONE.command({"cmd": "stop"})
-            self.assertEqual(ws.receive_json(), {"cmd": "stop"})  # the computer's commands reach the phone
+            got = [ws.receive_json() for _ in range(4)]
+            self.assertEqual(sum(1 for m in got if m == {"ack": 7}), 3)  # every picture is answered, the phone paces itself by it
+            self.assertIn({"cmd": "stop"}, got)  # the computer's commands reach the phone
         st = client.get("/api/record/phone-status").json()
         self.assertTrue(st["connected"])
         self.assertEqual((st["width"], st["height"]), (64, 48))

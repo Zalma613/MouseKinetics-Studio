@@ -75,7 +75,7 @@ function connect() {
     if (typeof e.data !== "string") return;
     try {
       const m = JSON.parse(e.data);
-      if (m.quality) showQuality(m.quality); else onCommand(m);
+      if (m.quality) showQuality(m.quality); else if (m.ack === undefined) onCommand(m);
     } catch (_) { /* not a command */ }
   };
   ws.onclose = () => {

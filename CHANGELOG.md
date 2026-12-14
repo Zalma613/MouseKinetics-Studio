@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.29
+- **iPhone app: live picture follows the real network delay (`CameraController.swift`, `app.py`, `telefon.js`)**: the program now answers every live picture with a short *arrived* message. The app sends the next picture only after the previous one has really arrived on the computer (before, it only knew the phone's system had taken it over, and a VPN relay or slow Wi-Fi kept seconds of pictures in the system's queue). The measured round trip also picks the picture size (960, 640, 480 or 320 px). The browser page ignores the new message; an older program without it keeps the earlier behaviour
+
 ## v1.10.28
 - **Upload progress of phone recordings (`Link.swift`, `ContentView.swift`, `Overview.swift`, `app.py`, `record.js`, `index.html`)**: a recording is sent while it is filmed, in one-second pieces, and what is left after the stop goes at once; the file appears on the computer when the last piece has arrived. The iPhone app now shows an upload card (on the Camera tab and at the top of the Overview): how much has been sent, how much still waits on the phone, a progress bar that is exact once the recording has stopped, the file name, a problem line when the computer cannot be reached, and a green *Saved on the computer* at the end. The computer's Recording page lists the recordings the phone is sending right now with a progress bar (what has arrived and what the phone still holds, and how long it has been silent). The phone reports what it still holds with every piece (`pending`)
 
