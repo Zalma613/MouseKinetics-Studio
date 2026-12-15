@@ -34,6 +34,7 @@ from .core import settings as ana_settings
 from .core import updater as upd_mod
 from .core.animals import (
     BASE_COLUMNS,
+    STATUS_COLUMNS,
     TEMPLATE_COLUMNS,
     active_on,
     included,
@@ -1083,7 +1084,11 @@ def analysis_engine_install() -> dict[str, Any]:
 
 def _videos_json(p: Project) -> dict[str, Any]:
     st = ana_inv.load_state(p)
-    return {"items": ana_inv.scan(p), "sources": st["sources"],
+    try:
+        columns = [c for c in p.animals()[0] if c not in ("Egyed_ID", "Megjegyzes") and c not in STATUS_COLUMNS]
+    except (OSError, ValueError):
+        columns = []
+    return {"items": ana_inv.scan(p), "sources": st["sources"], "animal_columns": columns,
             "kinds": {t: [{"value": k, "label": lab} for k, lab in v] for t, v in ana_inv.KINDS.items()}}
 
 
@@ -1551,7 +1556,7 @@ def review_save(req: ReviewSave) -> dict[str, Any]:
             req.folder,
             req.decisions,
             [a.model_dump() for a in req.added],
-            req.reviewer,
+            audit.who(req.reviewer),
             req.types,
             req.blind,
         )
@@ -1560,7 +1565,7 @@ def review_save(req: ReviewSave) -> dict[str, Any]:
     d = _review_detail(p, req.folder)
     audit.log(p.folder, "atnezes", {"animal": d["animal"], "test": d["test"], "session": d["session"], "summary": d["summary"],
                                     "blind": d.get("blind", False)},
-              who=req.reviewer, key=d["folder"])
+              who=audit.who(req.reviewer), key=d["folder"])
     return d
 
 
@@ -1579,10 +1584,10 @@ class ThresholdReq(BaseModel):
 def review_threshold_set(req: ThresholdReq) -> dict[str, Any]:
     p = _project()
     try:
-        data = thresholds.apply(p, req.depth_mm, req.depth_px, req.who)
+        data = thresholds.apply(p, req.depth_mm, req.depth_px, audit.who(req.who))
     except ValueError as exc:
         raise _bad(exc) from exc
-    audit.log(p.folder, "kuszob", {"depth_mm": data.get("depth_mm"), "depth_px": data.get("depth_px")}, who=req.who)
+    audit.log(p.folder, "kuszob", {"depth_mm": data.get("depth_mm"), "depth_px": data.get("depth_px")}, who=audit.who(req.who))
     return thresholds.suggest(p)
 
 
@@ -1904,7 +1909,7 @@ def review_pose_fix(req: PoseFixReq) -> dict[str, Any]:
     f = _subject_folder(p, req.folder)
     xy = None if req.x is None or req.y is None else [req.x, req.y]
     try:
-        fixes = pose_mod.save_fix(f, req.frame, req.point, xy, req.who)
+        fixes = pose_mod.save_fix(f, req.frame, req.point, xy, audit.who(req.who))
     except ValueError as exc:
         raise _bad(exc) from exc
     return {"fixed": len(fixes)}
@@ -2049,12 +2054,12 @@ def review_hotpad_endpoint(req: HotpadEndpointReq) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise _bad(exc) from exc
-    review.save_hotpad_endpoint(p, req.folder, ep, confirm_event_id=req.event_id, reviewer=req.reviewer)
+    review.save_hotpad_endpoint(p, req.folder, ep, confirm_event_id=req.event_id, reviewer=audit.who(req.reviewer))
     audit.log(
         p.folder,
         "hotpad_vegpont",
         {"animal": review.subject_stem(f), "session": f.parent.name, **ep},
-        who=req.reviewer,
+        who=audit.who(req.reviewer),
         key=str(f),
     )
     _BACKUP.touch()

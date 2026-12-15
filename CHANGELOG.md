@@ -2,11 +2,15 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.33
+## v1.10.34
 - **Server code split, step 2: calibration (`app.py`, `mousekinetics/api/calib.py`)**: the ladder set-up, camera view fit, drift check and lens profile endpoints are now the class `CalibApi`. The set-up helper that the analysis jobs use stays reachable from `app.py`. Nothing changes for the user (same addresses and answers)
 
 ## v1.10.32
 - **iPhone app: home screen, lens switcher and recording templates (`Home.swift`, `Profiles.swift`, `CameraController.swift`, `ContentView.swift`)**: the app opens on a *Home* tab instead of the camera: connection state (with QR scan and retry), one card per recording template, the running upload and links to the overview and the journal. A template (camera settings only: lens, frame rate, sound, grid) is applied with one tap and opens the camera. Two profiles come ready: *Hotpad* (0.5x ultra wide lens, sound on) and *Ladder* (1x, sound off); they can be renamed, changed, deleted, or made from the camera's current settings. The camera has a lens switcher (0.5x, 1x, tele, front, whichever the phone has), also locked while filming. Templates stay on the phone (user profiles come separately)
+
+## v1.10.33
+- **Profiles instead of typing a name (`core/profiles.py`, `api/audit.py`, `profile.js`)**: pick who is working once (button at the bottom of the side menu, or on first start) and stop typing it. The *Who reviewed* and *Who recorded* fields are gone: the active profile fills Review, point fixes, the Hotpad end point, depth threshold and Journal entries, and goes into the Jegyzőkönyv by itself, so the name is only seen there when needed. No password. Profiles are stored on the computer (`/api/profiles`: list, add, switch, delete), so the iPhone app can later use the same list. A name set by an older version becomes a profile; deleting a profile keeps the earlier log lines
+- **Sortable video list on the Analysis page (`analysis.js`, `inventory.py`)**: click a column title to sort ascending, again for descending, a third time for the original order. The animal table's own columns (group, dose, ...) are columns of the list now, so it can be sorted by them; numbers sort as numbers (2 before 10), empty values go last
 
 ## v1.10.31
 - **Shorter interface texts, second pass (`index.html`, `analysis.js`, `calib.js`, `main.js`, `nav.js`, `pose.js`, `record.js`, `review.js`, `stats.js`, `telefon.js`, `updater.js`, `i18n_en.js`, iPhone app)**: another sweep over the hints, descriptions and messages in Hungarian and English (project, preparation, recording, calibration, analysis, review, statistics, journal, settings, phone page and the iPhone app's connection texts). Sentences that restated the heading or the obvious were cut to the minimum; warnings and the facts a step needs stay

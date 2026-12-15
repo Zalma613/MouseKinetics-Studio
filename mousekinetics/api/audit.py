@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import Response
+from fastapi import HTTPException, Response
 from pydantic import BaseModel, Field
 
 from ..core import audit
-from ..core import settings as ana_settings
+from ..core import profiles
 from ..core.naming import clean_part
 from .base import ApiArea
 
@@ -18,8 +18,17 @@ class UserReq(BaseModel):
     name: str = Field(default="", max_length=60)
 
 
+class ProfileReq(BaseModel):
+    name: str = Field(default="", max_length=60)
+    activate: bool = True
+
+
 class AuditApi(ApiArea):
     def register(self) -> None:
+        self.route("/api/profiles", self.profiles_get, "GET")
+        self.route("/api/profiles", self.profiles_add, "POST")
+        self.route("/api/profiles/active", self.profiles_set_active, "PUT")
+        self.route("/api/profiles/delete", self.profiles_delete, "POST")
         self.route("/api/audit", self.state, "GET")
         self.route("/api/audit/user", self.set_user, "PUT")
         self.route("/api/audit/methods", self.methods, "GET")
@@ -32,12 +41,13 @@ class AuditApi(ApiArea):
                  "label": audit.ACTIONS.get(e.get("action", ""), e.get("action", "")), "who": e.get("who", ""),
                  "studio": e.get("studio", ""), "engine": e.get("engine", ""), "text": audit.summary_text(e), "details": e.get("details", {})}
                 for e in reversed(ev)]
-        return {"events": rows, "user_name": str(ana_settings.load().get("user_name") or ""), "default_user": audit.user_name(),
+        return {"events": rows, "user_name": profiles.active(), "default_user": audit.user_name(),
                 "environment": audit.environment(), "actions": audit.ACTIONS}
 
     def set_user(self, req: UserReq) -> dict[str, Any]:
-        ana_settings.save({"user_name": req.name.strip()})
-        return {"user_name": req.name.strip(), "default_user": audit.user_name()}
+        # older clients: a typed name is the same as picking a profile of that name
+        profiles.add(req.name) if req.name.strip() else profiles.set_active("")
+        return {"user_name": profiles.active(), "default_user": audit.user_name()}
 
     def methods(self, lang: str = "en") -> dict[str, Any]:
         return {"text": audit.methods_text(self.ctx.project().folder, "hu" if lang == "hu" else "en")}
@@ -51,3 +61,29 @@ class AuditApi(ApiArea):
             lines.append(";".join('"' + str(c).replace('"', '""') + '"' for c in cells))
         return Response(content=("﻿" + "\n".join(lines) + "\n").encode("utf-8"), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{clean_part(p.code) or "projekt"}_jegyzokonyv.csv"'})
+
+    # Per-computer list of people who work with the program. Browser and phone app read and set the same list.
+    @staticmethod
+    def _profiles_json() -> dict[str, Any]:
+        return profiles.listing() | {"default_user": audit.user_name()}
+
+    def profiles_get(self) -> dict[str, Any]:
+        return self._profiles_json()
+
+    def profiles_add(self, req: ProfileReq) -> dict[str, Any]:
+        try:
+            profiles.add(req.name, req.activate)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return self._profiles_json()
+
+    def profiles_set_active(self, req: ProfileReq) -> dict[str, Any]:
+        try:
+            profiles.set_active(req.name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return self._profiles_json()
+
+    def profiles_delete(self, req: ProfileReq) -> dict[str, Any]:
+        profiles.remove(req.name)
+        return self._profiles_json()

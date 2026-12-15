@@ -71,11 +71,11 @@ class JournalApi(ApiArea):
     def save_day(self, req: DayReq) -> dict[str, Any]:
         p = self.ctx.project()
         try:
-            d = jr.save_day(p, req.date, req.values, req.recorder)
+            d = jr.save_day(p, req.date, req.values, audit.who(req.recorder))
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
         audit.log(p.folder, "naplo", {"date": d["date"], "cells": sum(len(v) for v in d["values"].values())},
-                  who=req.recorder, key=d["date"])
+                  who=audit.who(req.recorder), key=d["date"])
         return d
 
     def parse(self, req: ParseReq) -> dict[str, Any]:
