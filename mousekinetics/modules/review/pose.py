@@ -494,6 +494,8 @@ class PoseRunner:
                 cmd += ["--events", str(ev_csv)]
         if high_accuracy:
             cmd.append("--high-accuracy")
+        if user_settings.load().get("pose_cross_check", True) is False:
+            cmd.append("--no-cross-check")
         return eff_mode, cmd
 
     def _run_one_sync(self, engine_folder: Path, key: str, cmd: list[str]) -> tuple[int, list[str]]:

@@ -747,6 +747,57 @@ SMOOTH_WINDOW_S = 5.0 / 60.0
 INTERP_CONF = 0.24  # confidence of a bridged (estimated) point; kinematics.py does not count it as measured
 
 
+# Cross-check of the two trackers: the OpenCV mouse detector and the pose network must confirm each other.
+CROSS_GRACE_S = 0.2  # a one-sided frame is kept this close (in time) to a frame both trackers agree on
+CROSS_MIN_AGREE = 0.10  # below this share of agreeing frames the check is skipped (one tracker is probably broken)
+
+
+def _ai_confirms(kpts: Optional[np.ndarray], min_conf: float, need: int = 3) -> bool:
+    """True when the pose network gives at least ``need`` confident points (a body, not a stray point)."""
+    if kpts is None:
+        return False
+    good = np.isfinite(kpts[:, 0]) & np.isfinite(kpts[:, 1]) & np.isfinite(kpts[:, 2]) & (kpts[:, 2] >= min_conf)
+    return int(good.sum()) >= need
+
+
+def _cross_check(kpts_arr: np.ndarray, cv_seen: np.ndarray, ai_seen: np.ndarray, fps: float) -> tuple[np.ndarray, dict[str, int]]:
+    """Keeps a pose only where the OpenCV detector sees the mouse, and the mouse only where the pose is.
+
+    A frame both trackers confirm is kept. A frame only one of them reports is kept only within CROSS_GRACE_S of
+    an agreed frame (bridging brief dropouts, the start and the end of a run); isolated one-sided stretches such as
+    a shadow, a hand or a rung the pose network mistakes for the mouse, or a blob without any body, are removed.
+    """
+    n = len(kpts_arr)
+    stats = {"agree": 0, "pose_only": 0, "cv_only": 0, "dropped": 0}
+    if n == 0:
+        return kpts_arr, stats
+    cv_seen = np.asarray(cv_seen, dtype=bool)
+    ai_seen = np.asarray(ai_seen, dtype=bool)
+    agree = cv_seen & ai_seen
+    one = cv_seen ^ ai_seen
+    stats.update(agree=int(agree.sum()), pose_only=int((ai_seen & ~cv_seen).sum()), cv_only=int((cv_seen & ~ai_seen).sum()))
+    any_seen = int((cv_seen | ai_seen).sum())
+    if any_seen == 0 or stats["agree"] < CROSS_MIN_AGREE * any_seen:
+        return kpts_arr, stats
+    grace = max(2, int(round(CROSS_GRACE_S * (fps if fps and fps > 0 else 60.0))))
+    dist = np.full(n, 10 ** 9, dtype=np.int64)
+    last = -10 ** 9
+    for i in range(n):  # distance to the previous agreed frame
+        if agree[i]:
+            last = i
+        dist[i] = i - last
+    nxt = 10 ** 9 + n
+    for i in range(n - 1, -1, -1):  # ... and to the next one
+        if agree[i]:
+            nxt = i
+        dist[i] = min(dist[i], nxt - i)
+    drop = one & (dist > grace)
+    out = kpts_arr.copy()
+    out[drop] = np.nan
+    stats["dropped"] = int(drop.sum())
+    return out, stats
+
+
 def _frames_for(seconds: float, fps: float, minimum: int) -> int:
     return max(minimum, int(round(seconds * (fps if fps and fps > 0 else 60.0))))
 
@@ -906,7 +957,7 @@ def _run_static_ladder(
     last: int,
     device: str,
     engine_dir: str,
-) -> tuple[list[int], list[float], np.ndarray, dict[str, str]]:
+) -> tuple[list[int], list[float], np.ndarray, dict[str, str], np.ndarray]:
     mt = _load_engine_module(engine_dir, "MouseTracker")
     try:
         mce = _load_engine_module(engine_dir, "moving_camera_engine")
@@ -989,6 +1040,7 @@ def _run_static_ladder(
     frame_times: list[float] = []
     kpts_list: list[np.ndarray] = []
     contours_list: list[Optional[list[list[float]]]] = []
+    flags_list: list[tuple[bool, bool]] = []  # per frame: (OpenCV sees the mouse, pose network confirms)
 
     reader = _SequentialVideoReader(args.video, fps)
     try:
@@ -998,6 +1050,7 @@ def _run_static_ladder(
                 frame_ids.append(s_fi)
                 frame_times.append(s_t)
                 kpts_list.append(np.full((9, 3), np.nan, dtype=np.float64))
+                flags_list.append((False, False))
                 contours_list.append(None)
             if reader.pos < seg_a:
                 break
@@ -1028,6 +1081,7 @@ def _run_static_ladder(
 
                 row_kpts = np.full((9, 3), np.nan, dtype=np.float64)
                 row_contour: Optional[list[list[float]]] = None
+                cv_f = ai_f = False
                 if human_occluded:
                     miss_count += 1
                     if miss_count > 6:
@@ -1087,6 +1141,8 @@ def _run_static_ladder(
                                 pure_ai=bool(args.pure_ai),
                             )
                             row_contour = _extract_mask_contour(final_mask, ox=float(v_rx), oy=float(v_ry))
+                            cv_f = True
+                            ai_f = _ai_confirms(f_kpts, args.min_conf)
                         elif f_box is not None and f_kpts is not None and f_conf >= (0.25 if args.pure_ai else 0.35) and _passes_mouse_appearance(crop, f_box):
                             row_kpts = _hybrid_ladder_kpts(
                                 None, f_kpts, f_box, active_fault_target, v_rx, v_ry, v_rw, v_rh, args.min_conf,
@@ -1094,6 +1150,7 @@ def _run_static_ladder(
                             )
                             last_bbox_local = f_box
                             miss_count = 0
+                            ai_f = _ai_confirms(f_kpts, args.min_conf)
                             gx, gy = v_rx + f_box[0] + f_box[2] * 0.5, v_ry + f_box[1] + f_box[3] * 0.5
                             if kalman.initialized:
                                 kalman.update(gx, gy, dt_frames=1)
@@ -1108,6 +1165,7 @@ def _run_static_ladder(
                 frame_ids.append(idx)
                 frame_times.append(_t_sec)
                 kpts_list.append(row_kpts)
+                flags_list.append((cv_f, ai_f))
                 contours_list.append(row_contour)
                 done_active += 1
                 if done_active % 16 == 0:
@@ -1125,7 +1183,7 @@ def _run_static_ladder(
         "pontok": ",".join(LADDER_POINTS),
     }
     arr = np.stack(kpts_list, axis=0) if kpts_list else np.zeros((0, 9, 3), dtype=np.float64)
-    return frame_ids, frame_times, arr, meta
+    return frame_ids, frame_times, arr, meta, np.array(flags_list, dtype=bool).reshape(-1, 2)
 
 
 def _run_moving_ladder(
@@ -1138,7 +1196,7 @@ def _run_moving_ladder(
     last: int,
     device: str,
     engine_dir: str,
-) -> tuple[list[int], list[float], np.ndarray, dict[str, str]]:
+) -> tuple[list[int], list[float], np.ndarray, dict[str, str], np.ndarray]:
     mce = _load_engine_module(engine_dir, "moving_camera_engine")
     do_deinterlace = bool(mce.needs_deinterlace(args.video))
     detector = mce.MovingCameraMouseDetector(model_path=args.model, imgsz=512, conf=0.22)
@@ -1152,6 +1210,7 @@ def _run_moving_ladder(
     frame_times: list[float] = []
     kpts_list: list[np.ndarray] = []
     contours_list: list[Optional[list[list[float]]]] = []
+    flags_list: list[tuple[bool, bool]] = []  # per frame: (OpenCV sees the mouse, pose network confirms)
     seg_records: list[Optional[tuple[int, float, float, Optional[float]]]] = []
 
     reader = _SequentialVideoReader(args.video, fps)
@@ -1162,6 +1221,7 @@ def _run_moving_ladder(
                 frame_ids.append(s_fi)
                 frame_times.append(s_t)
                 kpts_list.append(np.full((9, 3), np.nan, dtype=np.float64))
+                flags_list.append((False, False))
                 contours_list.append(None)
                 seg_records.append(None)
             if reader.pos < seg_a:
@@ -1214,6 +1274,7 @@ def _run_moving_ladder(
 
                 mx_px: Optional[float] = None
                 row_contour: Optional[list[list[float]]] = None
+                merged_kpts = None
                 if det is not None:
                     bbox = det["bbox"]
                     row_contour = (
@@ -1274,6 +1335,8 @@ def _run_moving_ladder(
                 frame_ids.append(idx)
                 frame_times.append(sec)
                 kpts_list.append(row_kpts)
+                # the moving-camera detector is the OpenCV side; the pose side is the keypoint network (zoom or detector)
+                flags_list.append((det is not None, det is not None and _ai_confirms(merged_kpts, args.min_conf)))
                 contours_list.append(row_contour)
                 done_active += 1
                 if done_active % 16 == 0:
@@ -1293,7 +1356,7 @@ def _run_moving_ladder(
         "pontok": ",".join(LADDER_POINTS),
     }
     arr = np.stack(kpts_list, axis=0) if kpts_list else np.zeros((0, 9, 3), dtype=np.float64)
-    return frame_ids, frame_times, arr, meta
+    return frame_ids, frame_times, arr, meta, np.array(flags_list, dtype=bool).reshape(-1, 2)
 
 
 def _run_hotpad(
@@ -1306,7 +1369,7 @@ def _run_hotpad(
     last: int,
     device: str,
     engine_dir: str,
-) -> tuple[list[int], list[float], np.ndarray, dict[str, str]]:
+) -> tuple[list[int], list[float], np.ndarray, dict[str, str], np.ndarray]:
     hpe = _load_engine_module(engine_dir, "hotpad_engine")
     bg_bgr = hpe.compute_clean_hotpad_bg(cap)
     if bg_bgr is None:
@@ -1325,6 +1388,7 @@ def _run_hotpad(
     frame_times: list[float] = []
     kpts_list: list[np.ndarray] = []
     contours_list: list[Optional[list[list[float]]]] = []
+    flags_list: list[tuple[bool, bool]] = []  # per frame: (OpenCV sees the mouse, pose network confirms)
 
     bsize = max(1, int(args.batch))
     last_box: Optional[tuple[int, int, int, int]] = None
@@ -1337,6 +1401,7 @@ def _run_hotpad(
                 frame_ids.append(s_fi)
                 frame_times.append(s_t)
                 kpts_list.append(np.full((n_pts, 3), np.nan, dtype=np.float64))
+                flags_list.append((False, False))
                 contours_list.append(None)
             if reader.pos < seg_a:
                 break
@@ -1432,6 +1497,11 @@ def _run_hotpad(
                 frame_ids.extend(batch_ids)
                 frame_times.extend(batch_times)
                 kpts_list.extend(batch_out)
+                for bi, fi_ in enumerate(batch_ids):
+                    rec_ = by_fidx.get(fi_)
+                    # no presence record = the scan has no opinion: count the frame as seen so only real "empty" frames are cut
+                    seen_cv = True if rec_ is None else bool(rec_.get("mouse_present"))
+                    flags_list.append((seen_cv, _ai_confirms(batch_out[bi], args.min_conf)))
                 contours_list.extend(batch_contours)
                 done_active += len(batch_frames)
                 print(f"progress {done_active}/{total}", flush=True)
@@ -1449,7 +1519,7 @@ def _run_hotpad(
         "pontok": ",".join(HOTPAD_POINTS),
     }
     arr = np.stack(kpts_list, axis=0) if kpts_list else np.zeros((0, n_pts, 3), dtype=np.float64)
-    return frame_ids, frame_times, arr, meta
+    return frame_ids, frame_times, arr, meta, np.array(flags_list, dtype=bool).reshape(-1, 2)
 
 
 def _resolve_mode(args: argparse.Namespace) -> str:
@@ -1478,6 +1548,8 @@ def main() -> None:
     ap.add_argument("--calib-params", default="", help="JSON with dark_t, diff_t, ladder_t, fault_pct")
     ap.add_argument("--zoom-imgsz", type=int, default=320)
     ap.add_argument("--no-smooth", action="store_true")
+    ap.add_argument("--no-cross-check", action="store_true",
+                    help="Do not require the OpenCV detector and the pose network to confirm each other")
     ap.add_argument("--intervals", default="", help="JSON [[t0, t1], ...] intervals to track")
     ap.add_argument("--reg", default="", help="Path to *_ladder_registration.json for moving-camera mm output")
     ap.add_argument("--events", default="", help="Path to *_letra_hibak.csv for moving-camera gate alignment")
@@ -1507,15 +1579,22 @@ def main() -> None:
 
     try:
         if mode == "hotpad":
-            frame_ids, frame_times, raw_arr, meta = _run_hotpad(args, cap, fps, W, H, first, last, device, engine_dir)
+            frame_ids, frame_times, raw_arr, meta, flags = _run_hotpad(args, cap, fps, W, H, first, last, device, engine_dir)
         elif mode == "moving":
-            frame_ids, frame_times, raw_arr, meta = _run_moving_ladder(args, cap, fps, W, H, first, last, device, engine_dir)
+            frame_ids, frame_times, raw_arr, meta, flags = _run_moving_ladder(args, cap, fps, W, H, first, last, device, engine_dir)
         else:
-            frame_ids, frame_times, raw_arr, meta = _run_static_ladder(args, cap, fps, W, H, first, last, device, engine_dir)
+            frame_ids, frame_times, raw_arr, meta, flags = _run_static_ladder(args, cap, fps, W, H, first, last, device, engine_dir)
     finally:
         cap.release()
 
     pts_names = meta["pontok"].split(",")
+    if len(raw_arr) and not args.no_cross_check and len(flags) == len(raw_arr):
+        raw_arr, cc = _cross_check(raw_arr, flags[:, 0], flags[:, 1], fps)
+        print(
+            f"keresztellenőrzés: {cc['agree']} képkockán egyezik az OpenCV és a póz, "
+            f"csak póz: {cc['pose_only']}, csak OpenCV: {cc['cv_only']}, kihagyva: {cc['dropped']}",
+            flush=True,
+        )
     processed = (
         _postprocess_tracks(raw_arr, smooth=not args.no_smooth, high_accuracy=bool(args.high_accuracy), fps=fps)
         if len(raw_arr) else raw_arr
