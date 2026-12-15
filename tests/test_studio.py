@@ -653,7 +653,7 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(client.get("/api/record/status").json()["selection"]["animal"], "B7")
         self.assertEqual(client.post("/api/record/stop").status_code, 409)
         src = self.rec.SyntheticSource(rate=25.0)
-        with mock.patch.object(app_mod, "_make_source", return_value=src) as mk_src:
+        with mock.patch.object(app_mod._RECORD, "_make_source", return_value=src) as mk_src:
             st = client.post("/api/record/camera", json={"index": 0}).json()
             self.assertEqual(mk_src.call_args.args[3], 60.0)
         try:
@@ -2618,7 +2618,7 @@ class TestUpdater(unittest.TestCase):
 
         # FastAPI endpoints & busy guard
         self.assertEqual(self.client.get("/api/update/status").status_code, 200)
-        with mock.patch.object(self.app_mod, "_UPDATER", mgr):
+        with mock.patch.object(self.app_mod._UPDATE_API, "updater", mgr):
             self.assertEqual(self.client.post("/api/update/check?force=true").json()["latest_version"], "v2.0.0")
             with mock.patch.object(self.app_mod._JOBS, "busy", return_value=True):
                 self.assertEqual(self.client.post("/api/update/install").status_code, 409)

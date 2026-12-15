@@ -243,8 +243,11 @@ class JobRunner:
 
     def status(self) -> dict[str, Any]:
         with self.lock:
-            return {"busy": any(j.state in ("sorban", "fut") for j in self.jobs), "parallel": self.max_parallel,
-                    "jobs": [j.to_json() for j in reversed(self.jobs[-30:])]}
+            busy = any(j.state in ("sorban", "fut") for j in self.jobs)
+            parallel = self.max_parallel
+            latest = list(reversed(self.jobs[-30:]))
+        # the result folders are listed here, outside the lock, so a slow disk never holds up submit / cancel
+        return {"busy": busy, "parallel": parallel, "jobs": [j.to_json() for j in latest]}
 
     def wait(self, timeout: float = 60.0) -> bool:
         deadline = time.time() + timeout

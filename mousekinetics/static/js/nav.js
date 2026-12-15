@@ -172,6 +172,15 @@ function renderSuggestedList(container, projects) {
   }
 }
 
+// nothing to continue yet: the "new project" card leads, so a beginner sees where to start
+function markFirstRun(first) {
+  const box = $("homeNoProject");
+  if (!box) return;
+  box.classList.toggle("first-run", first);
+  const kicker = $("btnHomeCreate").querySelector(".home-card-kicker");
+  setLabel(kicker, first ? "Kezdd itt" : "Új kísérlet");
+}
+
 async function loadSuggestedProjects() {
   if (state.project) return;
   try {
@@ -179,6 +188,7 @@ async function loadSuggestedProjects() {
     const list = projects || [];
     $("homeSuggested").classList.toggle("hidden", !list.length);
     $("projSuggested").classList.toggle("hidden", !list.length);
+    markFirstRun(!list.length);
     renderSuggestedList($("homeSuggestedList"), list);
     renderSuggestedList($("projSuggestedList"), list);
   } catch (_) { /* ignore discovery failures */ }

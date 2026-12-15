@@ -2,8 +2,17 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.45
+## v1.10.48
 - **iPhone app: cable connection through the Personal Hotspot (`Addresses.swift`, `CameraController.swift`, `Home.swift`, `ContentView.swift`, `Link.swift`)**: with the phone's Personal Hotspot on and a USB cable to the computer, the two share a private network (172.20.10.x) that nothing else touches, so the live picture arrives directly at full frame rate with little delay, the phone charges meanwhile, and the Wi-Fi or university network does not matter. The app notices the hotspot by itself, looks for the program on that network (all addresses and ports at once, about a second) and switches to it, but never in the middle of a recording; when the cable is pulled it goes back to the earlier address. A *Find cable connection* button on the Home screen and in the settings does it by hand and says what is missing (hotspot off, computer not on the hotspot, program not running). The certificate of the program is trusted on the hotspot network like on the typed address
+
+## v1.10.47
+- **Server code split finished: `app.py` is only the assembly now (`mousekinetics/api/`)**: the last areas moved out into classes: the project and home page (`ProjectApi`), recording with the phone as a camera and the phone uploads (`RecordApi`), the video list and import (`VideosApi`), backup (`BackupApi`) and updates (`UpdateApi`). `app.py` went from 2,800 to about 120 lines and only creates the areas and connects them. Nothing changes for the user (same addresses and answers)
+
+## v1.10.46
+- **Faster video list, lighter job status and live preview (`inventory.py`, `jobs.py`, `recorder.py`)**: the video list no longer walks into the results and staging folders of a recordings or source folder (a large results tree made every list refresh slow); the job status lists the result folders of running analyses outside the job lock, so a slow disk never holds up starting or cancelling a job; and the live picture is encoded once per camera frame and shared by every viewer, without copying the frame first. Nothing else changes
+
+## v1.10.45
+- **Clearer first start (`nav.js`, `styles.css`, `index.html`, `core.js`, `project.js`, `i18n_en.js`)**: when there is no project to continue, the *Create a new project* card comes first, is highlighted and says *Start here*; with projects to continue the order stays as before. The side menu says what the Analysis step does (*Process the videos*) instead of *Batch, GPU*. The first measuring session of a new project is called *Baseline* in the English interface (it was always the Hungarian word)
 
 ## v1.10.44
 - **Body tracking and OpenCV detection confirm each other (`pose_track.py`, `pose.py`)**: during pose tracking a frame is trusted when both the OpenCV mouse detector and the pose network report the mouse. A frame reported by only one of them is kept only within 0.2 s of a frame both agree on (so brief dropouts, the start and the end of a run still work); isolated one-sided stretches (a shadow, a hand or a rung taken for the mouse, a blob without a body) are removed, so poses exist only where the mouse is seen and the mouse only where there is a pose. The grace is set in time, so it does the same at any frame rate. The job log shows how many frames agreed and how many were removed. If the two trackers hardly ever agree (under 10 % of the frames) the check is skipped so a broken tracker cannot erase a run. Turn it off with the setting `pose_cross_check: false`

@@ -8,6 +8,7 @@ name says nothing, by the ID card the assistant showed at its start (read from t
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -73,15 +74,18 @@ def out_dir(p: Project, test: str, session: str) -> Path:
 
 
 def _videos(folder: Path) -> list[Path]:
-    out = []
-    if not folder.is_dir():
+    """Video files below ``folder``, without the staging and results folders (not even walked into)."""
+    out: list[Path] = []
+    if not folder.is_dir() or STAGING_DIR in folder.parts:
         return out
-    for f in folder.rglob("*"):
-        if f.suffix.lower() not in VIDEO_EXTS or not f.is_file() or f.name.startswith("._"):
-            continue
-        if STAGING_DIR in f.parts or RESULTS_DIR in f.relative_to(folder).parts:
-            continue
-        out.append(f)
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d not in (STAGING_DIR, RESULTS_DIR)]
+        for name in files:
+            if name.startswith("._") or Path(name).suffix.lower() not in VIDEO_EXTS:
+                continue
+            f = Path(root) / name
+            if f.is_file():
+                out.append(f)
     return out
 
 
