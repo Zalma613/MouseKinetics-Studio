@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from . import __version__
+from .api.analysis import AnalysisApi, FolderReq
 from .api.audit import AuditApi
 from .api.calib import CalibApi
 from .api.context import AppContext
@@ -58,12 +59,8 @@ from .core.project import (
     remember_project,
     update_settings,
 )
-from .modules.analysis import calib_link
 from .modules.analysis import engine as ana_engine
-from .modules.analysis import import_results as ana_imp_res
 from .modules.analysis import inventory as ana_inv
-from .modules.analysis import jobs as ana_jobs
-from .modules.analysis import resume as ana_resume
 from .modules.calib import calibrate as calib
 from .modules.export import export as ex_mod
 from .modules.journal import journal as jr
@@ -140,6 +137,14 @@ _bad = _CTX.bad
 def _project_json(p: Project) -> dict[str, Any]:
     cols, rows = p.animals()
     return {**p.to_json(), "folder": str(p.folder), "animal_columns": cols, "animals": rows, "included": len(included(rows))}
+
+
+_ANALYSIS = AnalysisApi(_CTX, _BACKUP.touch, _setup, _project_json)
+app.include_router(_ANALYSIS.router)
+_JOBS = _ANALYSIS.jobs
+_INSTALLER = _ANALYSIS.installer
+_missing = _ANALYSIS.missing
+_PKG_CACHE = _ANALYSIS._pkg_cache  # the tests clear it
 
 
 @app.middleware("http")
@@ -998,89 +1003,26 @@ def record_preview() -> Response:
 
 
 # ------------------------------------------------------------------------------------- analysis
-_JOBS = ana_jobs.JobRunner()
-_JOBS.on_done = _BACKUP.touch
-try:
-    _JOBS.set_parallel(int(ana_settings.load().get("analysis_parallel", 1)))
-except (TypeError, ValueError):
-    pass
 
 
-def _job_calibrations(job: ana_jobs.Job, folder: Path, names: list[str]) -> dict[str, Any]:
-    """Marker calibration of each ladder video (own markers, else a saved calibration); {} = none set up."""
-    p = open_project(job.out_dir.parents[2])  # <project>/eredmenyek/<test>/<session>
-    cdir = p.folder / CALIB_DIR
-    if not p.ladder and not any(cdir.glob("*.json")):
-        return {}
-    return calib_link.resolve(p, _setup(p), job.session, {n: folder / n for n in names}, cdir, log=job.log.append)
 
 
-_JOBS.calibrate = _job_calibrations
 
 
-_INSTALLER = ana_engine.Installer()
-_PKG_CACHE: dict[tuple[str, tuple[str, ...]], list[str]] = {}
-_PKG_CACHE_GEN = [0]  # installer generation the cache belongs to
 
 
-def _missing(python: str, packages: Optional[dict[str, str]] = None, refresh: bool = False) -> list[str]:
-    """Cached ``missing_packages`` (each check starts a Python process); forgotten after every install run."""
-    pk = packages or ana_engine.PACKAGES
-    gen = _INSTALLER.generation
-    if gen != _PKG_CACHE_GEN[0] or _INSTALLER.status()["state"] == "fut":
-        _PKG_CACHE.clear()  # nothing cached while packages are being installed
-        _PKG_CACHE_GEN[0] = gen
-    key = (python, tuple(sorted(pk)))
-    if refresh or key not in _PKG_CACHE:
-        _PKG_CACHE[key] = ana_engine.missing_packages(python, pk)
-    return list(_PKG_CACHE[key])
 
 
-def _engine_json(refresh: bool = False) -> dict[str, Any]:
-    e = ana_engine.find_engine()
-    if e is None:
-        return {"found": False, "engine": None, "missing": [], "installer": _INSTALLER.status()}
-    return {"found": True, "engine": e.to_json(), "missing": _missing(e.python, refresh=refresh), "installer": _INSTALLER.status()}
 
 
-@app.get("/api/analysis/engine")
-def analysis_engine(refresh: bool = False) -> dict[str, Any]:
-    return _engine_json(refresh)
 
 
-class FolderReq(BaseModel):
-    folder: str
 
 
-@app.put("/api/analysis/engine")
-def analysis_engine_set(req: FolderReq) -> dict[str, Any]:
-    """Use another MouseAnalyzer folder instead of the bundled engine (optional)."""
-    try:
-        ana_engine.set_engine_folder(req.folder)
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    return _engine_json()
 
 
-@app.delete("/api/analysis/engine")
-def analysis_engine_bundled() -> dict[str, Any]:
-    ana_engine.use_bundled()
-    return _engine_json()
 
 
-@app.post("/api/analysis/engine/install")
-def analysis_engine_install() -> dict[str, Any]:
-    e = ana_engine.find_engine()
-    if e is None:
-        raise HTTPException(status_code=409, detail="Nincs elemző motor")
-    if _JOBS.busy():
-        raise HTTPException(status_code=409, detail="Elemzés közben nem telepíthető csomag")
-    missing = _missing(e.python, {**ana_engine.PACKAGES, **ana_engine.EXTRA_PACKAGES}, refresh=True)
-    if not missing:
-        return _engine_json(refresh=True)
-    _PKG_CACHE.clear()
-    _INSTALLER.start(e.python, missing)
-    return _engine_json()
 
 
 def _videos_json(p: Project) -> dict[str, Any]:
@@ -1330,171 +1272,36 @@ async def record_phone_chunk(
     return {"next": st["next"], "done": True, **out}
 
 
-class RunReq(BaseModel):
-    paths: list[str] = Field(default_factory=list, max_length=2000)
-    kinds: dict[str, str] = Field(default_factory=dict)  # test -> analysis kind
-    runs: int = Field(default=3, ge=1, le=10)
-    gate_cm: float = Field(default=60.0, gt=0, le=500)
-    cutoff_s: float = Field(default=30.0, gt=0, le=600)
-    score_cap_s: float = Field(default=20.0, ge=0, le=600)
-    beep_freq_min: float = Field(default=800.0, ge=100, le=7500)
-    beep_freq_max: float = Field(default=6000.0, ge=200, le=7900)
-    beep_min_snr: float = Field(default=12.0, ge=4, le=40)
-    cfr: bool = True  # variable-frame-rate recordings are analysed from a constant-rate copy
 
 
-@app.post("/api/analysis/run")
-def analysis_run(req: RunReq) -> dict[str, Any]:
-    p = _project()
-    engine = ana_engine.find_engine()
-    if engine is None:
-        raise HTTPException(status_code=409, detail="Nem található az elemző motor")
-    if _INSTALLER.status()["state"] == "fut":
-        raise HTTPException(status_code=409, detail="Előbb várd meg, amíg a csomagok települnek")
-    known = {i["path"]: i for i in ana_inv.scan(p)}
-    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for path in req.paths:
-        item = known.get(path)
-        if item is None or item["status"] == "ismeretlen":
-            raise HTTPException(status_code=400, detail=f"Nem tudni, kié ez a videó: {Path(path).name}")
-        if item["test"] not in ana_inv.KINDS:
-            raise HTTPException(status_code=400, detail=f"Ehhez a teszthez nincs elemző: {item['test']} ({item['name']})")
-        groups.setdefault((item["test"], item["session"]), []).append(item)
-    if not groups:
-        raise HTTPException(status_code=400, detail="Válassz ki legalább egy videót")
-    opts = {
-        "runs": req.runs,
-        "gate_cm": req.gate_cm,
-        "cutoff_s": req.cutoff_s,
-        "score_cap_s": req.score_cap_s,
-        "beep_freq_min": req.beep_freq_min,
-        "beep_freq_max": req.beep_freq_max,
-        "beep_min_snr": req.beep_min_snr,
-        "cfr": req.cfr,
-    }
-    for (test, session), items in sorted(groups.items()):
-        allowed = [k for k, _ in ana_inv.KINDS[test]]
-        kind = req.kinds.get(test) or allowed[0]
-        if kind not in allowed:
-            raise HTTPException(status_code=400, detail=f"Ismeretlen elemzési mód: {kind}")
-        _JOBS.submit(engine, kind, test, session, items, ana_inv.out_dir(p, test, session), opts)
-    return _JOBS.status()
 
 
-@app.get("/api/analysis/interrupted")
-def analysis_interrupted() -> dict[str, Any]:
-    runs = ana_resume.interrupted(_project().folder, _JOBS.active_dirs())
-    return {"runs": [{k: v for k, v in r.items() if k not in ("videos", "options")} | {"left": len(r["videos"])} for r in runs]}
 
 
-class ResumeReq(BaseModel):
-    out_dir: str
 
 
-@app.post("/api/analysis/resume")
-def analysis_resume(req: ResumeReq) -> dict[str, Any]:
-    p = _project()
-    engine = ana_engine.find_engine()
-    if engine is None:
-        raise HTTPException(status_code=409, detail="Nem található az elemző motor")
-    if _INSTALLER.status()["state"] == "fut":
-        raise HTTPException(status_code=409, detail="Előbb várd meg, amíg a csomagok települnek")
-    run = next((r for r in ana_resume.interrupted(p.folder, _JOBS.active_dirs()) if r["out_dir"] == req.out_dir), None)
-    if run is None:
-        raise HTTPException(status_code=404, detail="Nincs ilyen megszakadt elemzés")
-    if not run["videos"]:
-        ana_resume.clear_marker(Path(run["out_dir"]))  # nothing left to run (all done, or the video files are gone): close it
-        return _JOBS.status()
-    _JOBS.submit(engine, run["kind"], run["test"], run["session"], run["videos"], Path(run["out_dir"]), run["options"])
-    return _JOBS.status()
 
 
-@app.get("/api/analysis/jobs")
-def analysis_jobs() -> dict[str, Any]:
-    return _JOBS.status()
 
 
-class ParallelReq(BaseModel):
-    parallel: int = Field(default=1, ge=1, le=4)
 
 
-@app.post("/api/analysis/parallel")
-def analysis_parallel(req: ParallelReq) -> dict[str, Any]:
-    """How many engine analyses may run at once (they share the GPU, so the default is one)."""
-    _JOBS.set_parallel(req.parallel)
-    ana_settings.save({"analysis_parallel": req.parallel})
-    return _JOBS.status()
 
 
-class CancelReq(BaseModel):
-    id: Optional[int] = None
 
 
-@app.post("/api/analysis/cancel")
-def analysis_cancel(req: CancelReq) -> dict[str, Any]:
-    _JOBS.cancel(req.id)
-    return _JOBS.status()
 
 
-@app.get("/api/analysis/results")
-def analysis_results() -> dict[str, Any]:
-    return {"results": ana_inv.results(_project())}
 
 
-class ImportResultsPreviewReq(BaseModel):
-    folder: str
-    video_folder: str = ""
-    test: str = ""
 
 
-@app.post("/api/analysis/import-results/preview")
-def analysis_import_results_preview(req: ImportResultsPreviewReq) -> dict[str, Any]:
-    try:
-        return ana_imp_res.preview_import(_project(), req.folder, req.video_folder, req.test)
-    except ValueError as exc:
-        raise _bad(exc) from exc
 
 
-class ImportResultsReq(BaseModel):
-    folder: str
-    session: str
-    test: str = ""
-    video_folder: str = ""
-    add_unknown: bool = True
-    overwrite: bool = True
 
 
-@app.post("/api/analysis/import-results")
-def analysis_import_results(req: ImportResultsReq) -> dict[str, Any]:
-    p = _project()
-    try:
-        res = ana_imp_res.import_folder(
-            p,
-            req.folder,
-            req.session,
-            test=req.test,
-            video_folder=req.video_folder,
-            add_unknown=req.add_unknown,
-            overwrite=req.overwrite,
-        )
-    except ValueError as exc:
-        raise _bad(exc) from exc
-    audit.log(p.folder, "import_eredmeny", res)
-    _BACKUP.touch()
-    return {**res, "results": ana_inv.results(p), "project": _project_json(p)}
 
 
-@app.post("/api/analysis/open")
-def analysis_open(req: FolderReq) -> dict[str, Any]:
-    p = _project()
-    f = Path(req.folder).resolve()
-    root = p.folder.resolve()
-    if f != root and root not in f.parents:
-        raise HTTPException(status_code=400, detail="Csak a projekt mappáján belül nyitható meg mappa")
-    if not f.is_dir():
-        raise HTTPException(status_code=404, detail="A mappa nem létezik")
-    ana_engine.open_folder(f)
-    return {"opened": str(f)}
 
 
 # ------------------------------------------------------------------------------------- statistics

@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.37
+- **Server code split, step 4: Analysis (`app.py`, `mousekinetics/api/analysis.py`)**: the analysis endpoints (engine and packages, the job queue, interrupted runs, results and their import) are now the class `AnalysisApi`, which also owns the job queue and the package installer; the other areas of `app.py` reach them through it. Nothing changes for the user (same addresses and answers)
+
 ## v1.10.36
 - **Server code split, step 3: Review (`app.py`, `mousekinetics/api/review.py`)**: the review endpoints (events and decisions, thresholds, video, pose tracking and models, AI verdicts and the local model, hot-plate beeps and endpoints) are now the class `ReviewApi`, which owns the pose runners itself. Nothing changes for the user (same addresses and answers)
 
