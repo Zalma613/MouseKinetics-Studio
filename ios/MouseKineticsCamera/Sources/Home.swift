@@ -63,7 +63,7 @@ struct HomeView: View {
             }
             if !cam.connected {
                 Text(cam.status).font(.footnote).foregroundColor(.secondary)
-                HStack {
+                (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())) {  // very large text: one under the other
                     Button { nav.tab = .camera; cam.beginScan() } label: { Label("QR-kód beolvasása", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(.borderedProminent)
                     Button("Újra") { cam.reconnect() }.buttonStyle(.bordered)
