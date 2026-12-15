@@ -105,9 +105,11 @@ struct StatusDot: View {
 
     var body: some View {
         Circle().fill(recording ? Color.red : (connected ? Color.green : Color.gray)).frame(width: 12, height: 12)
-            .scaleEffect(recording && pulse ? 1.35 : 1)
-            .animation(recording ? .easeInOut(duration: 0.7).repeatForever(autoreverses: true) : .default, value: pulse)
-            .onAppear { pulse = true }
+            .scaleEffect(pulse ? 1.35 : 1)
+            .onChange(of: recording) { on in
+                if on { withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { pulse = true } }
+                else { withAnimation(.easeOut(duration: 0.2)) { pulse = false } }  // replaces the endless animation
+            }
     }
 }
 
@@ -137,6 +139,7 @@ struct CameraView: View {
             .animation(.easeInOut(duration: 0.25), value: cam.scanning)
         }
         .foregroundColor(.white)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)  // an overlay on a picture cannot grow without covering it
         .onAppear { cam.start() }
         .sheet(isPresented: $showSettings) { SettingsView() }
     }
@@ -146,7 +149,7 @@ struct CameraView: View {
     private var statusBar: some View {
         HStack(spacing: 10) {
             StatusDot(recording: cam.recording, connected: cam.connected)
-            Text(cam.status).font(.callout).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
+            Text(cam.connected || cam.recording ? cam.status : "Nincs kapcsolat").font(.callout).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Text(cam.tilt).monospacedDigit().lineLimit(1).foregroundColor(cam.tiltOff ? Color(red: 1, green: 0.7, blue: 0.7) : .white)
         }
@@ -154,7 +157,7 @@ struct CameraView: View {
     }
 
     @ViewBuilder private var qualityBar: some View {
-        if !cam.quality.isEmpty && (cam.qualityBad || cam.recording) {
+        if cam.connected && !cam.quality.isEmpty && (cam.qualityBad || cam.recording) {  // a disconnected phone has no checks to show
             Text(cam.quality).font(.callout).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).padding(6)
                 .background(cam.qualityBad ? Color.orange.opacity(0.8) : Color.black.opacity(0.4))
@@ -166,8 +169,9 @@ struct CameraView: View {
         if !cam.connected && !cam.recording {
             VStack(spacing: compact ? 6 : 10) {
                 Text("Nincs kapcsolat a géppel").font(.headline)
+                if !cam.status.isEmpty { Text(cam.status).font(.footnote).multilineTextAlignment(.center).lineLimit(compact ? 3 : 5).fixedSize(horizontal: false, vertical: true).opacity(0.85) }
                 if !compact {
-                    Text("Olvasd be a gép Felvétel oldalán a Telefonkamera QR-kódját.").font(.callout).multilineTextAlignment(.center)
+                    Text("Olvasd be a gép Felvétel oldalán a Telefonkamera QR-kódját.").font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 10) {
                     Button { cam.beginScan() } label: { Label("QR-kód", systemImage: "qrcode.viewfinder") }.buttonStyle(.borderedProminent)
@@ -257,6 +261,7 @@ struct CameraView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var cam: CameraController
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @State private var typed = ""
 
@@ -286,6 +291,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Beállítások")
+            .navigationBarTitleDisplayMode(typeSize.isAccessibilitySize ? .inline : .automatic)
             .toolbar { Button("Kész") { dismiss() } }
         }
         .onAppear { typed = cam.address }

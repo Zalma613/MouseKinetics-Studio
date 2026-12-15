@@ -11,6 +11,7 @@ struct HomeView: View {
     @EnvironmentObject var cam: CameraController
     @EnvironmentObject var profiles: ProfileStore
     @EnvironmentObject var nav: Navigation
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showProfiles = false
 
     var body: some View {
@@ -19,7 +20,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     connectionCard
                     Text("Felvétel indítása sablonnal").font(.headline)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 150), spacing: 12)], spacing: 12) {
                         ForEach(profiles.profiles) { p in
                             Button { tapFeedback(); start(p) } label: { profileCard(p) }.buttonStyle(PressStyle())
                         }
@@ -36,6 +37,7 @@ struct HomeView: View {
                 .padding(16)
             }
             .navigationTitle("MouseKinetics Studio")
+            .navigationBarTitleDisplayMode(typeSize.isAccessibilitySize ? .inline : .automatic)
             .toolbar { Button { showProfiles = true } label: { Label("Felvételi sablonok", systemImage: "slider.horizontal.3") } }
             .sheet(isPresented: $showProfiles) { ProfilesView() }
         }
@@ -89,6 +91,7 @@ struct HomeView: View {
 /// Profiles: rename, change, delete, new from the camera's current settings.
 struct ProfilesView: View {
     @EnvironmentObject var cam: CameraController
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject var profiles: ProfileStore
     @Environment(\.dismiss) private var dismiss
 
@@ -121,6 +124,7 @@ struct ProfilesView: View {
                 }
             }
             .navigationTitle("Felvételi sablonok")
+            .navigationBarTitleDisplayMode(typeSize.isAccessibilitySize ? .inline : .automatic)
             .toolbar { Button("Kész") { dismiss() } }
         }
     }
