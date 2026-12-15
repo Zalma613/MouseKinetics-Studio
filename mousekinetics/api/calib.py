@@ -23,6 +23,7 @@ class MarkerIn(BaseModel):
     id: int = Field(ge=0, le=999)
     x_mm: float
     y_mm: float
+    rot: int = Field(default=0, ge=0, lt=360)
 
 
 class SetupReq(BaseModel):
@@ -118,7 +119,7 @@ class CalibApi(ApiArea):
     def put_setup(self, req: SetupReq) -> dict[str, Any]:
         p = self.ctx.project()
         model, _ = self.ladder_model(p)
-        setup = calib.LadderSetup(req.dictionary, req.marker_size_mm, [calib.MarkerPos(m.id, m.x_mm, m.y_mm) for m in req.markers], model)
+        setup = calib.LadderSetup(req.dictionary, req.marker_size_mm, [calib.MarkerPos(m.id, m.x_mm, m.y_mm, m.rot) for m in req.markers], model)
         try:
             calib.validate_setup(setup)
         except ValueError as exc:

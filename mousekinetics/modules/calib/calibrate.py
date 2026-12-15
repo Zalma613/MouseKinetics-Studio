@@ -19,6 +19,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from ...core.videocount import frame_count
 from ..prep.aruco_sheet import DICTIONARIES
 from . import lens as lens_mod
 from ..prep.qr_cards import Card, parse_card_payload
@@ -28,9 +29,13 @@ VIDEO_EXTS = ["mov", "mp4", "m4v", "avi", "mkv", "mts", "m2ts"]
 
 @dataclass
 class MarkerPos:
+    """One marker on the ladder plane: its centre, and how it is turned (0, 90, 180 or 270 degrees clockwise from
+    upright, as seen in the picture), so a marker may sit anywhere and in any direction."""
+
     id: int
     x_mm: float
     y_mm: float
+    rot: int = 0
 
 
 @dataclass
@@ -62,7 +67,8 @@ class LadderSetup:
 
     @classmethod
     def from_json(cls, data: dict[str, Any], model: dict[str, Any]) -> "LadderSetup":
-        ms = [MarkerPos(int(m["id"]), float(m["x_mm"]), float(m["y_mm"])) for m in data.get("markers", [])]
+        ms = [MarkerPos(int(m["id"]), float(m["x_mm"]), float(m["y_mm"]), int(m.get("rot", 0) or 0) % 360)
+              for m in data.get("markers", [])]
         return cls(dictionary=data.get("dictionary", "DICT_4X4_50"), marker_size_mm=float(data.get("marker_size_mm", 25.0)),
                    markers=ms, model=model)
 
@@ -91,6 +97,8 @@ def validate_setup(setup: LadderSetup) -> None:
         raise ValueError("két markernek ugyanaz az azonosítója")
     if len(ids) < 2:
         raise ValueError("legalább két marker helye kell")
+    if any(m.rot % 90 for m in setup.markers):
+        raise ValueError("a marker elforgatása 0, 90, 180 vagy 270 fok lehet")
 
 
 # --------------------------------------------------------------------------------------------- video
@@ -100,7 +108,7 @@ def video_info(path: Path) -> dict[str, Any]:
         raise ValueError(f"a videó nem nyitható meg: {Path(path).name}")
     try:
         fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
-        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        n = frame_count(path)
         w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
         h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
     finally:
@@ -115,7 +123,7 @@ def read_frame(path: Path, t_s: float) -> tuple[np.ndarray, int]:
         raise ValueError(f"a videó nem nyitható meg: {Path(path).name}")
     try:
         fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
-        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        n = frame_count(path)
         idx = int(round(max(0.0, t_s) * fps))
         if n:
             idx = min(idx, n - 1)
@@ -138,7 +146,7 @@ def read_frames(path: Path, t_s: float, count: int = 15) -> tuple[list[np.ndarra
         raise ValueError(f"a videó nem nyitható meg: {Path(path).name}")
     try:
         fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0) or 30.0
-        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        n = frame_count(path)
         idx = int(round(max(0.0, t_s) * fps))
         if n:
             idx = max(0, min(idx, n - count))
@@ -178,7 +186,10 @@ def detect_markers(frame: np.ndarray, dictionary: str) -> dict[int, np.ndarray]:
 
 def marker_plane_corners(m: MarkerPos, size_mm: float) -> np.ndarray:
     h = size_mm / 2.0
-    return np.array([[m.x_mm - h, m.y_mm - h], [m.x_mm + h, m.y_mm - h], [m.x_mm + h, m.y_mm + h], [m.x_mm - h, m.y_mm + h]])
+    upright = np.array([[m.x_mm - h, m.y_mm - h], [m.x_mm + h, m.y_mm - h], [m.x_mm + h, m.y_mm + h], [m.x_mm - h, m.y_mm + h]])
+    # the detector lists the corners from the marker's own top-left; a marker turned 90 degrees clockwise has that
+    # corner where the upright one has its top-right
+    return np.roll(upright, -((int(m.rot) % 360) // 90), axis=0)
 
 
 def project(H: np.ndarray, pts: np.ndarray) -> np.ndarray:
@@ -205,6 +216,9 @@ class Fit:
     check_rms_mm: float = math.nan
     check_max_mm: float = math.nan
     check_markers: int = 0
+    # how far (mm, one standard deviation) the ladder moves along its length if every marker corner is off by a
+    # typical detection noise: tells whether the markers' places pin the whole ladder down (nan = not estimated)
+    extrap_mm: float = math.nan
     # the lens profile the corners were straightened with (then the homographies work on straightened pixels)
     lens: dict[str, Any] | None = None
 
@@ -214,6 +228,7 @@ class Fit:
                 "unknown_ids": self.unknown_ids, "rms_mm": f(self.rms_mm), "max_err_mm": f(self.max_err_mm),
                 "px_per_mm": f(self.px_per_mm), "span_mm": f(self.span_mm), "frames_used": self.frames_used,
                 "check_rms_mm": f(self.check_rms_mm), "check_max_mm": f(self.check_max_mm), "check_markers": self.check_markers,
+                "extrap_mm": f(self.extrap_mm),
                 "lens": self.lens,
                 "H_img_to_mm": None if self.H_img_to_mm is None else self.H_img_to_mm.tolist(),
                 "H_mm_to_img": None if self.H_mm_to_img is None else self.H_mm_to_img.tolist()}
@@ -270,6 +285,35 @@ def _held_out_check(corners: dict[int, np.ndarray], known: dict[int, MarkerPos],
     return errs
 
 
+NOISE_PX = 0.4  # typical corner detection noise (pixels) the extrapolation estimate assumes
+EXTRAP_WARN_MM = 1.0
+EXTRAP_FAIL_MM = 3.0
+
+
+def extrapolation_error_mm(img: np.ndarray, pln: np.ndarray, length_mm: float, trials: int = 40) -> float:
+    """Reach of the markers: the corners are shaken by ``NOISE_PX`` and refitted; the result is how far (mm, 1 sigma)
+    points along the ladder (both ends, the middle, 20 mm above and below the rung line) move. Markers only on one side
+    of the ladder, or all in one corner, give a large value away from them; markers spread around the ladder a small one.
+    It does not depend on how the markers are laid out, only on what they pin down."""
+    probe = np.array([[x, y] for x in np.linspace(0.0, length_mm, 7) for y in (-20.0, 0.0, 20.0)])
+    H0, _ = cv2.findHomography(img, pln, 0)
+    if H0 is None:
+        return math.nan
+    ref = project(H0, project(np.linalg.inv(H0), probe))  # = probe; keeps the shape of the calculation below
+    rng = np.random.default_rng(0)
+    d2 = np.zeros(len(probe))
+    n = 0
+    Hi0 = np.linalg.inv(H0)
+    for _ in range(trials):
+        H, _ = cv2.findHomography(img + rng.normal(0.0, NOISE_PX, img.shape), pln, 0)
+        if H is None:
+            return math.inf
+        # where the noisy fit puts the pixels that the true fit puts at the probe points
+        d2 += np.sum((project(H, project(Hi0, probe)) - ref) ** 2, axis=1)
+        n += 1
+    return float(np.sqrt(np.max(d2 / max(1, n))))
+
+
 def fit_corners(corners: dict[int, np.ndarray], setup: LadderSetup) -> Fit:
     known = {m.id: m for m in setup.markers}
     found = sorted(corners)
@@ -278,7 +322,7 @@ def fit_corners(corners: dict[int, np.ndarray], setup: LadderSetup) -> Fit:
     fit = Fit(False, "", found, used, unknown, corners=corners)
     if len(used) < 2:
         fit.message = ("nem találtam markert a képen" if not found else
-                       f"csak {len(used)} ismert marker látszik; legalább 2 kell, a létra két végéről")
+                       f"csak {len(used)} ismert marker látszik; legalább 2 kell (3 vagy több a jobb), minél szétszórtabban")
         return fit
     img = np.vstack([corners[i] for i in used])
     pln = np.vstack([marker_plane_corners(known[i], setup.marker_size_mm) for i in used])
@@ -302,11 +346,16 @@ def fit_corners(corners: dict[int, np.ndarray], setup: LadderSetup) -> Fit:
         fit.check_max_mm = float(max(held))
         fit.check_markers = len(held) // 4
     length = float(setup.model.get("metadata", {}).get("length_mm", 530.0))
+    fit.extrap_mm = extrapolation_error_mm(img, pln, length)
+    ex = f"{fit.extrap_mm:.1f}".replace(".", ",")
     if fit.rms_mm > 1.5:
         fit.message = f"pontatlan illesztés ({fit.rms_mm:.1f} mm): ellenőrizd a markerek bemért helyét".replace(".", ",", 1)
-    elif span < 0.5 * length:
+    elif fit.extrap_mm > EXTRAP_FAIL_MM:
+        fit.message = (f"a markerek elrendezése nem tartja meg az egész létrát (a létra mentén akár {ex} mm bizonytalanság): "
+                       "tegyél további markert a létra távolabbi részeihez, vagy távolítsd el egymástól a markereket")
+    elif fit.extrap_mm > EXTRAP_WARN_MM or span < 0.5 * length:
         fit.ok = True
-        fit.message = "a markerek csak a létra egyik részén látszanak; a távoli fokoknál pontatlanabb lehet"
+        fit.message = f"a markerek a létra egy részéhez közelebb vannak; a távoli fokoknál pontatlanabb lehet (kb. {ex} mm)"
     else:
         fit.ok = True
         fit.message = "rendben"
