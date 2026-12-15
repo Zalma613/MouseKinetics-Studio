@@ -53,6 +53,8 @@ class Job:
     log: collections.deque = field(default_factory=lambda: collections.deque(maxlen=400))
     before: dict = field(default_factory=dict, repr=False)  # events of the earlier results, see rerun_diff
     engine: Optional[Engine] = field(default=None, repr=False)  # the engine chosen when the job was queued
+    _prog: Optional[dict[str, Any]] = field(default=None, repr=False)  # last progress, see progress()
+    _prog_t: float = field(default=0.0, repr=False)
 
     def progress(self) -> dict[str, Any]:
         """Videos finished so far and an estimate of the time left, from the result folders created since the start.
@@ -65,6 +67,9 @@ class Job:
             return {"done": total, "total": total, "eta_s": 0}
         if self.state != "fut" or not self.started:
             return {"done": 0, "total": total, "eta_s": None}
+        now = time.time()
+        if self._prog is not None and now - self._prog_t < 2.0:
+            return dict(self._prog)  # the page asks every 1.5 s; the result folder is listed at most every 2 s
         try:
             started = sum(1 for f in self.out_dir.iterdir()
                           if f.is_dir() and f.name.startswith("Egyed_") and f.stat().st_mtime >= self.started - 1)
@@ -74,7 +79,8 @@ class Job:
         eta = None
         if done >= 1:
             eta = round((time.time() - self.started) / done * (total - done))
-        return {"done": done, "total": total, "eta_s": eta}
+        self._prog, self._prog_t = {"done": done, "total": total, "eta_s": eta}, now
+        return dict(self._prog)
 
     def to_json(self) -> dict[str, Any]:
         now = self.ended or (time.time() if self.started else 0.0)

@@ -515,6 +515,7 @@ class Recorder:
         self.watching = False  # card search runs only after the assistant starts it
         self.message = "A kamera nincs elindítva."
         self.latest: Optional[np.ndarray] = None
+        self._preview_cache: Optional[tuple[tuple, Optional[bytes]]] = None  # see preview_jpeg
         self.latest_t = 0.0
         self.last_card: Optional[Card] = None
         self.last_card_payload: Optional[str] = None
@@ -895,16 +896,25 @@ class Recorder:
             }
 
     def preview_jpeg(self, max_w: int = 960) -> Optional[bytes]:
+        """The newest picture as a JPEG for the page.
+
+        Every viewer (the computer's page, the phone's page) asks for it ~12 times a second; the picture is
+        made once per camera frame and second of the REC clock and handed to all of them."""
         with self.lock:
-            frame = None if self.latest is None else self.latest.copy()
+            frame = self.latest  # replaced, never changed in place, so no copy is needed to read it
+            stamp = self.latest_t
             rec = self.active is not None
             elapsed = self.active.rec.seconds if self.active else 0.0
             live_on = self.settings.live_analysis
         if frame is None:
             return None
+        key = (stamp, int(elapsed), rec, live_on, max_w)
+        cached = self._preview_cache
+        if cached is not None and cached[0] == key:
+            return cached[1]
         oh, ow = frame.shape[:2]
         f = min(1.0, max_w / ow)
-        img = cv2.resize(frame, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else frame
+        img = cv2.resize(frame, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else frame.copy()
         if live_on:
             self.live_analyzer.draw_overlay(img, ow, oh)
         if rec:
@@ -912,7 +922,9 @@ class Recorder:
             cv2.putText(img, f"REC {int(elapsed // 60):02d}:{int(elapsed % 60):02d}", (38, 29), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
                         (255, 255, 255), 2, cv2.LINE_AA)
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
-        return buf.tobytes() if ok else None
+        jpg = buf.tobytes() if ok else None
+        self._preview_cache = (key, jpg)
+        return jpg
 
 
 @dataclass

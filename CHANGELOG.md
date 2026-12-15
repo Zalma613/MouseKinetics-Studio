@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.40
+- **Faster video list, job status and live preview (`inventory.py`, `jobs.py`, `recorder.py`)**: the video list no longer walks into the results and staging folders of a recordings or source folder (a large results tree made every list refresh slow); the progress of a running analysis lists its result folder at most every 2 seconds instead of at every page poll; and the live picture is encoded once per camera frame and shared by every viewer, without copying the frame first. Nothing else changes
+
 ## v1.10.39
 - **Server code split, step 5: Statistics and Export (`app.py`, `mousekinetics/api/stats.py`, `mousekinetics/api/export.py`)**: the statistics endpoints (overview, quality check, rung profile, explorer, test run) are now the class `StatsApi`, and the export endpoints (figures, tables, ZIP bundle) the class `ExportApi`; each owns its runner. Nothing changes for the user (same addresses and answers)
 
