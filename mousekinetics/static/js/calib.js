@@ -230,3 +230,195 @@ async function loadVideo(path) {
     setStatus("stVideo", err.message, "error");
   }
 }
+
+/* ---------------------------------------------------------------- marker places from measured distances
+ * The program asks, on the picture, for the distance between pairs of points (markers and the start and the end of the
+ * ladder); the places of the markers are worked out from the answers (POST /api/calib/layout). */
+const lay = { on: false, phase: "", markers: [], W: 0, H: 0, S: null, E: null, pairs: [], i: 0, vals: [] };
+
+const layName = (k) => (k === "S" ? "a létra eleje" : (k === "E" ? "a létra vége" : `a(z) ${k.slice(1)}. marker`));
+
+function layPoints() {
+  const pts = {};
+  for (const m of lay.markers) pts[`m${m.id}`] = m.center;
+  if (lay.S) pts.S = lay.S;
+  if (lay.E) pts.E = lay.E;
+  return pts;
+}
+
+function layDraw() {
+  const cv = $("cvLayout");
+  const img = $("imgFrame");
+  cv.width = img.clientWidth;
+  cv.height = img.clientHeight;
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!lay.on || !lay.W) return;
+  const k = cv.width / lay.W;
+  const pts = layPoints();
+  const at = (key) => [pts[key][0] * k, pts[key][1] * k];
+  const dot = (key, col) => {
+    const [x, y] = at(key);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(x, y, 6, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 14px sans-serif";
+    ctx.fillText(key.startsWith("m") ? key.slice(1) : key, x + 9, y - 8);
+  };
+  ctx.lineWidth = 2;
+  ctx.font = "bold 14px sans-serif";
+  lay.pairs.forEach(([a, b], n) => {
+    if (n >= lay.i && lay.phase === "ask") return;
+    const [x1, y1] = at(a);
+    const [x2, y2] = at(b);
+    ctx.strokeStyle = "#33c1a8";
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.fillText(`${fmtNum(lay.vals[n], 0)}`, (x1 + x2) / 2 + 4, (y1 + y2) / 2 - 4);
+  });
+  for (const m of lay.markers) dot(`m${m.id}`, "#2b6fd6");
+  if (lay.S) dot("S", "#e04848");
+  if (lay.E) dot("E", "#e04848");
+  if (lay.phase === "ask" && lay.pairs[lay.i]) {
+    const [a, b] = lay.pairs[lay.i];
+    const [x1, y1] = at(a);
+    const [x2, y2] = at(b);
+    ctx.strokeStyle = "#ffb020";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+}
+
+function layPrompt() {
+  const box = $("layoutPanel");
+  box.classList.toggle("hidden", !lay.on);
+  $("layoutAsk").classList.toggle("hidden", lay.phase !== "ask");
+  $("btnLayoutNext").classList.toggle("hidden", lay.phase !== "ask");
+  $("btnLayoutBack").classList.toggle("hidden", lay.phase !== "ask" || lay.i === 0);
+  $("cvLayout").classList.toggle("picking", lay.on && (lay.phase === "S" || lay.phase === "E"));
+  if (lay.phase === "S") $("layoutPrompt").textContent = "1. Kattints a képen a létra elejére, a fokok vonalának elejére (a start felőli végére).";
+  else if (lay.phase === "E") $("layoutPrompt").textContent = "2. Kattints a létra végére, a fokok vonalának másik végére.";
+  else if (lay.phase === "ask") {
+    const [a, b] = lay.pairs[lay.i];
+    $("layoutPrompt").textContent = `${lay.i + 1}/${lay.pairs.length}. Mekkora a távolság ${layName(a)} és ${layName(b)} között (a sárga vonal)? Add meg milliméterben; a markereknél a közepüktől a közepükig mérd.`;
+    $("inpLayoutMm").value = lay.vals[lay.i] === undefined ? "" : String(lay.vals[lay.i]).replace(".", ",");
+    $("inpLayoutMm").focus();
+  }
+  layDraw();
+}
+
+function layStop() {
+  lay.on = false;
+  lay.phase = "";
+  $("rngTime").disabled = false;
+  layPrompt();
+}
+
+async function layStart() {
+  if (!cal.video) {
+    setStatus("stLayout", "Előbb tölts be egy videót és válassz egy képkockát, ahol minden marker látszik.", "error");
+    return;
+  }
+  try {
+    const t = Number($("rngTime").value);
+    const r = await (await api("/api/calib/markers_px", { method: "POST", body: JSON.stringify({ path: cal.video.path, t_s: t }) })).json();
+    if (r.markers.length < 2) throw new Error("Kevesebb mint két markert látok ezen a képkockán. Válassz másikat.");
+    Object.assign(lay, { on: true, phase: "S", markers: r.markers.map((m) => ({ ...m, center: m.center })), W: r.width, H: r.height, S: null, E: null, pairs: [], i: 0, vals: [] });
+    $("rngTime").disabled = true;
+    setStatus("stLayout", "");
+    layPrompt();
+  } catch (err) {
+    setStatus("stLayout", err.message, "error");
+  }
+}
+
+async function layPick(e) {
+  if (!lay.on || (lay.phase !== "S" && lay.phase !== "E")) return;
+  const cv = $("cvLayout");
+  const r = cv.getBoundingClientRect();
+  const p = [((e.clientX - r.left) / r.width) * lay.W, ((e.clientY - r.top) / r.height) * lay.H];
+  if (lay.phase === "S") {
+    lay.S = p;
+    lay.phase = "E";
+    layPrompt();
+    return;
+  }
+  lay.E = p;
+  try {
+    const out = await (await api("/api/calib/layout/pairs", { method: "POST", body: JSON.stringify({ points: layPoints() }) })).json();
+    lay.pairs = out.pairs;
+    lay.i = 0;
+    lay.vals = [];
+    lay.phase = "ask";
+    layPrompt();
+  } catch (err) {
+    setStatus("stLayout", err.message, "error");
+    lay.E = null;
+    lay.phase = "E";
+    layPrompt();
+  }
+}
+
+async function layNext() {
+  const v = Number($("inpLayoutMm").value.trim().replace(",", "."));
+  if (!Number.isFinite(v) || v <= 0) {
+    setStatus("stLayout", "Írd be a távolságot számmal, milliméterben.", "error");
+    return;
+  }
+  setStatus("stLayout", "");
+  lay.vals[lay.i] = v;
+  if (lay.i + 1 < lay.pairs.length) {
+    lay.i += 1;
+    layPrompt();
+    return;
+  }
+  try {
+    const body = {
+      points: layPoints(), width: lay.W, height: lay.H,
+      measures: lay.pairs.map(([a, b], n) => ({ a, b, mm: lay.vals[n] })),
+      corners: Object.fromEntries(lay.markers.map((m) => [`m${m.id}`, m.corners])),
+    };
+    const r = await (await api("/api/calib/layout", { method: "POST", body: JSON.stringify(body) })).json();
+    const tb = $("tblMarkers").tBodies[0];
+    tb.innerHTML = "";
+    for (const m of r.markers) tb.appendChild(markerRow(m));
+    layStop();
+    const warn = r.max_mm > 3 || !r.rigid;
+    setStatus("stLayout", `A markerek helye kitöltve (a távolságok eltérése átlag ${fmtNum(r.rms_mm, 1)} mm, legfeljebb ${fmtNum(r.max_mm, 1)} mm).` +
+      `${warn ? " Valamelyik távolság valószínűleg elírás: nézd át, vagy mérd újra." : ""} Nyomd meg a Markerek mentése gombot; a Bemérés pontossága megmutatja, jó-e.`, warn ? "error" : "ok");
+  } catch (err) {
+    setStatus("stLayout", err.message, "error");
+  }
+}
+
+function bindLayout() {
+  $("btnLayout").addEventListener("click", layStart);
+  $("cvLayout").addEventListener("click", layPick);
+  $("btnLayoutNext").addEventListener("click", layNext);
+  $("btnLayoutBack").addEventListener("click", () => {
+    if (lay.i > 0) {
+      lay.i -= 1;
+      layPrompt();
+    }
+  });
+  $("btnLayoutCancel").addEventListener("click", () => {
+    layStop();
+    setStatus("stLayout", "");
+  });
+  $("inpLayoutMm").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      layNext();
+    }
+  });
+  $("imgFrame").addEventListener("load", layDraw);
+  window.addEventListener("resize", layDraw);
+}

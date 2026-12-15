@@ -1422,6 +1422,7 @@ h1[tabindex="-1"]:focus {
 }
 
 .frame-view {
+  position: relative;
   margin: 0;
   background: #000;
   border: 1px solid var(--line);
@@ -1434,6 +1435,24 @@ h1[tabindex="-1"]:focus {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.layout-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.layout-canvas.picking {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.layout-tool {
+  margin-top: var(--s4);
 }
 
 .frame-view.loading img {

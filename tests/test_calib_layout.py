@@ -120,3 +120,92 @@ class TestOverlayOfBadFit(unittest.TestCase):
         white = lambda img: int(np.sum(np.all(img == 255, axis=2)))  # noqa: E731  the rung-line colour
         self.assertEqual(white(C.draw_overlay(frame, bad_fit, wrong)), 0)
         self.assertGreater(white(C.draw_overlay(frame, ok_fit, good)), 0)
+
+
+class TestLayoutFromDistances(unittest.TestCase):
+    TRUE = {"S": (0.0, 0.0), "E": (530.0, 0.0), "m0": (60.0, -170.0), "m1": (60.0, -105.0), "m2": (265.0, -170.0),
+            "m3": (265.0, -105.0), "m4": (470.0, -170.0), "m5": (470.0, -105.0)}
+
+    def _image(self) -> dict[str, tuple[float, float]]:
+        names = list(self.TRUE)
+        px = C.project(H_TRUE, np.array([self.TRUE[k] for k in names]))
+        rough = px + np.random.default_rng(2).normal(0, 6.0, px.shape)  # clicks and detections are not exact
+        return {k: (float(p[0]), float(p[1])) for k, p in zip(names, rough, strict=True)}
+
+    def test_pairs_make_it_rigid_and_places_come_back(self) -> None:
+        from mousekinetics.modules.calib import layout  # noqa: PLC0415
+
+        img = self._image()
+        pairs = layout.suggest_pairs(img)
+        self.assertGreaterEqual(len(pairs) + 1, 2 * len(img) - 3)  # rigid; the ladder length counts as one
+        rng = np.random.default_rng(3)
+        measures = [(a, b, float(np.hypot(*(np.subtract(self.TRUE[a], self.TRUE[b])))) + rng.normal(0, 0.3)) for a, b in pairs]
+        measures.append(("S", "E", 530.0))
+        out = layout.solve_layout(img, measures)
+        self.assertTrue(out["rigid"])
+        self.assertLess(out["rms_mm"], 1.0)
+        for k, (x, y) in self.TRUE.items():
+            self.assertAlmostEqual(out["positions"][k][0], x, delta=2.5, msg=k)
+            self.assertAlmostEqual(out["positions"][k][1], y, delta=2.5, msg=k)
+
+    def test_a_mistyped_distance_shows_in_the_residuals(self) -> None:
+        from mousekinetics.modules.calib import layout  # noqa: PLC0415
+
+        img = self._image()
+        pairs = layout.suggest_pairs(img)
+        measures = [(a, b, float(np.hypot(*(np.subtract(self.TRUE[a], self.TRUE[b]))))) for a, b in pairs] + [("S", "E", 530.0)]
+        measures[3] = (measures[3][0], measures[3][1], measures[3][2] + 40.0)
+        out = layout.solve_layout(img, measures)
+        self.assertGreater(out["max_mm"], 0.3)  # exact data fits to 0; the final check is the marker fit itself
+
+    def test_errors_and_rotation(self) -> None:
+        from mousekinetics.modules.calib import layout  # noqa: PLC0415
+
+        with self.assertRaises(ValueError):
+            layout.solve_layout({"m0": (0, 0)}, [("m0", "m0", 5.0)])
+        sq = [[0, 0], [10, 0], [10, 10], [0, 10]]
+        self.assertEqual(layout.marker_rotation(sq, (0, 0), (100, 0)), 0)
+        down = [[10, 0], [10, 10], [0, 10], [0, 0]]  # top edge points down: turned 90 clockwise
+        self.assertEqual(layout.marker_rotation(down, (0, 0), (100, 0)), 90)
+        self.assertEqual(layout.marker_rotation(sq, (0, 0), (0, 100)), 270)
+
+
+class TestLayoutApi(unittest.TestCase):
+    def test_places_from_distances_through_the_api(self) -> None:
+        import tempfile  # noqa: PLC0415
+        from pathlib import Path  # noqa: PLC0415
+
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests import synthetic  # noqa: PLC0415
+
+        tmp = Path(tempfile.mkdtemp(prefix="mks_lay_"))
+        model = {"metadata": {"length_mm": 530.0}, "rungs": [{"x_mm": 10.0}]}
+        truth = C.LadderSetup.default(model)
+        video = str(tmp / "m.avi")
+        synthetic.make_video(video, truth)
+        client = TestClient(app_mod.app)
+        app_mod._STATE["project"] = None
+        self.assertEqual(client.post("/api/project/create", json={"folder": str(tmp / "p"), "name": "L", "code": "LAY", "tests": ["letra"],
+                                                                  "sessions": [{"name": "A"}]}).status_code, 200)
+        px = client.post("/api/calib/markers_px", json={"path": video, "t_s": 1.0}).json()
+        self.assertEqual(len(px["markers"]), 6)
+        H = synthetic.true_homography()
+        pts = {f"m{m['id']}": m["center"] for m in px["markers"]}
+        pts["S"], pts["E"] = [float(v) for v in C.project(H, np.array([[0.0, 0.0]]))[0]], [float(v) for v in C.project(H, np.array([[530.0, 0.0]]))[0]]
+        pairs = client.post("/api/calib/layout/pairs", json={"points": pts}).json()["pairs"]
+        self.assertGreaterEqual(len(pairs), 6)
+        mm = {f"m{m.id}": (m.x_mm, m.y_mm) for m in truth.markers} | {"S": (0.0, 0.0), "E": (530.0, 0.0)}
+        measures = [{"a": a, "b": b, "mm": float(np.hypot(*(np.subtract(mm[a], mm[b]))))} for a, b in pairs]
+        corners = {f"m{m['id']}": m["corners"] for m in px["markers"]}
+        r = client.post("/api/calib/layout", json={"points": pts, "width": px["width"], "height": px["height"], "measures": measures,
+                                                   "corners": corners})
+        self.assertEqual(r.status_code, 200, r.text)
+        out = r.json()
+        self.assertLess(out["rms_mm"], 0.5)
+        for m in out["markers"]:
+            self.assertAlmostEqual(m["x_mm"], mm[f"m{m['id']}"][0], delta=3.0)
+            self.assertAlmostEqual(m["y_mm"], mm[f"m{m['id']}"][1], delta=3.0)
+            self.assertEqual(m["rot"], 0)
+        self.assertEqual(client.post("/api/calib/layout/pairs", json={"points": {"m0": [1, 2]}}).status_code, 400)

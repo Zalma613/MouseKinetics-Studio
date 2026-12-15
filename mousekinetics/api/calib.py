@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from ..core import audit
 from ..core.project import CALIB_DIR, LADDER_MODEL_FILE, Project
 from ..modules.calib import calibrate as calib
+from ..modules.calib import layout as layout_mod
 from ..modules.calib import lens as lens_mod
 from ..modules.prep.qr_cards import Card
 from .base import ApiArea
@@ -45,6 +46,23 @@ class SaveReq(FrameReq):
     check_drift: bool = True
 
 
+class PointsReq(BaseModel):
+    points: dict[str, tuple[float, float]]  # "S", "E" and "m<ID>" -> picture pixels
+
+
+class MeasureIn(BaseModel):
+    a: str
+    b: str
+    mm: float
+
+
+class LayoutReq(PointsReq):
+    width: int = 0
+    height: int = 0
+    measures: list[MeasureIn]
+    corners: dict[str, list[list[float]]] = Field(default_factory=dict)  # "m<ID>" -> 4 detected corners (picture px)
+
+
 class CalibApi(ApiArea):
     def register(self) -> None:
         self.route("/api/calib", self.get, "GET")
@@ -55,6 +73,9 @@ class CalibApi(ApiArea):
         self.route("/api/calib/frame.jpg", self.frame, "GET")
         self.route("/api/calib/drift", self.drift, "POST")
         self.route("/api/calib/save", self.save, "POST")
+        self.route("/api/calib/markers_px", self.markers_px, "POST")
+        self.route("/api/calib/layout/pairs", self.layout_pairs, "POST")
+        self.route("/api/calib/layout", self.layout, "POST")
         self.route("/api/calib/lens/board.pdf", self.lens_board, "POST")
         self.route("/api/calib/lens", self.lens, "POST")
         self.route("/api/calib/lens", self.lens_remove, "DELETE")
@@ -173,6 +194,53 @@ class CalibApi(ApiArea):
         out = calib.save_calibration(p.folder / CALIB_DIR, calib.video_info(vp), req.t_s, idx, fit, setup, drift, card)
         audit.log(p.folder, "kalibracio", {"video": vp.name, "file": out.name, "rms_mm": fit.summary()["rms_mm"], "frame": idx})
         return {"file": out.name, "drift": drift, **self._json(p)}
+
+    def markers_px(self, req: FrameReq) -> dict[str, Any]:
+        """Where the markers are in the picture (video pixels): the places to draw the measuring lines between."""
+        p = self.ctx.project()
+        _, setup, frame, _, fit = self._fit_at(p, req)
+        h, w = frame.shape[:2]
+        length = float(setup.model.get("metadata", {}).get("length_mm", 530.0))
+        return {"width": w, "height": h, "length_mm": length,
+                "markers": [{"id": i, "center": [float(c[:, 0].mean()), float(c[:, 1].mean())], "corners": c.tolist()}
+                            for i, c in sorted(fit.corners.items())]}
+
+    def _straight_points(self, p: Project, width: int, height: int, points: dict[str, tuple[float, float]]) -> dict[str, tuple[float, float]]:
+        lens = lens_mod.compact(lens_mod.for_size(lens_mod.load(p.folder / CALIB_DIR), width, height)) if width and height else None
+        if not lens:
+            return points
+        keys = list(points)
+        st = lens_mod.undistort_px([points[k] for k in keys], lens)
+        return {k: (float(a), float(b)) for k, (a, b) in zip(keys, st, strict=True)}
+
+    def layout_pairs(self, req: PointsReq) -> dict[str, Any]:
+        self.ctx.project()
+        if layout_mod.START not in req.points or layout_mod.END not in req.points:
+            raise self.ctx.bad(ValueError("jelöld meg a létra elejét és végét a fokok vonalán"))
+        pairs = layout_mod.suggest_pairs(req.points)
+        return {"pairs": [list(x) for x in pairs]}
+
+    def layout(self, req: LayoutReq) -> dict[str, Any]:
+        """Marker places (mm) from the distances the user measured between pairs of points on the picture."""
+        p = self.ctx.project()
+        pts = self._straight_points(p, req.width, req.height, req.points)
+        length = float(self.setup(p).model.get("metadata", {}).get("length_mm", 530.0))
+        measures = [(m.a, m.b, m.mm) for m in req.measures] + [(layout_mod.START, layout_mod.END, length)]
+        try:
+            out = layout_mod.solve_layout(pts, measures)
+        except ValueError as exc:
+            raise self.ctx.bad(exc) from exc
+        markers = []
+        for key, (x, y) in out["positions"].items():
+            if not key.startswith("m"):
+                continue
+            c = req.corners.get(key)
+            rot = layout_mod.marker_rotation(list(self._straight_points(p, req.width, req.height,
+                                                                        {str(i): (q[0], q[1]) for i, q in enumerate(c)}).values()),
+                                             pts[layout_mod.START], pts[layout_mod.END]) if c and len(c) == 4 else 0
+            markers.append({"id": int(key[1:]), "x_mm": x, "y_mm": y, "rot": rot})
+        return {"markers": sorted(markers, key=lambda m: m["id"]), "rms_mm": out["rms_mm"], "max_mm": out["max_mm"],
+                "rigid": out["rigid"]}
 
     def lens_board(self) -> Response:
         return Response(content=lens_mod.board_pdf(), media_type="application/pdf",
