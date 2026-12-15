@@ -7,7 +7,10 @@ from typing import Any, Optional
 
 from fastapi import HTTPException
 
+from ..core.animals import included
 from ..core.project import Project, Session
+
+REC_DIR = "felvetelek"  # recordings folder inside a project
 
 
 class AppContext:
@@ -41,3 +44,9 @@ class AppContext:
         if s is None:
             raise HTTPException(status_code=400, detail=f"Nincs ilyen mérési alkalom: {key}")
         return s
+
+    @staticmethod
+    def project_json(p: Project) -> dict[str, Any]:
+        """The project as the page gets it: settings plus the animal table."""
+        cols, rows = p.animals()
+        return {**p.to_json(), "folder": str(p.folder), "animal_columns": cols, "animals": rows, "included": len(included(rows))}

@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.47
+- **Server code split finished: `app.py` is only the assembly now (`mousekinetics/api/`)**: the last areas moved out into classes: the project and home page (`ProjectApi`), recording with the phone as a camera and the phone uploads (`RecordApi`), the video list and import (`VideosApi`), backup (`BackupApi`) and updates (`UpdateApi`). `app.py` went from 2,800 to about 120 lines and only creates the areas and connects them. Nothing changes for the user (same addresses and answers)
+
 ## v1.10.46
 - **Faster video list, lighter job status and live preview (`inventory.py`, `jobs.py`, `recorder.py`)**: the video list no longer walks into the results and staging folders of a recordings or source folder (a large results tree made every list refresh slow); the job status lists the result folders of running analyses outside the job lock, so a slow disk never holds up starting or cancelling a job; and the live picture is encoded once per camera frame and shared by every viewer, without copying the frame first. Nothing else changes
 
