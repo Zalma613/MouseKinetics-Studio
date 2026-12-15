@@ -63,7 +63,7 @@ function fillSettings(p) {
   for (const c of document.querySelectorAll(".chkTest")) c.checked = p ? p.tests.includes(c.value) : true;
   $("inpOtherTests").value = p ? p.tests.filter((t) => !known.includes(t)).join(", ") : "";
   $("tblSessions").tBodies[0].innerHTML = "";
-  const sess = p && p.sessions.length ? p.sessions : [{ name: "Kiindulás", date: state.today }];
+  const sess = p && p.sessions.length ? p.sessions : [{ name: document.documentElement.lang === "en" ? "Baseline" : "Kiindulás", date: state.today }];
   for (const s of sess) addSession(s);
 }
 

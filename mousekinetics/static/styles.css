@@ -6225,3 +6225,13 @@ a:focus-visible,
   font-size: 15px;
   font-weight: 600;
 }
+
+/* first start: nothing to continue, so the card that creates a project comes first and is the highlighted one */
+.home-welcome.first-run #btnHomeCreate {
+  order: -1;
+  border-color: var(--accent);
+}
+
+.home-welcome.first-run #btnHomeOpen {
+  border-color: var(--line);
+}
