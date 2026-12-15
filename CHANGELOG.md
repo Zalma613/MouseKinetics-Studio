@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.40
+## v1.10.41
 - **Faster video list, lighter job status and live preview (`inventory.py`, `jobs.py`, `recorder.py`)**: the video list no longer walks into the results and staging folders of a recordings or source folder (a large results tree made every list refresh slow); the job status lists the result folders of running analyses outside the job lock, so a slow disk never holds up starting or cancelling a job; and the live picture is encoded once per camera frame and shared by every viewer, without copying the frame first. Nothing else changes
+
+## v1.10.40
+- **Analysis fits the computer; the marked report video can be skipped (`core/hardware.py`, `jobs.py`, `analysis.py`, Analysis page)**: ladder analyses no longer always run six videos side by side; the number is sized to the computer (about one per two processor cores and one per 3 GB of memory, 1 to 6), which is faster on a cheaper laptop where six workers fight for memory. A new switch *Make the marked report video (hot plate)* skips the annotated check video of the hot-plate analysis, which often takes half of the run time; the data are the same
 
 ## v1.10.39
 - **Server code split, step 5: Statistics and Export (`app.py`, `mousekinetics/api/stats.py`, `mousekinetics/api/export.py`)**: the statistics endpoints (overview, quality check, rung profile, explorer, test run) are now the class `StatsApi`, and the export endpoints (figures, tables, ZIP bundle) the class `ExportApi`; each owns its runner. Nothing changes for the user (same addresses and answers)
