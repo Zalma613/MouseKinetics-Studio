@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.35
+- **iPhone app: nothing overlaps in the camera view, small touch animations (`ContentView.swift`, `Home.swift`)**: lying down the phone is only about 390 points high, so the status line, the quality line, the connection card, the upload card, the lens chips and the buttons were stacked over each other. Lying down, the controls and lens chips now sit in a column at the right and the information at the left; upright, long texts shrink or wrap instead of running into their neighbours. The buttons shrink a little and give a light tap when pressed, the red recording dot pulses, cards slide and fade in and out, and the lens chips, the buttons' active state and the upload bar change smoothly
+
 ## v1.10.34
 - **Server code split, step 2: calibration (`app.py`, `mousekinetics/api/calib.py`)**: the ladder set-up, camera view fit, drift check and lens profile endpoints are now the class `CalibApi`. The set-up helper that the analysis jobs use stays reachable from `app.py`. Nothing changes for the user (same addresses and answers)
 

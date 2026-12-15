@@ -21,7 +21,7 @@ struct HomeView: View {
                     Text("Felvétel indítása sablonnal").font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                         ForEach(profiles.profiles) { p in
-                            Button { start(p) } label: { profileCard(p) }.buttonStyle(.plain)
+                            Button { tapFeedback(); start(p) } label: { profileCard(p) }.buttonStyle(PressStyle())
                         }
                     }
                     Button { nav.tab = .camera } label: { Label("Csak a kamera, sablon nélkül", systemImage: "camera") }
@@ -75,13 +75,14 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .background(profiles.activeID == p.id ? Color.accentColor.opacity(0.35) : Color.white.opacity(0.08)).cornerRadius(14)
+        .animation(.easeInOut(duration: 0.2), value: profiles.activeID)
     }
 
     private func linkRow(_ text: String, _ icon: String, _ tab: Navigation.Tab) -> some View {
-        Button { nav.tab = tab } label: {
+        Button { tapFeedback(); nav.tab = tab } label: {
             HStack { Image(systemName: icon).frame(width: 28); Text(text); Spacer(); Image(systemName: "chevron.right").opacity(0.5) }
                 .padding(14).background(Color.white.opacity(0.08)).cornerRadius(12)
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressStyle())
     }
 }
 

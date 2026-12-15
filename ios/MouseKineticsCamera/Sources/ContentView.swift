@@ -54,7 +54,7 @@ struct UploadCard: View {
                 if !state.done && !state.recordingOpen { Text("\(Int(state.fraction * 100))%").monospacedDigit() }
             }
             if !state.done {
-                if !state.recordingOpen { ProgressView(value: state.fraction) }  // while filming the end is not known: no bar
+                if !state.recordingOpen { ProgressView(value: state.fraction).animation(.linear(duration: 0.3), value: state.fraction) }  // while filming the end is not known: no bar
                 Text("Elküldve: \(mb(state.sentBytes)) · vár a telefonon: \(mb(state.queuedBytes))").font(.caption)
             }
             Text(state.name).font(.caption2).opacity(0.7).lineLimit(1)
@@ -64,92 +64,194 @@ struct UploadCard: View {
     }
 }
 
+/// Pressed buttons shrink a little and give a light tap, so the phone answers every touch.
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+func tapFeedback() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+
 struct RoundButton: View {
     let icon: String
     let label: String
     var active = false
+    var size: CGFloat = 56
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.title2).frame(width: 56, height: 56)
+        Button { tapFeedback(); action() } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(size < 50 ? .title3 : .title2).frame(width: size, height: size)
                     .background(active ? Color.accentColor : Color.white.opacity(0.18)).clipShape(Circle())
-                Text(label).font(.caption2)
+                    .animation(.easeInOut(duration: 0.2), value: active)
+                Text(label).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
             }
+            .frame(minWidth: size + 8)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
     }
 }
 
+/// The red dot pulses while filming.
+struct StatusDot: View {
+    let recording: Bool
+    let connected: Bool
+    @State private var pulse = false
+
+    var body: some View {
+        Circle().fill(recording ? Color.red : (connected ? Color.green : Color.gray)).frame(width: 12, height: 12)
+            .scaleEffect(recording && pulse ? 1.35 : 1)
+            .animation(recording ? .easeInOut(duration: 0.7).repeatForever(autoreverses: true) : .default, value: pulse)
+            .onAppear { pulse = true }
+    }
+}
+
+/// The camera screen. Upright, the information sits in bands above and below the picture; lying down the phone is
+/// only about 390 points high, so the controls move to a column at the right and nothing is stacked on top of each other.
 struct CameraView: View {
     @EnvironmentObject var cam: CameraController
     @State private var showSettings = false
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            PreviewView(session: cam.session, orientation: cam.previewOrientation).ignoresSafeArea()
-            if cam.showGrid { GridLines().stroke(Color.white.opacity(0.55), lineWidth: 1).ignoresSafeArea().allowsHitTesting(false) }
-            VStack(spacing: 6) {
-                HStack(spacing: 10) {
-                    Circle().fill(cam.recording ? Color.red : (cam.connected ? Color.green : Color.gray)).frame(width: 12, height: 12)
-                    Text(cam.status).font(.callout).lineLimit(3)
-                    Spacer()
-                    Text(cam.tilt).monospacedDigit().foregroundColor(cam.tiltOff ? Color(red: 1, green: 0.7, blue: 0.7) : .white)
-                }
-                .padding(10).background(Color.black.opacity(0.55))
-                if !cam.quality.isEmpty && (cam.qualityBad || cam.recording) {
-                    Text(cam.quality).font(.callout).frame(maxWidth: .infinity).padding(6)
-                        .background(cam.qualityBad ? Color.orange.opacity(0.8) : Color.black.opacity(0.4))
-                }
-                if !cam.connected && !cam.recording {
-                    VStack(spacing: 10) {
-                        Text("Nincs kapcsolat a géppel").font(.headline)
-                        Text("Olvasd be a gép Felvétel oldalán a Telefonkamera QR-kódját.").font(.callout).multilineTextAlignment(.center)
-                        Button { cam.beginScan() } label: { Label("QR-kód beolvasása", systemImage: "qrcode.viewfinder") }.buttonStyle(.borderedProminent)
-                        Button("Beállítások") { showSettings = true }.buttonStyle(.bordered)
+        GeometryReader { geo in
+            let wide = geo.size.width > geo.size.height
+            ZStack {
+                Color.black.ignoresSafeArea()
+                PreviewView(session: cam.session, orientation: cam.previewOrientation).ignoresSafeArea()
+                if cam.showGrid { GridLines().stroke(Color.white.opacity(0.55), lineWidth: 1).ignoresSafeArea().allowsHitTesting(false) }
+                if wide { landscape } else { portrait }
+                if cam.scanning {
+                    VStack {
+                        Spacer()
+                        Text("Olvasd be a QR-kódot a gép Felvétel oldaláról").multilineTextAlignment(.center).padding().background(Color.black.opacity(0.7)).cornerRadius(10)
+                        Button("Mégse") { cam.scanning = false }.buttonStyle(.borderedProminent).padding(.bottom, wide ? 20 : 120)
                     }
-                    .padding(16).background(Color.black.opacity(0.7)).cornerRadius(14).padding(.top, 20)
-                }
-                Spacer()
-                if let u = cam.uploadState { UploadCard(state: u).padding(.horizontal, 10) }
-                HStack {
-                    Text(cam.info)
-                    Spacer()
-                    if cam.uploadState == nil { Text(cam.upload).lineLimit(2).multilineTextAlignment(.trailing) }
-                }
-                .font(.footnote).padding(10).background(Color.black.opacity(0.55))
-                if cam.lenses.count > 1 && !cam.recording {
-                    HStack(spacing: 8) {
-                        ForEach(cam.lenses) { l in
-                            Button { cam.setLens(l) } label: {
-                                Text(l.label).font(.callout).bold().padding(.horizontal, 14).padding(.vertical, 7)
-                                    .background(cam.lens == l ? Color.accentColor : Color.white.opacity(0.18)).clipShape(Capsule())
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(.vertical, 4)
-                }
-                HStack(spacing: 18) {
-                    RoundButton(icon: cam.locked ? "lock.fill" : "lock.open", label: cam.locked ? "Zárolva" : "Fókusz, fény", active: cam.locked) { cam.toggleLock() }
-                    if cam.hasTorch { RoundButton(icon: cam.torchOn ? "flashlight.on.fill" : "flashlight.off.fill", label: "Lámpa", active: cam.torchOn) { cam.toggleTorch() } }
-                    RoundButton(icon: "grid", label: "Rács", active: cam.showGrid) { cam.showGrid.toggle() }
-                    RoundButton(icon: "scope", label: "Mentés") { cam.saveReference() }
-                    RoundButton(icon: "gearshape.fill", label: "Beállítások") { showSettings = true }
-                }
-                .padding(.vertical, 8).frame(maxWidth: .infinity).background(Color.black.opacity(0.55))
-            }
-            if cam.scanning {
-                VStack {
-                    Spacer()
-                    Text("Olvasd be a QR-kódot a gép Felvétel oldaláról").padding().background(Color.black.opacity(0.7)).cornerRadius(10)
-                    Button("Mégse") { cam.scanning = false }.buttonStyle(.borderedProminent).padding(.bottom, 120)
+                    .transition(.opacity)
                 }
             }
+            .animation(.easeInOut(duration: 0.25), value: cam.scanning)
         }
         .foregroundColor(.white)
         .onAppear { cam.start() }
         .sheet(isPresented: $showSettings) { SettingsView() }
+    }
+
+    // ---- pieces
+
+    private var statusBar: some View {
+        HStack(spacing: 10) {
+            StatusDot(recording: cam.recording, connected: cam.connected)
+            Text(cam.status).font(.callout).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Text(cam.tilt).monospacedDigit().lineLimit(1).foregroundColor(cam.tiltOff ? Color(red: 1, green: 0.7, blue: 0.7) : .white)
+        }
+        .padding(10).background(Color.black.opacity(0.55))
+    }
+
+    @ViewBuilder private var qualityBar: some View {
+        if !cam.quality.isEmpty && (cam.qualityBad || cam.recording) {
+            Text(cam.quality).font(.callout).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity).padding(6)
+                .background(cam.qualityBad ? Color.orange.opacity(0.8) : Color.black.opacity(0.4))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    @ViewBuilder private func connectionCard(compact: Bool) -> some View {
+        if !cam.connected && !cam.recording {
+            VStack(spacing: compact ? 6 : 10) {
+                Text("Nincs kapcsolat a géppel").font(.headline)
+                if !compact {
+                    Text("Olvasd be a gép Felvétel oldalán a Telefonkamera QR-kódját.").font(.callout).multilineTextAlignment(.center)
+                }
+                HStack(spacing: 10) {
+                    Button { cam.beginScan() } label: { Label("QR-kód", systemImage: "qrcode.viewfinder") }.buttonStyle(.borderedProminent)
+                    Button("Beállítások") { showSettings = true }.buttonStyle(.bordered)
+                }
+            }
+            .padding(compact ? 10 : 16).background(Color.black.opacity(0.7)).cornerRadius(14).padding(.top, compact ? 4 : 20)
+            .transition(.scale(scale: 0.95).combined(with: .opacity))
+        }
+    }
+
+    private var infoRow: some View {
+        HStack(alignment: .top) {
+            Text(cam.info).lineLimit(2)
+            Spacer(minLength: 8)
+            if cam.uploadState == nil { Text(cam.upload).lineLimit(2).multilineTextAlignment(.trailing) }
+        }
+        .font(.footnote).padding(10).background(Color.black.opacity(0.55))
+    }
+
+    @ViewBuilder private func lensChips(vertical: Bool) -> some View {
+        if cam.lenses.count > 1 && !cam.recording {
+            let chips = ForEach(cam.lenses) { l in
+                Button { tapFeedback(); cam.setLens(l) } label: {
+                    Text(l.label).font(.callout).bold().lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 12).padding(.vertical, 7).frame(minWidth: vertical ? 64 : 0)
+                        .background(cam.lens == l ? Color.accentColor : Color.white.opacity(0.18)).clipShape(Capsule())
+                        .animation(.easeInOut(duration: 0.2), value: cam.lens)
+                }.buttonStyle(PressStyle())
+            }
+            if vertical { VStack(spacing: 6) { chips } } else { HStack(spacing: 8) { chips }.padding(.vertical, 4) }
+        }
+    }
+
+    @ViewBuilder private func controls(size: CGFloat) -> some View {
+        RoundButton(icon: cam.locked ? "lock.fill" : "lock.open", label: cam.locked ? "Zárolva" : "Fókusz, fény", active: cam.locked, size: size) { cam.toggleLock() }
+        if cam.hasTorch { RoundButton(icon: cam.torchOn ? "flashlight.on.fill" : "flashlight.off.fill", label: "Lámpa", active: cam.torchOn, size: size) { cam.toggleTorch() } }
+        RoundButton(icon: "grid", label: "Rács", active: cam.showGrid, size: size) { cam.showGrid.toggle() }
+        RoundButton(icon: "scope", label: "Mentés", size: size) { cam.saveReference() }
+        RoundButton(icon: "gearshape.fill", label: "Beállítások", size: size) { showSettings = true }
+    }
+
+    // ---- upright
+
+    private var portrait: some View {
+        VStack(spacing: 6) {
+            statusBar
+            qualityBar
+            connectionCard(compact: false)
+            Spacer()
+            if let u = cam.uploadState { UploadCard(state: u).padding(.horizontal, 10).transition(.move(edge: .bottom).combined(with: .opacity)) }
+            infoRow
+            lensChips(vertical: false)
+            HStack(spacing: 14) { controls(size: 52) }
+                .padding(.vertical, 8).frame(maxWidth: .infinity).background(Color.black.opacity(0.55))
+        }
+        .animation(.easeInOut(duration: 0.25), value: cam.connected)
+        .animation(.easeInOut(duration: 0.25), value: cam.qualityBad)
+        .animation(.easeInOut(duration: 0.25), value: cam.recording)
+    }
+
+    // ---- lying down: information on the left, controls in a column on the right
+
+    private var landscape: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 6) {
+                statusBar
+                qualityBar
+                connectionCard(compact: true)
+                Spacer(minLength: 0)
+                if let u = cam.uploadState { UploadCard(state: u).padding(.horizontal, 10).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                infoRow
+            }
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 8) {
+                    lensChips(vertical: true)
+                    controls(size: 44)
+                }.padding(.vertical, 8).padding(.horizontal, 6)
+            }
+            .frame(width: 96).background(Color.black.opacity(0.55))
+        }
+        .animation(.easeInOut(duration: 0.25), value: cam.connected)
+        .animation(.easeInOut(duration: 0.25), value: cam.qualityBad)
+        .animation(.easeInOut(duration: 0.25), value: cam.recording)
     }
 }
 
