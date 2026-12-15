@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.40
+## v1.10.41
 - **iPhone app: cable connection through the Personal Hotspot (`Addresses.swift`, `CameraController.swift`, `Home.swift`, `ContentView.swift`, `Link.swift`)**: with the phone's Personal Hotspot on and a USB cable to the computer, the two share a private network (172.20.10.x) that nothing else touches, so the live picture arrives directly at full frame rate with little delay, the phone charges meanwhile, and the Wi-Fi or university network does not matter. The app notices the hotspot by itself, looks for the program on that network (all addresses and ports at once, about a second) and switches to it, but never in the middle of a recording; when the cable is pulled it goes back to the earlier address. A *Find cable connection* button on the Home screen and in the settings does it by hand and says what is missing (hotspot off, computer not on the hotspot, program not running). The certificate of the program is trusted on the hotspot network like on the typed address
+
+## v1.10.40
+- **Analysis fits the computer; the marked report video can be skipped (`core/hardware.py`, `jobs.py`, `analysis.py`, Analysis page)**: ladder analyses no longer always run six videos side by side; the number is sized to the computer (about one per two processor cores and one per 3 GB of memory, 1 to 6), which is faster on a cheaper laptop where six workers fight for memory. A new switch *Make the marked report video (hot plate)* skips the annotated check video of the hot-plate analysis, which often takes half of the run time; the data are the same
 
 ## v1.10.39
 - **Server code split, step 5: Statistics and Export (`app.py`, `mousekinetics/api/stats.py`, `mousekinetics/api/export.py`)**: the statistics endpoints (overview, quality check, rung profile, explorer, test run) are now the class `StatsApi`, and the export endpoints (figures, tables, ZIP bundle) the class `ExportApi`; each owns its runner. Nothing changes for the user (same addresses and answers)

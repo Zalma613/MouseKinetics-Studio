@@ -37,6 +37,8 @@ class RunReq(BaseModel):
     beep_freq_min: float = Field(default=800.0, ge=100, le=7500)
     beep_freq_max: float = Field(default=6000.0, ge=200, le=7900)
     beep_min_snr: float = Field(default=12.0, ge=4, le=40)
+    report_video: bool = True  # False: no annotated hot-plate audit video (saves up to half of the run time)
+    workers: int = Field(default=0, ge=0, le=16)  # 0 = sized to this computer
     cfr: bool = True  # variable-frame-rate recordings are analysed from a constant-rate copy
 
 
@@ -181,6 +183,8 @@ class AnalysisApi(ApiArea):
             "beep_freq_max": req.beep_freq_max,
             "beep_min_snr": req.beep_min_snr,
             "cfr": req.cfr,
+            "report_video": req.report_video,
+            "workers": req.workers,
         }
         for (test, session), items in sorted(groups.items()):
             allowed = [k for k, _ in ana_inv.KINDS[test]]
