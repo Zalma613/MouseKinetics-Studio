@@ -120,6 +120,16 @@ struct CameraView: View {
                     if cam.uploadState == nil { Text(cam.upload).lineLimit(2).multilineTextAlignment(.trailing) }
                 }
                 .font(.footnote).padding(10).background(Color.black.opacity(0.55))
+                if cam.lenses.count > 1 && !cam.recording {
+                    HStack(spacing: 8) {
+                        ForEach(cam.lenses) { l in
+                            Button { cam.setLens(l) } label: {
+                                Text(l.label).font(.callout).bold().padding(.horizontal, 14).padding(.vertical, 7)
+                                    .background(cam.lens == l ? Color.accentColor : Color.white.opacity(0.18)).clipShape(Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.vertical, 4)
+                }
                 HStack(spacing: 18) {
                     RoundButton(icon: cam.locked ? "lock.fill" : "lock.open", label: cam.locked ? "Zárolva" : "Fókusz, fény", active: cam.locked) { cam.toggleLock() }
                     if cam.hasTorch { RoundButton(icon: cam.torchOn ? "flashlight.on.fill" : "flashlight.off.fill", label: "Lámpa", active: cam.torchOn) { cam.toggleTorch() } }
@@ -181,11 +191,17 @@ struct SettingsView: View {
 }
 
 struct ContentView: View {
+    @StateObject private var nav = Navigation()
+    @StateObject private var profiles = ProfileStore()
+
     var body: some View {
-        TabView {
-            OverviewView().tabItem { Label("Áttekintés", systemImage: "list.bullet.rectangle") }
-            CameraView().tabItem { Label("Kamera", systemImage: "camera.fill") }
-            JournalView().tabItem { Label("Napló", systemImage: "square.and.pencil") }
+        TabView(selection: $nav.tab) {
+            HomeView().tabItem { Label("Kezdőlap", systemImage: "house.fill") }.tag(Navigation.Tab.home)
+            OverviewView().tabItem { Label("Áttekintés", systemImage: "list.bullet.rectangle") }.tag(Navigation.Tab.overview)
+            CameraView().tabItem { Label("Kamera", systemImage: "camera.fill") }.tag(Navigation.Tab.camera)
+            JournalView().tabItem { Label("Napló", systemImage: "square.and.pencil") }.tag(Navigation.Tab.journal)
         }
+        .environmentObject(nav)
+        .environmentObject(profiles)
     }
 }
