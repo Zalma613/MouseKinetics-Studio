@@ -1,0 +1,34 @@
+"""English UI texts and English dictation in the Journal."""
+from __future__ import annotations
+
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from mousekinetics.core.project import create_project
+from mousekinetics.modules.journal import journal
+
+STATIC = Path(__file__).resolve().parents[1] / "mousekinetics" / "static"
+
+
+class EnglishTexts(unittest.TestCase):
+    def test_regex_entries_live_in_patterns(self):
+        raw = (STATIC / "i18n_en.js").read_text(encoding="utf-8")
+        data = json.loads(raw[raw.index("{"):].rstrip().rstrip(";"))
+        rx = re.compile(r"\\d|\(\.\+\)|\(\[\^")
+        self.assertEqual([k for k, _ in data["subs"] if rx.search(k)], [])
+        self.assertEqual([k for k in data["exact"] if rx.search(k)], [])
+        for pat, _ in data["patterns"]:
+            re.compile(pat)
+
+    def test_dictation_in_english(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = create_project(Path(tmp) / "p", "P", "EX", ["letra"], [{"name": "t0"}])
+            r = journal.parse_dictation(p, "animal 13, 20 weight")
+        self.assertEqual(r["values"].get("testsuly"), 20.0, r)
+
+
+if __name__ == "__main__":
+    unittest.main()

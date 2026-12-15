@@ -6172,3 +6172,56 @@ a:focus-visible,
 .profile-dialog .profile-list .btn[aria-current="true"] { border-color: var(--accent); }
 .profile-dialog .profile-new { display: flex; gap: var(--s1); margin-bottom: var(--s3); }
 .profile-dialog .profile-new input { flex: 1; }
+
+/* Phone layout touch-ups: a readable logo, long tile values, folded cards whose badges used to squeeze the title */
+@media (max-width: 860px) {
+  .mobile-bar-logo {
+    height: 34px;
+    max-width: 60vw;
+  }
+
+  .home-stats .stat-pill-wide {
+    grid-column: 1 / -1;
+  }
+
+  .stat-pill-wide .stat-val {
+    font-size: 16px;
+  }
+
+  details.fold-card > summary {
+    flex-wrap: wrap;
+    padding: 14px 16px;
+  }
+
+  details.fold-card > summary:has(.fold-right) .fold-head {
+    flex: 1 1 100%;
+  }
+
+  details.fold-card > summary .fold-right {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+
+  details.fold-card > summary:has(.fold-right)::after {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 860px) {
+  /* quiet buttons next to a field (Today, Browse…) get an outline so they read as buttons on a touch screen */
+  .path-row .btn-quiet {
+    border-color: var(--line-strong);
+  }
+
+  /* the quick-entry block sat in a card inside a card; on a phone it uses the full card width */
+  .jr-quick {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+}
+
+.stat-pill-wide .stat-val {
+  font-size: 15px;
+  font-weight: 600;
+}

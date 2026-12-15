@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.35
+## v1.10.36
 - **Server code split, step 3: Review (`app.py`, `mousekinetics/api/review.py`)**: the review endpoints (events and decisions, thresholds, video, pose tracking and models, AI verdicts and the local model, hot-plate beeps and endpoints) are now the class `ReviewApi`, which owns the pose runners itself. Nothing changes for the user (same addresses and answers)
+
+## v1.10.35
+- **Phone layout and English texts of the web interface (`styles.css`, `index.html`, `i18n.js`, `i18n_en.js`, `journal.py`)**: the logo in the phone's top bar is bigger and readable; the *Compute* tile on the main menu spans the full width on a phone instead of wrapping word by word; folded cards (e.g. *Data quality check*) keep their title wide and put the badges on their own line; the *Today* button beside a date looks like a button; the quick-entry block in the Journal no longer sits in a card inside a card. Texts that stayed Hungarian in the English interface are translated: the package state (*7 missing*), the main-menu progress line, the model names on Settings (*built in*), the local-access hint, the Journal's example line (a textarea's placeholder was skipped before). The Journal's quick entry also understands English words (*animal 13, 14.34 value, 20 weight*)
 
 ## v1.10.34
 - **Server code split, step 2: calibration (`app.py`, `mousekinetics/api/calib.py`)**: the ladder set-up, camera view fit, drift check and lens profile endpoints are now the class `CalibApi`. The set-up helper that the analysis jobs use stays reachable from `app.py`. Nothing changes for the user (same addresses and answers)
