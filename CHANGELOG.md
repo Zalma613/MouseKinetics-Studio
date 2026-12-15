@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.46
+- **Faster video list, lighter job status and live preview (`inventory.py`, `jobs.py`, `recorder.py`)**: the video list no longer walks into the results and staging folders of a recordings or source folder (a large results tree made every list refresh slow); the job status lists the result folders of running analyses outside the job lock, so a slow disk never holds up starting or cancelling a job; and the live picture is encoded once per camera frame and shared by every viewer, without copying the frame first. Nothing else changes
+
 ## v1.10.45
 - **Clearer first start (`nav.js`, `styles.css`, `index.html`, `core.js`, `project.js`, `i18n_en.js`)**: when there is no project to continue, the *Create a new project* card comes first, is highlighted and says *Start here*; with projects to continue the order stays as before. The side menu says what the Analysis step does (*Process the videos*) instead of *Batch, GPU*. The first measuring session of a new project is called *Baseline* in the English interface (it was always the Hungarian word)
 
