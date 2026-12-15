@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.34
+- **Server code split, step 2: calibration (`app.py`, `mousekinetics/api/calib.py`)**: the ladder set-up, camera view fit, drift check and lens profile endpoints are now the class `CalibApi`. The set-up helper that the analysis jobs use stays reachable from `app.py`. Nothing changes for the user (same addresses and answers)
+
 ## v1.10.32
 - **iPhone app: home screen, lens switcher and recording templates (`Home.swift`, `Profiles.swift`, `CameraController.swift`, `ContentView.swift`)**: the app opens on a *Home* tab instead of the camera: connection state (with QR scan and retry), one card per recording template, the running upload and links to the overview and the journal. A template (camera settings only: lens, frame rate, sound, grid) is applied with one tap and opens the camera. Two profiles come ready: *Hotpad* (0.5x ultra wide lens, sound on) and *Ladder* (1x, sound off); they can be renamed, changed, deleted, or made from the camera's current settings. The camera has a lens switcher (0.5x, 1x, tele, front, whichever the phone has), also locked while filming. Templates stay on the phone (user profiles come separately)
 
