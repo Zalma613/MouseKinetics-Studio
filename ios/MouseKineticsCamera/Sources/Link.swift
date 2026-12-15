@@ -1,6 +1,7 @@
 import Foundation
 
-/// Trusts the computer's self-signed certificate, but only for the address the user typed or scanned.
+/// Trusts the computer's self-signed certificate, but only for the address the user typed or scanned, and for the
+/// private network of the phone's own Personal Hotspot (the cable connection).
 final class LinkDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
     var trustedHost = ""
 
@@ -8,7 +9,7 @@ final class LinkDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let space = challenge.protectionSpace
         if space.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = space.serverTrust,
-           !trustedHost.isEmpty, space.host == trustedHost {
+           (space.host == trustedHost && !trustedHost.isEmpty || isHotspotAddress(space.host)) {
             completionHandler(.useCredential, URLCredential(trust: trust))
         } else {
             completionHandler(.performDefaultHandling, nil)

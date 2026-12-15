@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.48
+- **iPhone app: cable connection through the Personal Hotspot (`Addresses.swift`, `CameraController.swift`, `Home.swift`, `ContentView.swift`, `Link.swift`)**: with the phone's Personal Hotspot on and a USB cable to the computer, the two share a private network (172.20.10.x) that nothing else touches, so the live picture arrives directly at full frame rate with little delay, the phone charges meanwhile, and the Wi-Fi or university network does not matter. The app notices the hotspot by itself, looks for the program on that network (all addresses and ports at once, about a second) and switches to it, but never in the middle of a recording; when the cable is pulled it goes back to the earlier address. A *Find cable connection* button on the Home screen and in the settings does it by hand and says what is missing (hotspot off, computer not on the hotspot, program not running). The certificate of the program is trusted on the hotspot network like on the typed address
+
 ## v1.10.47
 - **Server code split finished: `app.py` is only the assembly now (`mousekinetics/api/`)**: the last areas moved out into classes: the project and home page (`ProjectApi`), recording with the phone as a camera and the phone uploads (`RecordApi`), the video list and import (`VideosApi`), backup (`BackupApi`) and updates (`UpdateApi`). `app.py` went from 2,800 to about 120 lines and only creates the areas and connects them. Nothing changes for the user (same addresses and answers)
 

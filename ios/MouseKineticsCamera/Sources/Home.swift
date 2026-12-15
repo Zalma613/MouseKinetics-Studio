@@ -56,9 +56,14 @@ struct HomeView: View {
                 Circle().fill(cam.connected ? Color.green : Color.orange).frame(width: 12, height: 12)
                 Text(cam.connected ? "Kapcsolódva a géphez" : "Nincs kapcsolat a géppel").font(.headline)
             }
+            if cam.connected && cam.onCable {
+                Label("Kábeles kapcsolat: gyors, közvetlen", systemImage: "cable.connector").font(.footnote).foregroundColor(.green)
+            } else if cam.hotspot {
+                Button { cam.useCable() } label: { Label("Kábeles kapcsolat keresése", systemImage: "cable.connector") }.buttonStyle(.bordered)
+            }
             if !cam.connected {
                 Text(cam.status).font(.footnote).foregroundColor(.secondary)
-                HStack {
+                (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())) {  // very large text: one under the other
                     Button { nav.tab = .camera; cam.beginScan() } label: { Label("QR-kód beolvasása", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(.borderedProminent)
                     Button("Újra") { cam.reconnect() }.buttonStyle(.bordered)
