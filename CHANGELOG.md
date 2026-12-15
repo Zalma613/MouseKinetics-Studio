@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.44
+- **Body tracking and OpenCV detection confirm each other (`pose_track.py`, `pose.py`)**: during pose tracking a frame is trusted when both the OpenCV mouse detector and the pose network report the mouse. A frame reported by only one of them is kept only within 0.2 s of a frame both agree on (so brief dropouts, the start and the end of a run still work); isolated one-sided stretches (a shadow, a hand or a rung taken for the mouse, a blob without a body) are removed, so poses exist only where the mouse is seen and the mouse only where there is a pose. The grace is set in time, so it does the same at any frame rate. The job log shows how many frames agreed and how many were removed. If the two trackers hardly ever agree (under 10 % of the frames) the check is skipped so a broken tracker cannot erase a run. Turn it off with the setting `pose_cross_check: false`
+
 ## v1.10.40
 - **Analysis fits the computer; the marked report video can be skipped (`core/hardware.py`, `jobs.py`, `analysis.py`, Analysis page)**: ladder analyses no longer always run six videos side by side; the number is sized to the computer (about one per two processor cores and one per 3 GB of memory, 1 to 6), which is faster on a cheaper laptop where six workers fight for memory. A new switch *Make the marked report video (hot plate)* skips the annotated check video of the hot-plate analysis, which often takes half of the run time; the data are the same
 
