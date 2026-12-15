@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.35
+- **Server code split, step 3: Review (`app.py`, `mousekinetics/api/review.py`)**: the review endpoints (events and decisions, thresholds, video, pose tracking and models, AI verdicts and the local model, hot-plate beeps and endpoints) are now the class `ReviewApi`, which owns the pose runners itself. Nothing changes for the user (same addresses and answers)
+
 ## v1.10.34
 - **Server code split, step 2: calibration (`app.py`, `mousekinetics/api/calib.py`)**: the ladder set-up, camera view fit, drift check and lens profile endpoints are now the class `CalibApi`. The set-up helper that the analysis jobs use stays reachable from `app.py`. Nothing changes for the user (same addresses and answers)
 
