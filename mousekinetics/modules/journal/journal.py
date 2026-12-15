@@ -231,8 +231,8 @@ def export_wide(p: Project) -> str:
 
 
 # ------------------------------------------------------------------ dictation
-_WEIGHT_WORDS = ("suly", "tomeg")
-_ANIMAL_WORDS = {"allat", "egyed", "id", "azonosito", "szam"}
+_WEIGHT_WORDS = ("suly", "tomeg", "weight", "mass")
+_ANIMAL_WORDS = {"allat", "egyed", "id", "azonosito", "szam", "animal", "mouse", "mice", "number"}
 
 
 def fold(s: str) -> str:
@@ -262,7 +262,7 @@ def _aliases(qs: list[dict[str, Any]]) -> dict[str, set[str]]:
         w = {x for x in re.findall(r"[a-z]+", fold(q["name"])) if len(x) > 2}
         w |= {x for x in re.findall(r"[a-z]+", fold(q["key"])) if len(x) > 2}
         if any(x.startswith(k) or k in x for x in w for k in _WEIGHT_WORDS):
-            w |= {"suly", "tomeg", "testsuly", "testtomeg"}
+            w |= {"suly", "tomeg", "testsuly", "testtomeg", "weight", "mass", "bodyweight"}
         words[q["key"]] = w
     count: dict[str, int] = {}
     for w in words.values():
@@ -272,7 +272,7 @@ def _aliases(qs: list[dict[str, Any]]) -> dict[str, set[str]]:
     # "value" / "measured value" means the quantity that is not the weight, when that is unambiguous
     other = [q["key"] for q in qs if not (words[q["key"]] & set(_WEIGHT_WORDS))]
     if len(other) == 1:
-        out[other[0]] |= {"ertek", "mert"}
+        out[other[0]] |= {"ertek", "mert", "value", "measured"}
     return out
 
 
