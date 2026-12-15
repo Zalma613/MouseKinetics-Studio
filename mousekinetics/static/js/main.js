@@ -113,6 +113,7 @@ function bind() {
     }
   });
   bindLens();
+  bindLayout();
   $("btnBrowseVideo").addEventListener("click", async () => {
     try {
       const p = await browse("file", "Válaszd ki a videót", cal.exts);

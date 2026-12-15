@@ -938,8 +938,28 @@
               <input type="range" id="rngTime" min="0" max="0" step="0.1" value="0">
               <output id="outTime" for="rngTime">0,0 s</output>
             </div>
+            <div class="layout-tool">
+              <button class="btn" type="button" id="btnLayout">Marker-helyek mérése a képen</button>
+              <p class="note">Nem kell a helyeket kiszámolnod: a program párokat kér a képen, te a köztük lévő távolságot írod be milliméterben, a helyeket ebből számolja.</p>
+              <div id="layoutPanel" class="hidden">
+                <p class="lead" id="layoutPrompt"></p>
+                <div class="fields" id="layoutAsk">
+                  <div class="field">
+                    <label for="inpLayoutMm">Távolság (mm)</label>
+                    <input type="text" id="inpLayoutMm" inputmode="decimal" autocomplete="off">
+                  </div>
+                </div>
+                <div class="actions">
+                  <button class="btn" type="button" id="btnLayoutBack">Vissza</button>
+                  <button class="btn btn-primary" type="button" id="btnLayoutNext">Tovább</button>
+                  <button class="btn btn-quiet" type="button" id="btnLayoutCancel">Mégse</button>
+                </div>
+              </div>
+              <p class="status" id="stLayout" role="status"></p>
+            </div>
             <figure class="frame-view">
               <img id="imgFrame" alt="A kiválasztott képkocka a felismert markerekkel és a létra fokaival">
+              <canvas id="cvLayout" class="layout-canvas" aria-hidden="true"></canvas>
             </figure>
             <dl class="facts" id="fitFacts"></dl>
             <p class="status" id="stFit" role="status"></p>

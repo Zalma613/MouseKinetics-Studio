@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.51
+- **Marker places measured on the picture (`layout.py`, `api/calib.py`, Calibration page)**: no need to type the (x, y) of every marker. The new button *Measure the marker places on the picture* shows the frame, asks for two clicks (the start and the end of the rung line), then goes through pairs of points (marker to marker, marker to the start or end), draws a yellow line between each pair and asks for its length in millimetres. From the answers the program works out the places by least squares (it asks only for short pairs, enough for a rigid layout and at least three per point, so a wrong number shows as a misfit) and fills the table, including how each marker is turned (from the picture). The rung line and the ladder length from the ladder model fix the frame. The accuracy shown in the fitting after saving tells whether the numbers were right
+
 ## v1.10.50
 - **No rungs drawn across the picture when the marker fit is wrong (`calibrate.py`)**: when the measured marker places do not match the markers in the picture (for instance the default table was left unchanged), the fit is skewed and the rungs were drawn as slanted lines across the screen. The check frame now shows a red note instead, and the rungs appear only when the fit holds
 
