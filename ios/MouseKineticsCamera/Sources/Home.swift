@@ -56,6 +56,11 @@ struct HomeView: View {
                 Circle().fill(cam.connected ? Color.green : Color.orange).frame(width: 12, height: 12)
                 Text(cam.connected ? "Kapcsolódva a géphez" : "Nincs kapcsolat a géppel").font(.headline)
             }
+            if cam.connected && cam.onCable {
+                Label("Kábeles kapcsolat: gyors, közvetlen", systemImage: "cable.connector").font(.footnote).foregroundColor(.green)
+            } else if cam.hotspot {
+                Button { cam.useCable() } label: { Label("Kábeles kapcsolat keresése", systemImage: "cable.connector") }.buttonStyle(.bordered)
+            }
             if !cam.connected {
                 Text(cam.status).font(.footnote).foregroundColor(.secondary)
                 HStack {

@@ -20,6 +20,8 @@ final class CameraController: NSObject, ObservableObject {
     @Published var torchOn = false
     @Published var hasTorch = false
     @Published var showGrid = true
+    @Published var cable = ""  // "" until the program has been found on the Personal Hotspot network, then its address
+    @Published var hotspot = false  // the phone's Personal Hotspot is on
     @Published var lens: Lens = Lens(rawValue: UserDefaults.standard.string(forKey: "lens") ?? "") ?? .wide
     @Published var lenses: [Lens] = [.wide]  // the ones this phone has
     @Published var scanning = false
@@ -116,6 +118,7 @@ final class CameraController: NSObject, ObservableObject {
         }
         orientationChanged()
         connect()
+        watchCable()
     }
 
     /// The phone turned: the preview turns with it, the pictures and videos too (but not in the middle of a recording,
@@ -283,6 +286,53 @@ final class CameraController: NSObject, ObservableObject {
                 dev.unlockForConfiguration()
                 DispatchQueue.main.async { self.torchOn = on }
             } catch {}
+        }
+    }
+
+    // MARK: - cable (Personal Hotspot over USB)
+
+    private var cableBusy = false
+    private var cableChecked = Date.distantPast
+
+    var onCable: Bool { isHotspotAddress(host(of: address)) }
+
+    /// Looks for the program on the Personal Hotspot network and switches to it. By hand (`auto` false) it says why it fails.
+    func useCable(auto: Bool = false) {
+        guard !cableBusy else { return }
+        guard hotspotActive() else {
+            if !auto { hint = "A Személyes hotspot nincs bekapcsolva. Kapcsold be a telefonon (Beállítások > Személyes hotspot), és dugd USB-kábellel a Machez." }
+            return
+        }
+        cableBusy = true
+        if !auto { hint = "Kábeles kapcsolat keresése…" }
+        Task { @MainActor in
+            defer { cableBusy = false; cableChecked = Date() }
+            guard let url = await findCableComputer(session: urlSession) else {
+                if !auto { hint = "A hotspot be van kapcsolva, de a gépet nem találom rajta. Csatlakozik a Mac a telefon hotspotjához (USB-kábel, a Mac Hálózat beállításában „iPhone USB")? Fut a program a Mac-en?" }
+                return
+            }
+            if !onCable { UserDefaults.standard.set(address, forKey: "addressBeforeCable") }
+            cable = "\(url.host ?? ""):\(url.port ?? 0)"
+            hint = "Kábeles kapcsolat: \(cable)"
+            setAddress(cable)
+        }
+    }
+
+    /// Every few seconds: with the cable plugged in the phone moves to it (not in the middle of a recording);
+    /// without it the phone goes back to the address it had before.
+    private func watchCable() {
+        Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            let on = hotspotActive()
+            if on != self.hotspot { self.hotspot = on }
+            if self.recording { return }
+            if on {
+                if !self.onCable && Date().timeIntervalSince(self.cableChecked) > 10 { self.useCable(auto: true) }
+            } else if self.onCable, let before = UserDefaults.standard.string(forKey: "addressBeforeCable"), !before.isEmpty {
+                self.cable = ""
+                self.hint = "A kábeles kapcsolat megszűnt, vissza az előző címre."
+                self.setAddress(before)
+            }
         }
     }
 
