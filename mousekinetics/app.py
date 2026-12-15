@@ -13,10 +13,9 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from starlette.background import BackgroundTask
 
 from . import __version__
 from .api.analysis import AnalysisApi, FolderReq
@@ -24,10 +23,12 @@ from .api.audit import AuditApi
 from .api.calib import CalibApi
 from .api.context import AppContext
 from .api.dialogs import DialogApi
+from .api.export import ExportApi
 from .api.journal import JournalApi
 from .api.pages import PagesApi
 from .api.prep import PrepApi
 from .api.review import ReviewApi
+from .api.stats import StatsApi
 from .core import audit
 from .core import backup as bk
 from .core import integrity
@@ -62,14 +63,9 @@ from .core.project import (
 from .modules.analysis import engine as ana_engine
 from .modules.analysis import inventory as ana_inv
 from .modules.calib import calibrate as calib
-from .modules.export import export as ex_mod
 from .modules.journal import journal as jr
 from .modules.record import recorder as rec
 from .modules.review import review
-from .modules.stats import explorer as st_exp
-from .modules.stats import quality_check as st_qc
-from .modules.stats import rung_profile as st_rung
-from .modules.stats import stats as st_mod
 
 PKG_DIR = Path(__file__).resolve().parent
 STATIC_DIR = PKG_DIR / "static"
@@ -1305,223 +1301,53 @@ async def record_phone_chunk(
 
 
 # ------------------------------------------------------------------------------------- statistics
-_STATS = st_mod.StatsRunner()
 
 
-def _stats_packages(e: Optional[ana_engine.Engine]) -> list[str]:
-    if e is None:
-        return list(st_mod.PACKAGES)
-    # its own list: matplotlib is not among the analysis packages, so it was never reported missing here
-    return _missing(e.python, {x: x for x in st_mod.PACKAGES})
 
 
-@app.get("/api/stats")
-def stats_state() -> dict[str, Any]:
-    p = _project()
-    e = ana_engine.find_engine()
-    return {"overview": st_mod.overview(p), "columns": st_mod.animal_columns(p), "settings": st_mod.load_settings(p),
-            "quantities": jr.load_quantities(p), "life_events": st_mod.life_events(p),
-            "missing": _stats_packages(e), "runner": _STATS.status(), "results": st_mod.results(p)}
 
 
-@app.get("/api/stats/quality-check")
-def stats_quality_check() -> dict[str, Any]:
-    p = _project()
-    return st_qc.run_quality_check(p, _progress_matrix(p))
 
 
-@app.get("/api/stats/rung-profile")
-def stats_rung_profile(use_review: bool = True) -> dict[str, Any]:
-    return st_rung.compute_rung_profile(_project(), use_review=use_review)
 
 
-@app.get("/api/stats/rung-profile.csv")
-def stats_rung_profile_csv(use_review: bool = True) -> Response:
-    prof = st_rung.compute_rung_profile(_project(), use_review=use_review)
-    csv_txt = st_rung.rung_profile_csv(prof)
-    return Response(
-        csv_txt.encode("utf-8"),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="letrafok_hoterkep.csv"'},
-    )
 
 
-@app.get("/api/stats/explore")
-def stats_explore(
-    use_review: bool = True,
-    group_col: str = "Csoport",
-    stat_test: str = "auto",
-    baseline: str = "",
-    compare: str = "",
-) -> dict[str, Any]:
-    return st_exp.explore(
-        _project(),
-        use_review=use_review,
-        group_col=group_col,
-        stat_test=stat_test if stat_test in ("auto", "parametric", "nonparametric") else "auto",
-        baseline=baseline,
-        compare=compare,
-    )
 
 
-@app.get("/api/stats/explore.csv")
-def stats_explore_csv(
-    use_review: bool = True,
-    group_col: str = "Csoport",
-    stat_test: str = "auto",
-    baseline: str = "",
-    compare: str = "",
-) -> Response:
-    data = st_exp.explore(
-        _project(),
-        use_review=use_review,
-        group_col=group_col,
-        stat_test=stat_test if stat_test in ("auto", "parametric", "nonparametric") else "auto",
-        baseline=baseline,
-        compare=compare,
-    )
-    csv_txt = "\ufeff" + st_exp.explore_csv(data)
-    return Response(
-        csv_txt.encode("utf-8"),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="osszehasonlitas_valtozas.csv"'},
-    )
 
 
-class StatsSettings(BaseModel):
-    sessions: list[str] = Field(default_factory=list)
-    color: str = ""
-    facet: str = ""
-    use_review: bool = True
-    covariate: str = ""
-    comparisons: list[dict[str, str]] = Field(default_factory=list)
 
 
-@app.put("/api/stats/settings")
-def stats_settings(req: StatsSettings) -> dict[str, Any]:
-    return {"settings": st_mod.save_settings(_project(), req.model_dump())}
 
 
-@app.post("/api/stats/run")
-def stats_run(req: StatsSettings) -> dict[str, Any]:
-    p = _project()
-    s = st_mod.save_settings(p, req.model_dump())
-    e = ana_engine.find_engine()
-    if e is None:
-        raise HTTPException(status_code=409, detail="Nem található a beépített statisztikai modul")
-    if _stats_packages(e):
-        raise HTTPException(status_code=409, detail="Előbb telepítsd a hiányzó csomagokat az Elemzés lépésben")
-    if not s["sessions"]:
-        raise HTTPException(status_code=400, detail="Válassz legalább egy mérési alkalmat")
-    if not s["comparisons"]:
-        raise HTTPException(status_code=400, detail="Válassz legalább egy összehasonlítást (melyik oszlop szerint)")
-    try:
-        _STATS.start(e.python, p, s)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {"runner": _STATS.status()}
 
 
-@app.get("/api/stats/status")
-def stats_status() -> dict[str, Any]:
-    st = _STATS.status()
-    out: dict[str, Any] = {"runner": st}
-    if st["state"] != "fut":
-        out["results"] = st_mod.results(_project())
-    return out
 
 
-@app.get("/api/stats/file")
-def stats_file(name: str) -> FileResponse:
-    try:
-        f = st_mod.result_file(_project(), name)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    media = {".png": "image/png", ".pdf": "application/pdf", ".csv": "text/csv"}.get(f.suffix.lower(), "application/octet-stream")
-    disp = "inline" if f.suffix.lower() in (".png", ".pdf") else "attachment"
-    return FileResponse(f, media_type=media, filename=f.name, content_disposition_type=disp)
 
 
 # ------------------------------------------------------------------------------------- export
-_EXPORT = ex_mod.ExportRunner()
 
 
-@app.get("/api/export")
-def export_state() -> dict[str, Any]:
-    p = _project()
-    e = ana_engine.find_engine()
-    missing = _missing(e.python, ex_mod.PACKAGES) if e else list(ex_mod.PACKAGES.values())
-    return {"missing": missing, "runner": _EXPORT.status(), "files": ex_mod.files(p)}
 
 
-class OriginExportOpts(BaseModel):
-    plots: list[str] = Field(default_factory=lambda: ["line_err"])
-    summary: str = "mean_sem"
-    stat_test: str = "auto"
-    include_individual: bool = True
-    include_stats_table: bool = True
-    include_script: bool = True
 
 
-class ExportReq(BaseModel):
-    formats: list[str] = Field(default_factory=list)
-    figure_formats: list[str] = Field(default_factory=lambda: ["svg", "pdf", "png"])
-    use_review: bool = True
-    width_mm: float = 85
-    font_pt: float = 8
-    origin: Optional[OriginExportOpts] = None
 
 
-@app.post("/api/export/run")
-def export_run(req: ExportReq) -> dict[str, Any]:
-    p = _project()
-    s = ex_mod.clean_settings(req.model_dump())
-    if not s["formats"]:
-        raise HTTPException(status_code=400, detail="Válassz legalább egy formátumot")
-    e = ana_engine.find_engine()
-    if e is None:
-        raise HTTPException(status_code=409, detail="Nem található a beépített motor")
-    need = {k: v for k, v in ex_mod.PACKAGES.items() if (k == "openpyxl" and "excel" in s["formats"])
-            or (k == "matplotlib" and "figures" in s["formats"])}
-    miss = _missing(e.python, need, refresh=True) if need else []
-    if miss:
-        raise HTTPException(status_code=409, detail=f"Hiányzó csomag: {', '.join(miss)}. Az Elemzés lépésben telepíthető.")
-    try:
-        _EXPORT.start(e.python, p, s)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {"runner": _EXPORT.status()}
 
 
-@app.get("/api/export/status")
-def export_status() -> dict[str, Any]:
-    st = _EXPORT.status()
-    out: dict[str, Any] = {"runner": st}
-    if st["state"] != "fut":
-        out["files"] = ex_mod.files(_project())
-    return out
 
 
-@app.get("/api/export/bundle")
-def export_bundle() -> FileResponse:
-    p = _project()
-    try:
-        tmp = ex_mod.bundle(p)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    name = f"{p.code}_export_{dt.date.today().isoformat()}.zip"
-    return FileResponse(tmp, media_type="application/zip", filename=name, content_disposition_type="attachment",
-                        background=BackgroundTask(tmp.unlink, missing_ok=True))
 
 
-@app.get("/api/export/file")
-def export_file(name: str) -> FileResponse:
-    try:
-        f = ex_mod.export_file(_project(), name)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    media = {".png": "image/png", ".pdf": "application/pdf", ".svg": "image/svg+xml", ".csv": "text/csv",
-             ".ogs": "text/plain; charset=utf-8",
-             ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}.get(f.suffix.lower(), "application/octet-stream")
-    return FileResponse(f, media_type=media, filename=f.name,
-                        content_disposition_type="inline" if f.suffix.lower() in (".png", ".svg", ".pdf") else "attachment")
+
+
+# ------------------------------------------------------------------------------- stats and export
+_STATS_API = StatsApi(_CTX, _missing, _progress_matrix)
+_EXPORT_API = ExportApi(_CTX, _missing)
+app.include_router(_STATS_API.router)
+app.include_router(_EXPORT_API.router)
+_STATS = _STATS_API.runner
+_EXPORT = _EXPORT_API.runner

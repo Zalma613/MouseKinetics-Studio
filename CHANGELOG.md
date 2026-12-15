@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.39
+- **Server code split, step 5: Statistics and Export (`app.py`, `mousekinetics/api/stats.py`, `mousekinetics/api/export.py`)**: the statistics endpoints (overview, quality check, rung profile, explorer, test run) are now the class `StatsApi`, and the export endpoints (figures, tables, ZIP bundle) the class `ExportApi`; each owns its runner. Nothing changes for the user (same addresses and answers)
+
 ## v1.10.37
 - **Server code split, step 4: Analysis (`app.py`, `mousekinetics/api/analysis.py`)**: the analysis endpoints (engine and packages, the job queue, interrupted runs, results and their import) are now the class `AnalysisApi`, which also owns the job queue and the package installer; the other areas of `app.py` reach them through it. Nothing changes for the user (same addresses and answers)
 

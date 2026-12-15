@@ -1939,7 +1939,7 @@ class TestStats(unittest.TestCase):
             self.assertEqual(self.client.put("/api/journal/day", json={"date": day, "values": vals}).status_code, 200)
         body = {"sessions": ["t0", "t1"], "comparisons": [{"factor": "Csoport", "type": "categorical"}], "color": "Csoport",
                 "facet": "", "use_review": True, "covariate": "testsuly"}
-        with mock.patch.object(self.app_mod, "_stats_packages", return_value=[]):
+        with mock.patch.object(self.app_mod._STATS_API, "_stats_packages", return_value=[]):
             r = self.client.post("/api/stats/run", json=body)
         self.assertEqual(r.status_code, 200, r.text)
         self.app_mod._STATS.wait(240)
