@@ -20,6 +20,8 @@ final class CameraController: NSObject, ObservableObject {
     @Published var torchOn = false
     @Published var hasTorch = false
     @Published var showGrid = true
+    @Published var lens: Lens = Lens(rawValue: UserDefaults.standard.string(forKey: "lens") ?? "") ?? .wide
+    @Published var lenses: [Lens] = [.wide]  // the ones this phone has
     @Published var scanning = false
     @Published var tilt = ""
     @Published var tiltOff = false
@@ -142,7 +144,9 @@ final class CameraController: NSObject, ObservableObject {
     private func configure() {
         session.beginConfiguration()
         session.sessionPreset = .inputPriority
-        guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+        let have = Lens.allCases.filter { $0.device != nil }
+        DispatchQueue.main.async { self.lenses = have.isEmpty ? [.wide] : have }
+        guard let dev = (lens.device ?? Lens.wide.device),
               let input = try? AVCaptureDeviceInput(device: dev), session.canAddInput(input) else {
             session.commitConfiguration()
             DispatchQueue.main.async { self.status = "A kamera nem indítható" }
@@ -150,6 +154,7 @@ final class CameraController: NSObject, ObservableObject {
         }
         session.addInput(input)
         device = dev
+        if lens.device == nil { DispatchQueue.main.async { self.lens = .wide } }  // the saved lens is not on this phone
         if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
            let mic = AVCaptureDevice.default(for: .audio), let micIn = try? AVCaptureDeviceInput(device: mic), session.canAddInput(micIn) {
             session.addInput(micIn)
@@ -177,6 +182,43 @@ final class CameraController: NSObject, ObservableObject {
         session.startRunning()
         let torch = dev.hasTorch
         DispatchQueue.main.async { self.hasTorch = torch }
+    }
+
+    /// Switches the lens (not while filming: a recording keeps one lens).
+    func setLens(_ l: Lens) {
+        guard l != lens || device == nil, !recording, let newDev = l.device else {
+            if recording { hint = "Felvétel közben nem lehet objektívet váltani" }
+            return
+        }
+        sessionQueue.async {
+            guard let input = try? AVCaptureDeviceInput(device: newDev) else { return }
+            self.session.beginConfiguration()
+            if let old = self.session.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first(where: { $0.device.hasMediaType(.video) }) {
+                self.session.removeInput(old)
+            }
+            if self.session.canAddInput(input) { self.session.addInput(input); self.device = newDev }
+            if let c = self.videoOut.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = self.captureOrientation }
+            self.session.commitConfiguration()
+            self.applyFormat()
+            let torch = newDev.hasTorch
+            DispatchQueue.main.async {
+                self.lens = l
+                UserDefaults.standard.set(l.rawValue, forKey: "lens")
+                self.hasTorch = torch
+                self.torchOn = false
+                self.locked = false
+                self.hint = "Objektív: \(l.label)"
+            }
+        }
+    }
+
+    /// One tap sets everything a kind of recording needs.
+    func apply(_ p: RecordingProfile) {
+        guard !recording else { hint = "Felvétel közben nem lehet sablont váltani"; return }  // nor fps or sound
+        setLens(p.lens)
+        fps = p.fps
+        audioMode = p.audio
+        showGrid = p.grid
     }
 
     /// 1920 x 1080 at the chosen frame rate where the phone has such a format, otherwise the nearest one.
