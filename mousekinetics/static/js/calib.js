@@ -21,13 +21,13 @@ function factsHtml(box, items) {
   }
 }
 
-function markerRow(m = { id: "", x_mm: "", y_mm: "" }) {
+function markerRow(m = { id: "", x_mm: "", y_mm: "", rot: 0 }) {
   const tr = el("tr");
-  for (const [key, ph] of [["id", "pl. 0"], ["x_mm", "pl. 12"], ["y_mm", "pl. -20"]]) {
+  for (const [key, ph] of [["id", "pl. 0"], ["x_mm", "pl. 12"], ["y_mm", "pl. -20"], ["rot", "0"]]) {
     const td = el("td");
-    const inp = el("input", { type: "text", inputMode: "decimal", value: m[key] === "" ? "" : String(m[key]), placeholder: ph });
+    const inp = el("input", { type: "text", inputMode: "decimal", value: m[key] === "" || m[key] === undefined ? "" : String(m[key]), placeholder: ph });
     inp.dataset.key = key;
-    inp.setAttribute("aria-label", key === "id" ? "Marker ID" : `${key.replace("_mm", "")} (mm)`);
+    inp.setAttribute("aria-label", key === "id" ? "Marker ID" : (key === "rot" ? "Elforgatás (°)" : `${key.replace("_mm", "")} (mm)`));
     inp.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       const rows = [...$("tblMarkers").tBodies[0].rows];
@@ -160,7 +160,9 @@ function readMarkers() {
     const v = Object.fromEntries([...tr.querySelectorAll("input")].map((i) => [i.dataset.key, i.value.trim().replace(",", ".")]));
     if (!v.id && !v.x_mm && !v.y_mm) continue;
     if ([v.id, v.x_mm, v.y_mm].some((x) => x === "" || Number.isNaN(Number(x)))) throw new Error("Minden markernél add meg az azonosítót és a két koordinátát számmal.");
-    out.push({ id: Number(v.id), x_mm: Number(v.x_mm), y_mm: Number(v.y_mm) });
+    const rot = v.rot === "" || v.rot === undefined ? 0 : Number(v.rot);
+    if (!Number.isFinite(rot) || rot % 90 !== 0) throw new Error("Az elforgatás 0, 90, 180 vagy 270 fok lehet.");
+    out.push({ id: Number(v.id), x_mm: Number(v.x_mm), y_mm: Number(v.y_mm), rot: ((rot % 360) + 360) % 360 });
   }
   return out;
 }
@@ -185,6 +187,7 @@ const refreshFrame = debounce(async () => {
       ["Legnagyobb eltérés", f.max_err_mm === null ? "–" : `${fmtNum(f.max_err_mm, 2)} mm`],
       ["Ellenőrző hiba (kihagyott markerek)", f.check_rms_mm === null || f.check_rms_mm === undefined ? "– (legalább 3 marker kell)"
         : `${fmtNum(f.check_rms_mm, 2)} mm (${f.check_markers} marker)`, f.check_rms_mm > 2.5 ? "badge-warn" : ""],
+      ["Becsült bizonytalanság a létrán", f.extrap_mm === null || f.extrap_mm === undefined ? "–" : `${fmtNum(f.extrap_mm, 1)} mm`, f.extrap_mm > 1 ? "badge-warn" : ""],
       ["Felbontás a fokoknál", f.px_per_mm === null ? "–" : `${fmtNum(f.px_per_mm, 2)} px/mm`],
       ["Átlagolt képkockák", String(f.frames_used || 1)],
       ["Lencsekorrekció", f.lens ? "bekapcsolva" : "nincs"],

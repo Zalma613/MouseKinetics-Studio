@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from ...core.fsutil import atomic_write_text
+from ...core.videocount import frame_count
 
 LENS_DIR = "lencse"
 PROFILE_FILE = "profilok.json"
@@ -107,7 +108,7 @@ def calibrate_video(path: Path, samples: int = 120) -> dict[str, Any]:
     det = cv2.aruco.CharucoDetector(b)
     views: list[tuple[np.ndarray, np.ndarray]] = []
     try:
-        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        n = frame_count(path)
         w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
         h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
         idxs = sorted({int(i) for i in np.linspace(0, max(0, n - 1), min(samples, max(1, n)))})
