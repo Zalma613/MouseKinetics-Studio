@@ -2,9 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.36
+## v1.10.37
 - **iPhone app: nothing overlaps in the camera view, small touch animations (`ContentView.swift`, `Home.swift`)**: lying down the phone is only about 390 points high, so the status line, the quality line, the connection card, the upload card, the lens chips and the buttons were stacked over each other. Lying down, the controls and lens chips now sit in a column at the right and the information at the left; upright, long texts shrink or wrap instead of running into their neighbours. The buttons shrink a little and give a light tap when pressed, the red recording dot pulses, cards slide and fade in and out, and the lens chips, the buttons' active state and the upload bar change smoothly
 - **iPhone app: very large text and long messages (`ContentView.swift`, `Home.swift`, `Overview.swift`, `Journal.swift`)**: a lost connection no longer cuts its reason off in the camera's status line (the line is short, the reason is in the card), the camera controls keep a fixed largest text size, and in the other screens very large text puts values under their names, shows one template card per row and uses a small title instead of cutting it. The red dot really pulses while filming and stands still otherwise
+
+## v1.10.36
+- **Server code split, step 3: Review (`app.py`, `mousekinetics/api/review.py`)**: the review endpoints (events and decisions, thresholds, video, pose tracking and models, AI verdicts and the local model, hot-plate beeps and endpoints) are now the class `ReviewApi`, which owns the pose runners itself. Nothing changes for the user (same addresses and answers)
 
 ## v1.10.35
 - **Phone layout and English texts of the web interface (`styles.css`, `index.html`, `i18n.js`, `i18n_en.js`, `journal.py`)**: the logo in the phone's top bar is bigger and readable; the *Compute* tile on the main menu spans the full width on a phone instead of wrapping word by word; folded cards (e.g. *Data quality check*) keep their title wide and put the badges on their own line; the *Today* button beside a date looks like a button; the quick-entry block in the Journal no longer sits in a card inside a card. Texts that stayed Hungarian in the English interface are translated: the package state (*7 missing*), the main-menu progress line, the model names on Settings (*built in*), the local-access hint, the Journal's example line (a textarea's placeholder was skipped before). The Journal's quick entry also understands English words (*animal 13, 14.34 value, 20 weight*)
