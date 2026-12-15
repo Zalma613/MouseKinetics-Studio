@@ -277,7 +277,7 @@ struct SettingsView: View {
                     if !cam.hint.isEmpty { Text(cam.hint).font(.footnote) }
                     Text(cam.status).font(.footnote).foregroundColor(cam.connected ? .green : .orange)
                 }
-                Section(header: Text("Kábeles kapcsolat (gyors)"), footer: Text("Így a kép közvetlenül, teljes képsebességgel megy, a telefon közben tölt, és nem számít a Wi-Fi vagy az egyetemi hálózat. 1. Telefon: Beállítások > Személyes hotspot be. 2. USB-kábel a Machez. 3. A Mac Hálózat beállításában az „iPhone USB" legyen csatlakozva. Az app magától átáll a kábelre, és kihúzáskor visszaáll.")) {
+                Section(header: Text("Kábeles kapcsolat (gyors)"), footer: Text("Így a kép közvetlenül, teljes képsebességgel megy, a telefon közben tölt, és nem számít a Wi-Fi vagy az egyetemi hálózat. 1. Telefon: Beállítások > Személyes hotspot be. 2. USB-kábel a Machez. 3. A Mac Hálózat beállításában az „iPhone USB” legyen csatlakozva. Az app magától átáll a kábelre, és kihúzáskor visszaáll.")) {
                     Button { cam.useCable() } label: { Label("Kábeles kapcsolat keresése", systemImage: "cable.connector") }
                     Text(cam.onCable ? "Most kábelen: \(cam.address)" : (cam.hotspot ? "A hotspot be van kapcsolva." : "A hotspot nincs bekapcsolva.")).font(.footnote).foregroundColor(.secondary)
                 }

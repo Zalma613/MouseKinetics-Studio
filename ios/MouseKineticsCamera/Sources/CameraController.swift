@@ -308,7 +308,7 @@ final class CameraController: NSObject, ObservableObject {
         Task { @MainActor in
             defer { cableBusy = false; cableChecked = Date() }
             guard let url = await findCableComputer(session: urlSession) else {
-                if !auto { hint = "A hotspot be van kapcsolva, de a gépet nem találom rajta. Csatlakozik a Mac a telefon hotspotjához (USB-kábel, a Mac Hálózat beállításában „iPhone USB")? Fut a program a Mac-en?" }
+                if !auto { hint = "A hotspot be van kapcsolva, de a gépet nem találom rajta. Csatlakozik a Mac a telefon hotspotjához (USB-kábel, a Mac Hálózat beállításában „iPhone USB”)? Fut a program a Mac-en?" }
                 return
             }
             if !onCable { UserDefaults.standard.set(address, forKey: "addressBeforeCable") }
