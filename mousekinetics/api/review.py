@@ -16,8 +16,16 @@ from ..core import audit
 from ..core.project import Project
 from ..modules.analysis import engine as ana_engine
 from ..modules.analysis import hotpad_beep
+from ..modules.review import (
+    agreement,
+    ai_verdict,
+    local_model,
+    pose_ai,
+    pose_train,
+    review,
+    thresholds,
+)
 from ..modules.review import pose as pose_mod
-from ..modules.review import agreement, ai_verdict, local_model, pose_ai, pose_train, review, thresholds
 from .base import ApiArea
 from .context import AppContext
 

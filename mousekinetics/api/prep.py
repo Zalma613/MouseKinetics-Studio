@@ -10,7 +10,12 @@ from pydantic import BaseModel, Field
 
 from ..core.animals import active_on, included
 from ..core.naming import RecordingName, clean_part, parse_filename
-from ..modules.prep.aruco_sheet import DICTIONARIES, PRESETS, aruco_sheet_pdf, marker_svg
+from ..modules.prep.aruco_sheet import (
+    DICTIONARIES,
+    PRESETS,
+    aruco_sheet_pdf,
+    marker_svg,
+)
 from ..modules.prep.qr_cards import Card, card_svg, id_cards_pdf
 from .base import ApiArea
 

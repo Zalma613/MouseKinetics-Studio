@@ -8,8 +8,7 @@ from typing import Any
 from fastapi import HTTPException, Response
 from pydantic import BaseModel, Field
 
-from ..core import audit
-from ..core import profiles
+from ..core import audit, profiles
 from ..core.naming import clean_part
 from .base import ApiArea
 
