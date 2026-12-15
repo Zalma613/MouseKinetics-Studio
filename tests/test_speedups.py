@@ -37,19 +37,32 @@ class TestVideoListing(unittest.TestCase):
         self.assertEqual(inventory._videos(self.tmp / "nope"), [])
 
 
-class TestJobProgressCache(unittest.TestCase):
-    def test_result_folder_is_listed_at_most_every_two_seconds(self) -> None:
+class TestJobStatusLock(unittest.TestCase):
+    def test_status_does_not_hold_the_lock_while_listing_folders(self) -> None:
         tmp = Path(tempfile.mkdtemp())
         try:
-            job = jobs.Job(id=1, kind="letra", test="letra", session="s", videos=[{}, {}, {}], out_dir=tmp)
-            job.state, job.started = "fut", time.time() - 100
-            (tmp / "Egyed_A_eredmenyek").mkdir()
-            (tmp / "Egyed_B_eredmenyek").mkdir()
-            self.assertEqual(job.progress()["done"], 1)
-            (tmp / "Egyed_C_eredmenyek").mkdir()
-            self.assertEqual(job.progress()["done"], 1)  # still the cached answer
-            job._prog_t -= 3
-            self.assertEqual(job.progress()["done"], 2)
+            runner = jobs.JobRunner()
+            job = jobs.Job(id=1, kind="letra", test="letra", session="s", videos=[{}], out_dir=tmp)
+            job.state, job.started = "fut", time.time() - 10
+            runner.jobs.append(job)
+            seen: list[bool] = []
+            orig = jobs.Job.progress
+
+            def spy(self_job):  # called by to_json
+                got = runner.lock.acquire(blocking=False)  # would fail if status() still held the lock
+                seen.append(got)
+                if got:
+                    runner.lock.release()
+                return orig(self_job)
+
+            jobs.Job.progress = spy
+            try:
+                st = runner.status()
+            finally:
+                jobs.Job.progress = orig
+            self.assertEqual(seen, [True])
+            self.assertTrue(st["busy"])
+            self.assertEqual(len(st["jobs"]), 1)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
