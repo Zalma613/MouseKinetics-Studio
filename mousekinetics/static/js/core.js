@@ -293,7 +293,7 @@ const STEP_INFO = {
   elokeszites: { label: "Előkészítés", ready: "Kártyák, markerek" },
   felvetel: { label: "Felvétel", ready: "Kamera, QR-indítás" },
   kalibracio: { label: "Kalibráció", ready: "Nem kötelező" },
-  elemzes: { label: "Elemzés", ready: "Kötegelt, GPU" },
+  elemzes: { label: "Elemzés", ready: "Videók feldolgozása" },
   atnezes: { label: "Átnézés", ready: "Események ellenőrzése" },
   statisztika: { label: "Statisztika", ready: "Csoportok, jelentés" },
   naplo: { label: "Napló", ready: "Testsúly és más mérések" },
