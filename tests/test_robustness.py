@@ -295,7 +295,7 @@ class TestApiErrors(_Tmp):
             self.assertEqual(a._missing("py"), [])
             self.assertEqual(mp.call_count, 2)
         with mock.patch.object(a.ana_engine, "missing_packages", return_value=["matplotlib"]):
-            self.assertEqual(a._stats_packages(Engine(folder=self.tmp, python="py")), ["matplotlib"])
+            self.assertEqual(a._STATS_API._stats_packages(Engine(folder=self.tmp, python="py")), ["matplotlib"])
 
 
 class TestPairwiseHolm(unittest.TestCase):
