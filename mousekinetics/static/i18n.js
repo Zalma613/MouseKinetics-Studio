@@ -44,7 +44,8 @@
   }
 
   function doAttrs(el) {
-    if (skip(el)) return;
+    // a textarea's own text is typed by the person, but its placeholder is ours and gets translated
+    if (skip(el) && el.tagName !== "TEXTAREA") return;
     for (const a of ATTRS) {
       const v = el.getAttribute(a);
       if (v) {
