@@ -905,6 +905,7 @@ FAKE_BATCH = """import argparse, os, sys, time
 ap = argparse.ArgumentParser()
 ap.add_argument("--videos"); ap.add_argument("--out"); ap.add_argument("--only", nargs="*")
 ap.add_argument("--runs"); ap.add_argument("--gate-cm"); ap.add_argument("--cutoff"); ap.add_argument("--score-cap")
+ap.add_argument("--workers"); ap.add_argument("--no-audit-video", action="store_true")
 ap.add_argument("--moving-camera", action="store_true")
 a = ap.parse_args()
 suffix = "{suffix}"

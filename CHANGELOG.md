@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.39
+- **Analysis fits the computer; the marked report video can be skipped (`core/hardware.py`, `jobs.py`, `analysis.py`, Analysis page)**: ladder analyses no longer always run six videos side by side; the number is sized to the computer (about one per two processor cores and one per 3 GB of memory, 1 to 6), which is faster on a cheaper laptop where six workers fight for memory. A new switch *Make the marked report video (hot plate)* skips the annotated check video of the hot-plate analysis, which often takes half of the run time; the data are the same
+
 ## v1.10.37
 - **Server code split, step 4: Analysis (`app.py`, `mousekinetics/api/analysis.py`)**: the analysis endpoints (engine and packages, the job queue, interrupted runs, results and their import) are now the class `AnalysisApi`, which also owns the job queue and the package installer; the other areas of `app.py` reach them through it. Nothing changes for the user (same addresses and answers)
 

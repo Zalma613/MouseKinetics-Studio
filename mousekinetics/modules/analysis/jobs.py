@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from ...core import hardware
 from . import frame_timing, rerun_diff, resume
 from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem
@@ -138,14 +139,15 @@ def command(engine: Engine, job: Job, folder: Path, names: list[str]) -> list[st
     o = job.options
     if job.kind in ("letra", "letra-mozgo"):
         cmd = [engine.python, str(engine.script("batch_analyze.py")), "--videos", str(folder), "--out", str(job.out_dir),
-               "--runs", str(int(o.get("runs", 3))), "--gate-cm", str(float(o.get("gate_cm", 60.0))), "--only", *names]
+               "--runs", str(int(o.get("runs", 3))), "--gate-cm", str(float(o.get("gate_cm", 60.0))),
+               "--workers", str(int(o.get("workers") or hardware.auto_workers())), "--only", *names]
         if job.kind == "letra-mozgo":
             cmd.append("--moving-camera")
         return cmd
     if job.kind == "hotpad":
         return [engine.python, str(engine.script("analyze_hotpad_batch.py")), "--videos", str(folder), "--out", str(job.out_dir),
                 "--cutoff", str(float(o.get("cutoff_s", 30.0))), "--score-cap", str(float(o.get("score_cap_s", 20.0))),
-                "--only", *names]
+                "--only", *names] + ([] if o.get("report_video", True) else ["--no-audit-video"])
     if job.kind == "hotpad-hang":
         return [
             engine.python, str(HOTPAD_BEEP_SCRIPT),
