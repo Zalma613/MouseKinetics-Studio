@@ -105,3 +105,18 @@ class TestAnyLayout(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOverlayOfBadFit(unittest.TestCase):
+    def test_rungs_are_not_drawn_when_the_fit_is_wrong(self) -> None:
+        ms = [C.MarkerPos(i, 12.0 + 100 * i, -50.0 - 30 * (i % 2)) for i in range(4)]
+        corners = _corners(ms)
+        wrong = C.LadderSetup(markers=[C.MarkerPos(m.id, m.x_mm + 60 * (m.id % 2), m.y_mm + 40 * m.id) for m in ms], model=MODEL)
+        good = C.LadderSetup(markers=ms, model=MODEL)
+        frame = np.zeros((720, 1280, 3), np.uint8)
+        bad_fit, ok_fit = C.fit_corners(corners, wrong), C.fit_corners(corners, good)
+        self.assertFalse(bad_fit.ok)
+        self.assertTrue(ok_fit.ok, ok_fit.message)
+        white = lambda img: int(np.sum(np.all(img == 255, axis=2)))  # noqa: E731  the rung-line colour
+        self.assertEqual(white(C.draw_overlay(frame, bad_fit, wrong)), 0)
+        self.assertGreater(white(C.draw_overlay(frame, ok_fit, good)), 0)
