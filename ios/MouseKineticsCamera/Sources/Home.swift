@@ -11,6 +11,7 @@ struct HomeView: View {
     @EnvironmentObject var cam: CameraController
     @EnvironmentObject var profiles: ProfileStore
     @EnvironmentObject var nav: Navigation
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showProfiles = false
 
     var body: some View {
@@ -19,9 +20,9 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     connectionCard
                     Text("Felvétel indítása sablonnal").font(.headline)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 150), spacing: 12)], spacing: 12) {
                         ForEach(profiles.profiles) { p in
-                            Button { start(p) } label: { profileCard(p) }.buttonStyle(.plain)
+                            Button { tapFeedback(); start(p) } label: { profileCard(p) }.buttonStyle(PressStyle())
                         }
                     }
                     Button { nav.tab = .camera } label: { Label("Csak a kamera, sablon nélkül", systemImage: "camera") }
@@ -36,6 +37,7 @@ struct HomeView: View {
                 .padding(16)
             }
             .navigationTitle("MouseKinetics Studio")
+            .navigationBarTitleDisplayMode(typeSize.isAccessibilitySize ? .inline : .automatic)
             .toolbar { Button { showProfiles = true } label: { Label("Felvételi sablonok", systemImage: "slider.horizontal.3") } }
             .sheet(isPresented: $showProfiles) { ProfilesView() }
         }
@@ -75,19 +77,21 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .background(profiles.activeID == p.id ? Color.accentColor.opacity(0.35) : Color.white.opacity(0.08)).cornerRadius(14)
+        .animation(.easeInOut(duration: 0.2), value: profiles.activeID)
     }
 
     private func linkRow(_ text: String, _ icon: String, _ tab: Navigation.Tab) -> some View {
-        Button { nav.tab = tab } label: {
+        Button { tapFeedback(); nav.tab = tab } label: {
             HStack { Image(systemName: icon).frame(width: 28); Text(text); Spacer(); Image(systemName: "chevron.right").opacity(0.5) }
                 .padding(14).background(Color.white.opacity(0.08)).cornerRadius(12)
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressStyle())
     }
 }
 
 /// Profiles: rename, change, delete, new from the camera's current settings.
 struct ProfilesView: View {
     @EnvironmentObject var cam: CameraController
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject var profiles: ProfileStore
     @Environment(\.dismiss) private var dismiss
 
@@ -120,6 +124,7 @@ struct ProfilesView: View {
                 }
             }
             .navigationTitle("Felvételi sablonok")
+            .navigationBarTitleDisplayMode(typeSize.isAccessibilitySize ? .inline : .automatic)
             .toolbar { Button("Kész") { dismiss() } }
         }
     }

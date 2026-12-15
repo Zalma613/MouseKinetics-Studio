@@ -158,6 +158,7 @@ func hideKeyboard() {
 
 struct JournalView: View {
     @EnvironmentObject var cam: CameraController
+    @Environment(\.dynamicTypeSize) private var typeSize
     @StateObject private var model = JournalModel()
     @State private var keyboardUp = false
 
@@ -183,11 +184,12 @@ struct JournalView: View {
                 Section(header: Text("Értékek")) {
                     ForEach(model.quantities) { q in
                         VStack(alignment: .leading, spacing: 2) {
-                            HStack {
+                            let big = typeSize.isAccessibilitySize  // the name above the field, the field as wide as the row
+                            (big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())) {
                                 Text(q.unit.isEmpty ? q.name : "\(q.name) (\(q.unit))")
-                                Spacer()
+                                if !big { Spacer() }
                                 TextField("", text: Binding(get: { model.fields[q.key] ?? "" }, set: { model.fields[q.key] = $0 }))
-                                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 120)
+                                    .keyboardType(.decimalPad).multilineTextAlignment(big ? .leading : .trailing).frame(width: big ? nil : 120)
                             }
                             let n = model.note(q)
                             if !n.isEmpty { Text(n).font(.caption).foregroundColor(.secondary) }

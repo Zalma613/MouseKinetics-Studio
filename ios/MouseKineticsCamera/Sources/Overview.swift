@@ -81,6 +81,7 @@ final class OverviewModel: ObservableObject {
 
 struct OverviewView: View {
     @EnvironmentObject var cam: CameraController
+    @Environment(\.dynamicTypeSize) private var typeSize
     @StateObject private var model = OverviewModel()
 
     var body: some View {
@@ -145,6 +146,7 @@ struct OverviewView: View {
                 }
             }
             .navigationTitle("Áttekintés")
+            .navigationBarTitleDisplayMode(typeSize.isAccessibilitySize ? .inline : .automatic)
             .refreshable { await model.load(cam) }
         }
         .navigationViewStyle(.stack)
@@ -157,11 +159,16 @@ struct OverviewView: View {
     }
 
     private func row(_ title: String, _ value: String, ok: Bool) -> some View {
-        HStack {
-            Circle().fill(ok ? Color.green : Color.orange).frame(width: 10, height: 10)
-            Text(title)
-            Spacer()
-            Text(value).foregroundColor(.secondary).multilineTextAlignment(.trailing).lineLimit(2)
+        // with very large text the value goes under the name instead of squeezing it into single letters
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
+        return layout {
+            HStack {
+                Circle().fill(ok ? Color.green : Color.orange).frame(width: 10, height: 10)
+                Text(title)
+                if !typeSize.isAccessibilitySize { Spacer() }
+            }
+            Text(value).foregroundColor(.secondary).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
         }
     }
 }
