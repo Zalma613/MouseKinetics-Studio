@@ -6146,3 +6146,29 @@ a:focus-visible,
 #skinAccentRow {
   margin-bottom: var(--s2);
 }
+
+/* sortable list headers (Analysis) */
+.grid-table th.sortable { padding: 0; }
+.sort-btn {
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sort-btn:hover, .sort-btn:focus-visible { color: var(--text); }
+.grid-table th[aria-sort="ascending"], .grid-table th[aria-sort="descending"] { color: var(--text); }
+
+/* profile picker */
+.profile-btn { width: 100%; justify-content: flex-start; margin: 0 0 var(--s2); }
+.profile-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-dialog .profile-list { list-style: none; margin: var(--s3) 0; padding: 0; display: grid; gap: var(--s1); }
+.profile-dialog .profile-list li { display: flex; gap: var(--s1); }
+.profile-dialog .profile-list .btn:first-child { flex: 1; justify-content: flex-start; }
+.profile-dialog .profile-list .btn[aria-current="true"] { border-color: var(--accent); }
+.profile-dialog .profile-new { display: flex; gap: var(--s1); margin-bottom: var(--s3); }
+.profile-dialog .profile-new input { flex: 1; }

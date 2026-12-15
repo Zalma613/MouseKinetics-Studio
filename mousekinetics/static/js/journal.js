@@ -130,7 +130,6 @@ const saveJrDay = debounce(async () => {
   jr.pending = {};
   if (!Object.keys(values).length) return;
   const recorder = $("inpJrRecorder").value.trim();
-  try { localStorage.setItem("mks-recorder", recorder); } catch (_) { /* storage unavailable */ }
   try {
     const d = await (await api("/api/journal/day", { method: "PUT", body: JSON.stringify({ date: $("inpJrDate").value, values, recorder }) })).json();
     jr.day.values = d.values;
@@ -323,7 +322,6 @@ async function saveJrQuick() {
   if (!animal) { setStatus("stJrSay", "Válaszd ki az állatot.", "error"); $("selJrQAnimal").focus(); return; }
   if (!Object.keys(cells).length) { setStatus("stJrSay", "Még nincs mért érték.", "error"); return; }
   const recorder = $("inpJrRecorder").value.trim();
-  try { localStorage.setItem("mks-recorder", recorder); } catch (_) { /* storage unavailable */ }
   try {
     const d = await (await api("/api/journal/day", { method: "PUT", body: JSON.stringify({ date: $("inpJrDate").value, values: { [animal]: cells }, recorder }) })).json();
     jr.day.values = d.values;
@@ -346,7 +344,6 @@ function bindJournal() {
   $("selJrQAnimal").addEventListener("change", updateJrQuickNotes);
   $("btnJrQSave").addEventListener("click", saveJrQuick);
   $("btnJrQClear").addEventListener("click", clearJrQuick);
-  try { $("inpJrRecorder").value = localStorage.getItem("mks-recorder") || ""; } catch (_) { /* storage unavailable */ }
   $("inpJrDate").addEventListener("change", () => {
     jr.pending = {};
     loadJrDay();
@@ -394,8 +391,6 @@ async function loadAudit() {
   try {
     const r = await (await api("/api/audit")).json();
     au.events = r.events;
-    $("inpAuditUser").value = r.user_name;
-    $("inpAuditUser").placeholder = r.default_user || "név";
     factsHtml($("auditEnv"), [["Studio", `v${r.environment.studio}`], ["Motor", `MouseAnalyzer ${r.environment.engine}`],
       ["Python", r.environment.python], ["Rendszer", r.environment.platform]]);
     const cur = $("selAuditAction").value;
@@ -440,14 +435,7 @@ async function loadMethods() {
 
 function bindAudit() {
   $("selAuditAction").addEventListener("change", renderAudit);
-  $("btnAuditUser").addEventListener("click", async () => {
-    try {
-      await api("/api/audit/user", { method: "PUT", body: JSON.stringify({ name: $("inpAuditUser").value }) });
-      setStatus("stAuditUser", "Mentve.", "ok");
-    } catch (err) {
-      setStatus("stAuditUser", err.message, "error");
-    }
-  });
+  $("btnAuditUser").addEventListener("click", () => openProfileDialog());
   for (const b of document.querySelectorAll("[data-lang]")) {
     b.setAttribute("aria-pressed", String(b.dataset.lang === au.lang));
     b.addEventListener("click", () => {

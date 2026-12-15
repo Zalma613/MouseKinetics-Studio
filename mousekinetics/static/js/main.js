@@ -351,6 +351,7 @@ document.addEventListener("DOMContentLoaded", () => {
   bindStats();
   bindJournal();
   bindAudit();
+  bindProfile();
   bindExport();
   setMode("create");
   fillSettings(null);

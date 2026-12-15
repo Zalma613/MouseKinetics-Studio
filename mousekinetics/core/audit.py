@@ -62,14 +62,21 @@ def engine_version() -> str:
 
 
 def user_name() -> str:
-    """The name set in the studio, else the computer's account name."""
-    name = str(settings.load().get("user_name") or "").strip()
+    """The active profile, else the name set by an older version, else the computer's account name."""
+    from . import profiles  # noqa: PLC0415
+
+    name = profiles.active() or str(settings.load().get("user_name") or "").strip()
     if name:
         return name
     try:
         return getpass.getuser()
     except Exception:  # noqa: BLE001 - no account name available
         return ""
+
+
+def who(given: str = "") -> str:
+    """Who is doing it: the name sent with a request, else the active profile (else the computer's account name)."""
+    return (given or "").strip() or user_name()
 
 
 def fingerprint(path: Path, chunk: int = 4 * 1024 * 1024) -> str:
