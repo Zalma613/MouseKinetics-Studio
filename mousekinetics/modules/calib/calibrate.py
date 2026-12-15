@@ -372,7 +372,11 @@ def draw_overlay(frame: np.ndarray, fit: Fit, setup: LadderSetup) -> np.ndarray:
         cv2.polylines(out, [c.astype(np.int32)], True, col, th, cv2.LINE_AA)
         cv2.putText(out, f"ID {i}", tuple(int(v) for v in c[0] + np.array([0, -6 * scale])), cv2.FONT_HERSHEY_SIMPLEX,
                     0.6 * scale, col, th, cv2.LINE_AA)
-    if fit.H_mm_to_img is not None:
+    if fit.H_mm_to_img is not None and not fit.ok:
+        # a fit that does not hold (markers measured wrongly) would draw the rungs skewed across the picture; say so instead
+        cv2.putText(out, "A markerek bemert helye nem egyezik: a fokok nem rajzolhatok", (int(20 * scale), int(40 * scale)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.8 * scale, (80, 80, 230), th, cv2.LINE_AA)
+    elif fit.H_mm_to_img is not None:
         rungs = setup.model.get("rungs", [])
         length = float(setup.model.get("metadata", {}).get("length_mm", 530.0))
 
