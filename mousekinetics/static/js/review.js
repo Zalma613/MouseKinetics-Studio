@@ -197,6 +197,7 @@ function reviewEvents() {
 }
 
 function reviewSpan() {
+  if (!rv.cur) return 60; // nothing loaded yet (the pose loop can run before the subject arrives)
   const ts = [...reviewEvents().map((e) => e.t), ...rv.cur.runs.flatMap((r) => [r.start, r.end]), ...rv.added.map((a) => a.t)];
   const dur = rv.duration || (ts.length ? Math.max(...ts) + 5 : 60);
   return Math.max(dur, 1);
