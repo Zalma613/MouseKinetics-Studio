@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.66
+- **A failed video no longer inherits the source record of an older result (`inventory.py`, `jobs.py`)**: the engine goes on when one video of a batch fails, so the batch still ends well. The source record (`forras.json`) was written for every video of the batch, so an older result left in the same slot got the new video's fingerprint and showed as *Analysed*, the very mistake v1.10.54 was made to catch. Now a record is written only into result folders the run wrote into; the others keep their old record and show *Result of another video*
+
 ## v1.10.65
 - **Statistics and export warn about results of unknown source (`inventory.py`, `api/stats.py`, `api/export.py`, Statistics and Export pages)**: when some results were imported (no record of the video they came from) or were made from a different file than the one in the list, the Statistics and Export pages now show a notice with the counts and a link to the Analysis step, because the calculation uses these results anyway
 - **Calibration clips leave the recordings folder (`inventory.py`, `api/videos.py`)**: marking files as *not an animal recording* now moves those in the project's recordings folder to `kalibracio/felvetelek` (names kept, nothing overwritten); files in other folders are only marked and stay where they are
