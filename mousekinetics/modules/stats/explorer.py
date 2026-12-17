@@ -175,17 +175,27 @@ def _why_test(sc_stats: Any, samples: list[list[float]], stat_mode: str, use_par
             else f"Shapiro-Wilk p = {shown}: not normal, rank-based test")
 
 
+MIN_GROUP_N = 3  # smallest group that takes part in a test (set in the Statistics page)
+
+
 def _between_test(
     sc_stats: Any,
     groups: list[str],
     vals_by_group: dict[str, list[float]],
     stat_mode: str,
+    min_n: int = MIN_GROUP_N,
 ) -> Optional[dict[str, Any]]:
     if sc_stats is None or len(groups) < 2:
         return None
-    active_groups = [g for g in groups if len(vals_by_group.get(g) or []) >= 2]
+    # groups below the minimum size are left out of the test, and the result says which and why
+    excluded = {g: len(vals_by_group.get(g) or []) for g in groups
+                if 0 < len(vals_by_group.get(g) or []) < max(2, min_n)}
+    active_groups = [g for g in groups if len(vals_by_group.get(g) or []) >= max(2, min_n)]
     if len(active_groups) < 2:
-        return None
+        if not excluded:
+            return None
+        return {"skipped": True, "p_value": None, "excluded": excluded, "min_n": max(2, min_n),
+                "reason": "kevés adat: n=" + ", ".join(str(n) for n in excluded.values())}
     active_vals = [vals_by_group[g] for g in active_groups]
     if stat_mode == "parametric":
         use_param = True
@@ -243,6 +253,8 @@ def _between_test(
             "eta_sq": eta_squared(active_vals) if len(active_groups) > 2 else None,
             "parametric": bool(use_param),
             "why": _why_test(sc_stats, active_vals, stat_mode, use_param),
+            "excluded": excluded,
+            "min_n": max(2, min_n),
         }
     except (ValueError, RuntimeError):
         return None
@@ -258,6 +270,16 @@ def apply_fdr(bucket: list[dict[str, Any]]) -> None:
             item["sig_p"] = rex._sig_stars(float(item["p_value"]))
             item["sig_fdr"] = item.get("Significance", "")
             item["sig"] = item["sig_fdr"]
+
+
+def _excluded_note(test: dict[str, Any], group: str = "") -> str:
+    """Why a test is missing or lacks groups: groups below the minimum size stay out of it."""
+    if test.get("skipped"):
+        return str(test.get("reason", ""))
+    ex = test.get("excluded") or {}
+    if not ex:
+        return ""
+    return "kevés adat, a próbából kimaradt: " + ", ".join(f"{g} (n={n})" for g, n in ex.items())
 
 
 def group_change_pct(deltas: list[float], baselines: list[float]) -> Optional[float]:
@@ -403,6 +425,7 @@ def explore(
     stat_test: str = "auto",
     baseline: str = "",
     compare: str = "",
+    min_group_n: int = MIN_GROUP_N,
 ) -> dict[str, Any]:
     """Compute instant across-group & within-group change summary across all available data."""
     sessions_info = [{"key": s.key, "name": s.name, "date": s.date} for s in p.sessions]
@@ -544,10 +567,10 @@ def explore(
                 g: [ar["values"][sn] for ar in anim_rows if ar["group"] == g and ar["values"][sn] is not None]
                 for g in groups_present
             }
-            bt = _between_test(sc_stats, groups_present, v_by_g, stat_test)
+            bt = _between_test(sc_stats, groups_present, v_by_g, stat_test, min_group_n)
             if bt is not None:
                 between_tests[sn] = bt
-                if sn == eff_comp:
+                if sn == eff_comp and bt.get("p_value") is not None:
                     fdr_between_comp.append(bt)
 
         if eff_base != eff_comp:
@@ -559,7 +582,9 @@ def explore(
                     and ar["values"][eff_base] is not None
                     and ar["values"][eff_comp] is not None
                 ]
-                ct = _paired_test(sc_stats, pairs, stat_test)
+                ct = _paired_test(sc_stats, pairs, stat_test) if len(pairs) >= max(2, min_group_n) else None
+                if ct is None and 0 < len(pairs) < max(2, min_group_n):
+                    change_tests[g] = {"skipped": True, "p_value": None, "n": len(pairs), "reason": f"kevés adat: n={len(pairs)}"}
                 if ct is not None:
                     ds = delta_summary[g]
                     ct["mean_delta"] = ds["mean"]
@@ -571,8 +596,8 @@ def explore(
                 g: [ar["delta"] for ar in anim_rows if ar["group"] == g and ar["delta"] is not None]
                 for g in groups_present
             }
-            dbt = _between_test(sc_stats, groups_present, d_by_g, stat_test)
-            if dbt is not None:
+            dbt = _between_test(sc_stats, groups_present, d_by_g, stat_test, min_group_n)
+            if dbt is not None and dbt.get("p_value") is not None:
                 fdr_delta_between.append(dbt)
         else:
             dbt = None
@@ -625,14 +650,17 @@ def explore(
                 "change_q": ct.get("q_FDR"),
                 "change_sig": ct.get("sig", ""),
                 "change_method": ct.get("method", ""),
+                "change_reason": ct.get("reason", ""),
                 "between_p": b_comp.get("p_value"),
                 "between_q": b_comp.get("q_FDR"),
                 "between_sig": b_comp.get("sig", ""),
                 "between_method": b_comp.get("method", ""),
+                "between_reason": _excluded_note(b_comp, g),
                 "delta_between_p": d_btw.get("p_value"),
                 "delta_between_q": d_btw.get("q_FDR"),
                 "delta_between_sig": d_btw.get("sig", ""),
                 "delta_between_method": d_btw.get("method", ""),
+                "delta_between_reason": _excluded_note(d_btw, g),
             })
 
     return {
@@ -645,6 +673,9 @@ def explore(
         "groups": groups_present,
         "stat_test": stat_test,
         "has_scipy": has_scipy,
+        "min_group_n": max(2, min_group_n),
+        "baseline_missing": bool(measures_out) and eff_base != eff_comp and not any(
+            ar["values"].get(eff_base) is not None for m in measures_out for ar in m["animals"]),
         "measures": measures_out,
         "overview_rows": overview_rows,
     }

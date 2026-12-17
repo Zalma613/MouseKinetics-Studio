@@ -426,8 +426,25 @@ class TestChartBuilderStats(unittest.TestCase):
         if sc_stats is None:
             self.skipTest("scipy not installed")
         self.assertIsNone(exp._between_test(sc_stats, ["A"], {"A": [1.0, 2.0]}, "auto"))
-        # a group with a single animal drops out, leaving only one
-        self.assertIsNone(exp._between_test(sc_stats, ["A", "B"], {"A": [1.0, 2.0], "B": [3.0]}, "auto"))
+        # a group with a single animal drops out, leaving only one: no p, and the result says why
+        one = exp._between_test(sc_stats, ["A", "B"], {"A": [1.0, 2.0], "B": [3.0]}, "auto", 2)
+        assert one is not None
+        self.assertIsNone(one["p_value"])
+        self.assertEqual(one["excluded"], {"B": 1})
+
+    @unittest.skipIf(sc_stats is None, "scipy not installed")
+    def test_small_groups_are_left_out_and_reported(self) -> None:
+        vals = {"A": [1.0, 1.2], "B": [2.0, 2.2], "C": [1.0, 1.1, 1.3, 1.2, 1.4]}
+        r = exp._between_test(sc_stats, ["A", "B", "C"], vals, "nonparametric")  # default minimum is 3
+        assert r is not None and r["p_value"] is None
+        self.assertEqual(r["excluded"], {"A": 2, "B": 2})
+        self.assertIn("kevés adat", r["reason"])
+        vals["B"] = [2.0, 2.2, 2.4, 2.1]
+        r2 = exp._between_test(sc_stats, ["A", "B", "C"], vals, "nonparametric")
+        assert r2 is not None
+        self.assertIsNotNone(r2["p_value"])
+        self.assertEqual(r2["excluded"], {"A": 2})  # A stays out of the test and the result lists it
+        self.assertEqual(exp._between_test(sc_stats, ["A", "B"], {"A": [1.0], "B": [2.0, 3.0, 4.0]}, "auto")["p_value"], None)
 
     @unittest.skipIf(sc_stats is None, "scipy not installed")
     def test_between_test_two_and_three_groups(self) -> None:
@@ -456,7 +473,7 @@ class TestChartBuilderStats(unittest.TestCase):
         assert kw is not None
         self.assertEqual(kw["method"], "Kruskal-Wallis")
 
-        same = exp._between_test(sc_stats, ["A", "B"], {"A": [2.0, 2.0], "B": [2.0, 2.0]}, "parametric")
+        same = exp._between_test(sc_stats, ["A", "B"], {"A": [2.0, 2.0], "B": [2.0, 2.0]}, "parametric", 2)
         assert same is not None
         self.assertEqual(same["p_value"], 1.0)
 
@@ -580,6 +597,44 @@ class TestChartBuilderExplore(unittest.TestCase):
         md = sum(r["delta"] for r in rows) / len(rows)
         self.assertAlmostEqual(m["delta_summary"]["Treat"]["pct_mean"], 100 * md / mb, places=1)
         self.assertEqual(m["delta_summary"]["Treat"]["pct_individual_n"], len(rows))
+
+    def test_explore_leaves_out_small_groups_and_says_so(self) -> None:
+        if sc_stats is None:
+            self.skipTest("scipy not installed")
+        d = exp.explore(self.p, stat_test="parametric", min_group_n=5)  # both groups have only 4 animals
+        m = self._faults_measure(d)
+        bt = m["between_tests"]["t2"]
+        self.assertIsNone(bt["p_value"])
+        self.assertEqual(set(bt["excluded"]), {"Ctrl", "Treat"})
+        self.assertTrue(all(ct.get("skipped") for ct in m["change_tests"].values()))
+        ov = [r for r in d["overview_rows"] if r["measure_id"] == "Mancs_Labhiba_Db"]
+        self.assertIn("kevés adat", ov[0]["between_reason"])
+        self.assertEqual(d["min_group_n"], 5)
+        self.assertFalse(d["baseline_missing"])
+        # the default minimum (3) lets the same project through
+        ok = exp.explore(self.p, stat_test="parametric")
+        self.assertIsNotNone(self._faults_measure(ok)["between_tests"]["t2"]["p_value"])
+
+    def test_mixed_model_time_by_group(self) -> None:
+        try:
+            import statsmodels  # noqa: F401, PLC0415
+        except ImportError:
+            self.skipTest("statsmodels not installed")
+        from mousekinetics.modules.stats import factorial  # noqa: PLC0415
+
+        res = factorial.fit(self.p, ["Csoport"])
+        self.assertTrue(res["ready"])
+        m = next(x for x in res["measures"] if x["measure_id"] == "Mancs_Labhiba_Db")
+        terms = {t["term"]: t for t in m["terms"]}
+        self.assertIn("time × Csoport", terms)
+        self.assertLess(terms["time × Csoport"]["p_value"], 0.01)  # the treated group falls, the other does not
+        self.assertIn("q_FDR", terms["time × Csoport"])
+        self.assertEqual(m["n_animals"], 8)
+
+    def test_mixed_model_needs_a_factor(self) -> None:
+        from mousekinetics.modules.stats import factorial  # noqa: PLC0415
+
+        self.assertEqual(factorial.fit(self.p, [])["reason"], "no_factor")
 
     def test_stars_follow_fdr_q_not_raw_p(self) -> None:
         # one test with p=0.011 among many others: q is far above 0.05

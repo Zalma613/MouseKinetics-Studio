@@ -192,8 +192,14 @@ function _qStars(q) {
   return qv < 0.001 ? "***" : qv < 0.01 ? "**" : qv < 0.05 ? "*" : "";
 }
 
-function _sigBadge(p, q, method) {
-  if (p === null || p === undefined || !Number.isFinite(Number(p))) return el("span", { className: "dim", textContent: "–" });
+function _hasP(t) {
+  return t && t.p_value !== null && t.p_value !== undefined && Number.isFinite(Number(t.p_value));
+}
+
+function _sigBadge(p, q, method, reason = "") {
+  if (p === null || p === undefined || !Number.isFinite(Number(p))) {
+    return el("span", { className: "dim", textContent: reason ? "kevés adat" : "–", title: reason });
+  }
   const hasQ = q !== null && q !== undefined && q !== "" && Number.isFinite(Number(q));
   const star = _qStars(q);
   const main = hasQ ? `q=${fmtP(q)}${star ? " " + star : ""}` : `p=${fmtP(p)}`;
@@ -277,6 +283,50 @@ function _studentTPValue(r, n) {
   return Math.max(0, Math.min(1, x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b));
 }
 
+async function runMixedModel() {
+  const f1 = ($("selExpGroupCol") && $("selExpGroupCol").value) || "Csoport";
+  const f2 = ($("selMdlFactor2") && $("selMdlFactor2").value) || "";
+  const base = ($("selExpBase") && $("selExpBase").value) || "";
+  const comp = ($("selExpComp") && $("selExpComp").value) || "";
+  const useRev = $("chkStatReview") ? $("chkStatReview").checked : true;
+  const note = $("mdlNote");
+  const tb = $("tblMixedModel").tBodies[0];
+  tb.innerHTML = "";
+  note.textContent = "Számolás…";
+  try {
+    const factors = [f1, f2].filter(Boolean).join(",");
+    const r = await api(`/api/stats/model?factors=${encodeURIComponent(factors)}&use_review=${useRev ? 1 : 0}&baseline=${encodeURIComponent(base)}&compare=${encodeURIComponent(comp)}`);
+    const d = await r.json();
+    if (!d.ready) {
+      note.textContent = d.reason === "no_statsmodels" ? "A kevert modellhez a statsmodels csomag kell (Elemzés → csomagok)." : "Nincs elég adat a modellhez.";
+      return;
+    }
+    let sig = 0;
+    for (const m of d.measures) {
+      if (m.error) {
+        const tr = el("tr");
+        tr.append(el("td", { textContent: m.label }), el("td", { colSpan: 5, className: "dim", textContent: "nincs elég adat vagy a modell nem illeszkedett" }));
+        tb.appendChild(tr);
+        continue;
+      }
+      for (const t of m.terms) {
+        const tr = el("tr");
+        tr.append(el("td", { textContent: m.label }), el("td", { textContent: t.term === "time" ? "idő" : t.term.replace("time", "idő") }),
+          el("td", { className: "mono", textContent: String(t.chi2) }), el("td", { className: "mono", textContent: String(t.df) }),
+          el("td", { className: "mono", textContent: fmtP(t.p_value) }));
+        const tdq = el("td");
+        tdq.appendChild(_sigBadge(t.p_value, t.q_FDR, "Wald"));
+        tr.appendChild(tdq);
+        if (t.q_FDR !== null && t.q_FDR !== undefined && t.q_FDR < 0.05) sig++;
+        tb.appendChild(tr);
+      }
+    }
+    note.textContent = `Modell: ${d.formula}. Szignifikáns tag (q < 0,05): ${sig}.`;
+  } catch (_) {
+    note.textContent = "A modell nem futott le.";
+  }
+}
+
 async function loadStatExplorer() {
   if (!$("secStatExplorer")) return;
   const useRev = $("chkStatReview") ? $("chkStatReview").checked : true;
@@ -284,7 +334,8 @@ async function loadStatExplorer() {
   const stest = ($("selExpStatTest") && $("selExpStatTest").value) || "auto";
   const base = ($("selExpBase") && $("selExpBase").value) || "";
   const comp = ($("selExpComp") && $("selExpComp").value) || "";
-  const qs = `use_review=${useRev ? 1 : 0}&group_col=${encodeURIComponent(gcol)}&stat_test=${encodeURIComponent(stest)}&baseline=${encodeURIComponent(base)}&compare=${encodeURIComponent(comp)}`;
+  const minN = ($("selExpMinN") && $("selExpMinN").value) || "3";
+  const qs = `min_group_n=${encodeURIComponent(minN)}&use_review=${useRev ? 1 : 0}&group_col=${encodeURIComponent(gcol)}&stat_test=${encodeURIComponent(stest)}&baseline=${encodeURIComponent(base)}&compare=${encodeURIComponent(comp)}`;
   if ($("lnkExpCsv")) $("lnkExpCsv").href = `/api/stats/explore.csv?${qs}`;
   showSkeleton($("tblExpAll"), 4, 5);
   try {
@@ -377,6 +428,11 @@ function renderStatExplorer() {
   if ($("selExpGroupCol")) {
     fillSelect($("selExpGroupCol"), cols.length ? cols.map((c) => ({ value: c.name, label: c.name })) : [{ value: "", label: "Mind" }]);
     if (d.group_col && cols.some((c) => c.name === d.group_col)) $("selExpGroupCol").value = d.group_col;
+    if ($("selMdlFactor2")) {
+      const keep = $("selMdlFactor2").value;
+      fillSelect($("selMdlFactor2"), [{ value: "", label: "–" }, ...cols.map((c) => ({ value: c.name, label: c.name }))]);
+      $("selMdlFactor2").value = keep;
+    }
   }
   const sOpts = (d.sessions || []).map((s) => ({ value: s.name, label: s.name }));
   if ($("selExpBase")) {
@@ -422,7 +478,7 @@ function renderStatExplorer() {
           tr.appendChild(el("td", { className: "mono", textContent: txt }));
         }
         const tdP = el("td");
-        if (gi === 0) tdP.appendChild(_sigBadge(bLast.p_value, bLast.q_FDR, bLast.method));
+        if (gi === 0) tdP.appendChild(_sigBadge(bLast.p_value, bLast.q_FDR, bLast.method, bLast.reason));
         tr.appendChild(tdP);
         tr.addEventListener("click", () => selectExplorerMeasure(m.id));
         tbody.appendChild(tr);
@@ -436,6 +492,11 @@ function renderStatExplorer() {
     thead.appendChild(hr);
     const seenRow = new Set();
     const allRows = d.overview_rows || [];
+    const bn = $("expBaselineNote");
+    if (bn) {
+      bn.classList.toggle("hidden", !d.baseline_missing);
+      bn.textContent = d.baseline_missing ? `Az „Előtte” alkalomhoz (${d.baseline}) még nincs elemzett adat, ezért a változás nem számolható.` : "";
+    }
     const onlyChanged = !$("chkExpOnlyChanged") || $("chkExpOnlyChanged").checked;
     const changedIds = new Set(allRows.filter(_rowChanged).map((r) => r.measure_id));
     const rows = onlyChanged && changedIds.size ? allRows.filter((r) => changedIds.has(r.measure_id)) : allRows;
@@ -459,13 +520,13 @@ function renderStatExplorer() {
       const tdD = el("td", { className: `mono ${r.delta_mean > 0 ? "delta-up" : r.delta_mean < 0 ? "delta-down" : ""}`, textContent: _fmtDelta(r.delta_mean, r.delta_pct) });
       tr.appendChild(tdD);
       const tdCp = el("td");
-      tdCp.appendChild(_sigBadge(r.change_p, r.change_q, r.change_method));
+      tdCp.appendChild(_sigBadge(r.change_p, r.change_q, r.change_method, r.change_reason));
       tr.appendChild(tdCp);
       const tdBp = el("td");
-      if (firstOfM) tdBp.appendChild(_sigBadge(r.between_p, r.between_q, r.between_method));
+      if (firstOfM) tdBp.appendChild(_sigBadge(r.between_p, r.between_q, r.between_method, r.between_reason));
       tr.appendChild(tdBp);
       const tdDp = el("td");
-      if (firstOfM) tdDp.appendChild(_sigBadge(r.delta_between_p, r.delta_between_q, r.delta_between_method));
+      if (firstOfM) tdDp.appendChild(_sigBadge(r.delta_between_p, r.delta_between_q, r.delta_between_method, r.delta_between_reason));
       tr.appendChild(tdDp);
       const methods = [r.change_method, firstOfM ? r.between_method : ""].filter(Boolean).join(" / ");
       tr.appendChild(el("td", { className: "dim", textContent: methods || "–" }));
@@ -690,7 +751,7 @@ function _buildChartSvg(forExport = false) {
         }
       });
       const bt = (m.between_tests || {})[sn];
-      if (showSig && bt && xCenters.length >= 2) {
+      if (showSig && bt && _hasP(bt) && xCenters.length >= 2) {
         const yB = Math.max(pad.t + 12, topMost - 16);
         const pTxt = `p=${bt.p_value < 0.001 ? "<0.001" : bt.p_value.toFixed(3)} ${bt.sig}`;
         drawBracket(xCenters[0], xCenters[xCenters.length - 1], yB, pTxt);
@@ -730,7 +791,7 @@ function _buildChartSvg(forExport = false) {
     if (showSig) {
       activeS.forEach((sn, si) => {
         const bt = (m.between_tests || {})[sn];
-        if (!bt) return;
+        if (!bt || !_hasP(bt)) return;
         const pTxt = bt.sig !== "ns" ? bt.sig : `p=${bt.p_value.toFixed(2)}`;
         out.push(`<text x="${xAt(si).toFixed(1)}" y="${pad.t + 14}" fill="${fg}" font-size="11" font-weight="600" text-anchor="middle">${_escSvg(pTxt)}</text>`);
         note += `${sn}: ${bt.method} p=${bt.p_value.toFixed(4)} (${bt.sig})${effectNote(bt)} · `;
@@ -763,7 +824,7 @@ function _buildChartSvg(forExport = false) {
         out.push(`<circle cx="${xR.toFixed(1)}" cy="${ym1.toFixed(1)}" r="4.8" fill="${col}" stroke="${fg}" stroke-width="1.5"/>`);
       }
       const ct = (m.change_tests || {})[g];
-      if (showSig && ct) {
+      if (showSig && ct && _hasP(ct)) {
         const pTxt = `${ct.p_value < 0.001 ? "p<0.001" : `p=${ct.p_value.toFixed(3)}`} ${ct.sig}`;
         out.push(`<text x="${((xL + xR) / 2).toFixed(1)}" y="${pad.t + 14}" fill="${fg}" font-size="11" font-weight="600" text-anchor="middle">${_escSvg(pTxt)}</text>`);
         note += `${g}: ${ct.method} ${pTxt}${effectNote(ct)} · `;
@@ -802,7 +863,7 @@ function _buildChartSvg(forExport = false) {
       }
     });
     const dbt = m.delta_between_test;
-    if (showSig && dbt && xCenters.length >= 2) {
+    if (showSig && dbt && _hasP(dbt) && xCenters.length >= 2) {
       const yB = Math.max(pad.t + 12, topMost - 16);
       const pTxt = `Δ ${dbt.p_value < 0.001 ? "p<0.001" : `p=${dbt.p_value.toFixed(3)}`} ${dbt.sig}`;
       drawBracket(xCenters[0], xCenters[xCenters.length - 1], yB, pTxt);
@@ -1175,11 +1236,12 @@ function bindStats() {
   if ($("chkStatReview")) $("chkStatReview").addEventListener("change", () => { loadRungProfile(); loadStatExplorer(); });
   if ($("selRungMetric")) $("selRungMetric").addEventListener("change", () => sx.rungProfile && renderRungProfile(sx.rungProfile));
   if ($("btnRungRefresh")) $("btnRungRefresh").addEventListener("click", loadRungProfile);
-  for (const id of ["selExpGroupCol", "selExpBase", "selExpComp", "selExpStatTest"]) {
+  for (const id of ["selExpGroupCol", "selExpBase", "selExpComp", "selExpStatTest", "selExpMinN"]) {
     if ($(id)) $(id).addEventListener("change", loadStatExplorer);
   }
   if ($("selExpView")) $("selExpView").addEventListener("change", renderStatExplorer);
   if ($("btnExpRefresh")) $("btnExpRefresh").addEventListener("click", loadStatExplorer);
+  if ($("btnMixedModel")) $("btnMixedModel").addEventListener("click", runMixedModel);
   for (const id of ["selChartMeasure", "selChartMeasureX", "selChartType", "selChartErr", "inpChartTitle", "chkChartPoints", "chkChartSig"]) {
     if ($(id)) $(id).addEventListener("change", () => {
       if (id === "selChartMeasure") exp.measureId = $("selChartMeasure").value;
