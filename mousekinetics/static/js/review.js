@@ -76,6 +76,7 @@ const fmtT = (t) => `${Number(t).toFixed(2).replace(".", ",")} s`;
 
 async function loadReviewSubjects() {
   loadAgreement();
+  loadValidationSample();
   showSkeleton($("tblRevSubjects"));
   try {
     const { subjects } = await (await api("/api/review/subjects")).json();
@@ -127,7 +128,7 @@ function renderReviewSubjects() {
       tdQ.appendChild(el("span", { className: `q-badge q-${level}`, textContent: String(x.quality) }));
     } else tdQ.textContent = "–";
     const why = (x.quality_reasons || []).join("; ");
-    tdQ.title = why || "Nincs ismert gond.";
+    tdQ.title = x.quality === null || x.quality === undefined ? (why || "Nincs adat") : (why || "Nincs ismert gond.");
     tr.appendChild(tdQ);
     const open = () => openReview(x.folder);
     tr.addEventListener("click", open);
@@ -138,10 +139,15 @@ function renderReviewSubjects() {
   $("tblRevSubjects").closest(".table-wrap").classList.toggle("hidden", !rv.subjects.length);
 }
 
-async function openReview(folder) {
+async function openReview(folder, validation = false) {
   try {
-    const d = await (await api(`/api/review/subject?folder=${encodeURIComponent(folder)}`)).json();
+    const url = validation ? "/api/review/validation/subject" : "/api/review/subject";
+    const d = await (await api(`${url}?folder=${encodeURIComponent(folder)}`)).json();
     rv.cur = d;
+    if ($("lblValComplete")) {
+      $("lblValComplete").classList.toggle("hidden", !d.validation);
+      $("chkValComplete").checked = !!d.complete;
+    }
     rv.decisions = { ...d.decisions };
     rv.added = d.added.map((a) => ({ ...a }));
     rv.types = { ...(d.types || {}) };
@@ -823,12 +829,16 @@ const saveReview = debounce(async () => {
   delete badge.dataset.state;
   const reviewer = $("inpReviewer").value.trim();
   try {
-    const d = await (await api("/api/review/subject", {
+    const validation = !!rv.cur.validation;
+    const d = await (await api(validation ? "/api/review/validation/subject" : "/api/review/subject", {
       method: "PUT",
-      body: JSON.stringify({ folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer, blind: rv.blind }),
+      body: JSON.stringify(validation
+        ? { folder: rv.cur.folder, marks: rv.added, complete: $("chkValComplete").checked, reviewer }
+        : { folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer, blind: rv.blind }),
     })).json();
+    if (validation) loadValidationSample();
     const row = rv.subjects.find((x) => x.folder === d.folder);
-    if (row) Object.assign(row, d.summary);
+    if (row && !validation) Object.assign(row, d.summary);
     renderReviewSubjects();
     badge.textContent = "Mentve";
     badge.dataset.state = "saved";
@@ -1056,4 +1066,58 @@ async function loadAgreement() {
       tbody.appendChild(tr);
     }
   } catch (_) { /* optional card */ }
+}
+
+
+/* Validation sample: random recordings scored without the detector's events, then compared with it. */
+const pctTxt = (v) => (v === null || v === undefined ? "–" : `${Math.round(v * 100)}%`);
+const ciTxt = (v, ci) => (v === null || v === undefined ? "–" : `${pctTxt(v)}${ci ? ` (${pctTxt(ci[0])}–${pctTxt(ci[1])})` : ""}`);
+
+async function loadValidationSample() {
+  if (!$("secValSample")) return;
+  try {
+    const d = await (await api("/api/review/validation/sample")).json();
+    const tbody = $("tblValSample").tBodies[0];
+    tbody.innerHTML = "";
+    const done = d.items.filter((x) => x.complete).length;
+    $("valSummary").textContent = d.drawn ? `${done}/${d.items.length} pontozva · mag ${d.seed}` : "még nincs kisorsolva";
+    for (const it of d.items) {
+      const tr = el("tr");
+      for (const text of [it.animal, sessionLabel(it.session), it.group, String(it.marks), it.complete ? "kész" : "vár"]) {
+        tr.appendChild(el("td", { textContent: text }));
+      }
+      const td = el("td");
+      const b = el("button", { type: "button", className: "btn btn-quiet", textContent: "Pontozás" });
+      b.addEventListener("click", () => openReview(it.folder, true));
+      td.appendChild(b);
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+    const rep = await (await api("/api/review/validation")).json();
+    const smp = rep.sample;
+    if (smp && smp.scored_recordings) {
+      const o = smp.overall.all;
+      $("valReport").textContent = `Szenzitivitás ${ciTxt(o.sensitivity, o.sensitivity_ci)} · precizitás ${ciTxt(o.precision, o.precision_ci)} (95% CI) · ${smp.scored_recordings} felvétel, ${o.tp + o.fn} kézi jelölés`;
+    } else {
+      $("valReport").textContent = "";
+    }
+  } catch (_) { /* optional card */ }
+}
+
+function bindValidationSample() {
+  if ($("btnValDraw")) {
+    $("btnValDraw").addEventListener("click", async () => {
+      const seed = $("inpValSeed").value.trim();
+      const body = { share: Number($("selValShare").value), who: ($("inpReviewer") && $("inpReviewer").value.trim()) || "" };
+      if (seed) body.seed = Number(seed);
+      try {
+        await api("/api/review/validation/sample", { method: "POST", body: JSON.stringify(body) });
+        setStatus("stValSample", "Kisorsolva.", "ok");
+        loadValidationSample();
+      } catch (err) {
+        setStatus("stValSample", err.message, "error");
+      }
+    });
+  }
+  if ($("chkValComplete")) $("chkValComplete").addEventListener("change", () => saveReview());
 }

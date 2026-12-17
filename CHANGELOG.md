@@ -2,8 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.77
+## v1.10.79
 - **Older loose name matches need confirming again (`inventory.py`, `api/videos.py`)**: videos that earlier versions "recognised" from the file name alone (no per-field source, never confirmed) stayed identified without any question, so a wrong match could be analysed under the wrong animal. When a project is opened, these entries are changed once into suggestions (*Suggested*, to be confirmed on the Analysis page); identifications from a QR card, entered by hand or confirmed stay as they are. The change is written to the audit log (`azonositas_migracio`). Confirming a suggestion now marks all its fields as confirmed
+
+## v1.10.78
+- **Validation sample: random recordings scored blind, then compared with the detector (`review/validation_sample.py`, Review page, `/api/review/validation/sample`)**: reviewing what the detector found makes the reviewer see only its candidates, so missed faults are under-counted and sensitivity looks too good. A new *Validation sample* card draws at random, per session and group, at least 10 % of the ladder recordings (fixed seed, repeatable, written to the audit log). A sampled recording opens with an empty timeline: no detector events, decisions or AI verdicts, only the reviewer's own marks, and a *Watched it all* box that makes a recording with no marked fault count as a real zero. The marks are matched to the detector's events in a ±0.3 s window with the same limb. The report keeps the blind sample apart from the ordinary reviewing (sensitivity and precision with 95 % intervals), a sampled recording is judged only by its blind scoring, and the Statistics quality check uses the sample when there is one
+
+## v1.10.77
+- **The Review score is a data-quality score, and shows no number without a body position (`review/quality.py`, Review page)**: the column called *Reliability* was a fixed deduction (every recording without a marker calibration showed exactly 85) with nothing behind it that links it to the real error rate, and computing the body position could only lower it. It is renamed *Data quality score*, its tooltip says it is not the detector's reliability (the validation report measures that) and lists the deductions, and while no body position has been computed it shows a dash instead of a number
 
 ## v1.10.76
 - **Small unreadable video files are broken recordings (`modules/analysis/clipcheck.py`)**: a file under 30 MB that cannot be opened, or has no frames (a cut-off transfer, a stub), used to pass the short-clip check and could be analysed. It now shows as *Faulty / short recording* with the reason, and stays out of the analysis; files of 30 MB and above are still not opened, to keep long lists quick

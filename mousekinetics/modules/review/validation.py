@@ -26,6 +26,7 @@ from typing import Any, Optional
 
 from ...core.animals import included
 from ...core.project import Project
+from . import validation_sample
 from .review import load_decisions, load_events, subjects
 
 TARGET_SHARE = 0.10  # at least this share of the recordings of a session should be scored by hand
@@ -69,28 +70,7 @@ def _metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def compute(p: Project, test: str = "letra") -> dict[str, Any]:
-    _, arows = p.animals()
-    group_of = {str(r.get("Egyed_ID", "")).strip().upper(): (r.get("Csoport") or "").strip() or "Egyéb"
-                for r in included(arows)}
-    totals: dict[str, int] = {}
-    scored: list[dict[str, Any]] = []
-    for s in subjects(p):
-        if s["test"] != test or s["kind"] != "letra":
-            continue
-        totals[s["session"]] = totals.get(s["session"], 0) + 1
-        dec = load_decisions(Path(s["folder"]))
-        if s["open"] or not (s["found"] or s["added"]):
-            continue  # not finished, or nothing to compare
-        ev = load_events(Path(s["folder"]))
-        ids = {e["id"] for e in ev["events"]}
-        tp = sum(1 for i in ids if dec["decisions"].get(i) == "ok")
-        fp = sum(1 for i in ids if dec["decisions"].get(i) == "no")
-        scored.append({
-            "animal": s["animal"], "session": s["session"], "group": group_of.get(str(s["animal"]).upper(), "Egyéb"),
-            "blind": bool(dec.get("blind")), "tp": tp, "fp": fp, "fn": len(dec["added"]),
-        })
-
+def _report(scored: list[dict[str, Any]], totals: dict[str, int]) -> dict[str, Any]:
     def bucket(rows: list[dict[str, Any]]) -> dict[str, Any]:
         return {"all": _metrics(rows), "blind": _metrics([r for r in rows if r["blind"]])}
 
@@ -106,9 +86,44 @@ def compute(p: Project, test: str = "letra") -> dict[str, Any]:
     by_group = [{"group": g, **bucket([r for r in scored if r["group"] == g])} for g in groups]
     by_cell = [{"session": ss, "group": g, **bucket([r for r in scored if r["session"] == ss and r["group"] == g])}
                for ss in sessions for g in groups if any(r["session"] == ss and r["group"] == g for r in scored)]
-    return {"test": test, "target_share": TARGET_SHARE, "scored_recordings": len(scored),
-            "blind_recordings": sum(1 for r in scored if r["blind"]),
+    return {"scored_recordings": len(scored), "blind_recordings": sum(1 for r in scored if r["blind"]),
             "overall": bucket(scored), "by_session": by_session, "by_group": by_group, "by_session_group": by_cell}
+
+
+def compute(p: Project, test: str = "letra") -> dict[str, Any]:
+    """Two separate reports: the random validation sample (scored blind, the one to trust) and the other reviewing."""
+    _, arows = p.animals()
+    group_of = {str(r.get("Egyed_ID", "")).strip().upper(): (r.get("Csoport") or "").strip() or "Egyéb"
+                for r in included(arows)}
+    sample = validation_sample.load(p)
+    sample_folders = {Path(i["folder"]) for i in (sample or {}).get("items", [])}
+    totals: dict[str, int] = {}
+    scored: list[dict[str, Any]] = []
+    for s in subjects(p):
+        if s["test"] != test or s["kind"] != "letra":
+            continue
+        totals[s["session"]] = totals.get(s["session"], 0) + 1
+        if Path(s["folder"]) in sample_folders:
+            continue  # a sampled recording is judged only by its blind scoring
+        dec = load_decisions(Path(s["folder"]))
+        if s["open"] or not (s["found"] or s["added"]):
+            continue  # not finished, or nothing to compare
+        ev = load_events(Path(s["folder"]))
+        ids = {e["id"] for e in ev["events"]}
+        tp = sum(1 for i in ids if dec["decisions"].get(i) == "ok")
+        fp = sum(1 for i in ids if dec["decisions"].get(i) == "no")
+        scored.append({
+            "animal": s["animal"], "session": s["session"], "group": group_of.get(str(s["animal"]).upper(), "Egyéb"),
+            "blind": bool(dec.get("blind")), "tp": tp, "fp": fp, "fn": len(dec["added"]),
+        })
+    out = {"test": test, "target_share": TARGET_SHARE, **_report(scored, totals), "sample": None}
+    if sample:
+        rows, _drawn = validation_sample.scored_rows(p)
+        out["sample"] = {"seed": sample.get("seed"), "share": sample.get("share"), "drawn": len(sample["items"]),
+                         "window_s": validation_sample.WINDOW_S, **_report(rows, totals),
+                         # scored_share above is the share of ALL recordings of a session that were scored blind
+                         "unscored": len(sample["items"]) - len(rows)}
+    return out
 
 
 def to_csv(report: dict[str, Any]) -> str:

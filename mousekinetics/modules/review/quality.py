@@ -1,5 +1,8 @@
-"""How much to trust the automatic analysis of one recording: a 0–100 score with its reasons, to review the doubtful
-recordings first.
+"""A data-quality score (0–100) with its reasons, to review the recordings with the poorest input first.
+
+It is NOT the detector's reliability: nothing links it to the real error rate (that is what the validation report
+measures). It only counts how good the input of the detection was, and shows no number when the body position has
+not been computed, because without it most of what the score looks at is unknown.
 
 The score starts at 100 and loses points for what makes the automatic events less reliable:
 
@@ -7,7 +10,7 @@ The score starts at 100 and loses points for what makes the automatic events les
   costs up to −20 (the held-out check error is used when it is known);
 - body position (pose): the share of the run frames where the mouse was not found costs up to −40, and the share of
   paw points that were only interpolated across a gap costs up to −30;
-- no body position computed yet: no deduction, but the reason says so (the score is then less informative).
+- no body position computed yet: no score at all (``None``), the reasons say what is missing.
 
 It only reads files the analysis and the review already wrote, and keeps the result until one of them changes.
 """
@@ -96,7 +99,10 @@ def compute(folder: Path) -> dict[str, Any]:
                     score -= min(30.0, interp * 30.0 / 0.4)  # 40 % interpolated = −30
                     reasons.append(f"a mancspontok {_num(interp * 100)} %-a csak kitöltött (becsült)")
     score = max(0.0, min(100.0, score))
-    return {"score": int(round(score)), "reasons": reasons, "pose": bool(frames)}
+    if not frames:
+        # without the body position most of the score would be a guess: show no number
+        return {"score": None, "reasons": reasons, "pose": False}
+    return {"score": int(round(score)), "reasons": reasons, "pose": True}
 
 
 def subject_quality(folder: Path) -> dict[str, Any]:

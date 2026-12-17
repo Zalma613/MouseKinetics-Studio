@@ -357,8 +357,11 @@ def _check_validation(p: Project) -> dict[str, Any]:
     """Has the ladder detector been checked against manual scoring, session by session?"""
     title = "Létra-detektor validálása"
     rep = validation.compute(p)
-    if not rep["by_session"]:
+    if not rep["by_session"] and not (rep.get("sample") or {}).get("by_session"):
         return _pack("validation", "ok", title, "Nincs létra-eredmény.")
+    smp = rep.get("sample")
+    if smp and smp["scored_recordings"]:
+        rep = {**rep, **{k: smp[k] for k in ("scored_recordings", "by_session")}}  # the blind random sample counts, not the rest
     if not rep["scored_recordings"]:
         return _pack("validation", "warn", title,
                      "Nincs kézzel pontozott felvétel: az automatikus hibaszám még nincs validálva. "

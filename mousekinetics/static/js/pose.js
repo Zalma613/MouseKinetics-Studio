@@ -1153,6 +1153,7 @@ function bindReview() {
   bindPose();
   bindHotpadEndpoint();
   bindThreshold();
+  bindValidationSample();
   $("btnAiVerdict").addEventListener("click", runAiVerdict);
   $("btnLocalTrain").addEventListener("click", trainLocalModel);
   $("btnAiAccept").addEventListener("click", acceptAiVerdicts);
