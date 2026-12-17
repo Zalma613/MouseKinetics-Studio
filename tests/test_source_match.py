@@ -87,3 +87,26 @@ class TestSourceMatch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFailedVideoKeepsItsOldRecord(TestSourceMatch):
+    def test_untouched_result_folder_keeps_its_record(self) -> None:
+        import os  # noqa: PLC0415
+        import time  # noqa: PLC0415
+
+        d = self._results("A1")
+        (d / "tabla.csv").write_text("x", encoding="utf-8")
+        inv.write_sources(self.out, [{"path": str(self.v1), "animal": "A1", "trial": 1}])
+        old = (d / inv.SOURCE_FILE).read_text(encoding="utf-8")
+        past = time.time() - 3600
+        for x in (d, d / "tabla.csv", d / inv.SOURCE_FILE):
+            os.utime(x, (past, past))
+        # a new, different video takes the slot; the engine skipped it (rc 0), so nothing in the folder changed
+        self.v1.write_bytes(b"a newer recording of the same slot")
+        inv.write_sources(self.out, [{"path": str(self.v1), "animal": "A1", "trial": 1}], since=time.time() - 60)
+        self.assertEqual((d / inv.SOURCE_FILE).read_text(encoding="utf-8"), old)
+        self.assertEqual(self._status()[self.v1.name]["status"], "eltérő forrás")
+        # when the run did write into the folder, the record follows the new video
+        (d / "tabla.csv").write_text("y", encoding="utf-8")
+        inv.write_sources(self.out, [{"path": str(self.v1), "animal": "A1", "trial": 1}], since=time.time() - 60)
+        self.assertEqual(self._status()[self.v1.name]["status"], "elemezve")
