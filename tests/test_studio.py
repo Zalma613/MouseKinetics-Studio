@@ -297,7 +297,9 @@ class TestCalibration(unittest.TestCase):
     def test_api_flow(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         client = TestClient(app_mod.app)
         app_mod._STATE["project"] = None
@@ -433,7 +435,9 @@ class TestLauncher(unittest.TestCase):
     def test_network_qr_svg_endpoint(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         with mock.patch("mousekinetics.launcher.detect_lan_ip", return_value="192.168.1.42"):
             res = TestClient(app_mod.app).get("/api/network/qr.svg")
@@ -448,7 +452,9 @@ class TestApi(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.app_mod = app_mod
         self.client = TestClient(app_mod.app)
@@ -634,7 +640,9 @@ class TestRecording(unittest.TestCase):
     def test_api(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         client = TestClient(app_mod.app)
         app_mod._STATE["project"] = None
@@ -925,7 +933,9 @@ class TestAnalysis(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_ana_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
@@ -1102,7 +1112,9 @@ class TestReview(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = self.app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_rev_"))
         app_mod._STATE["project"] = None
@@ -1405,7 +1417,7 @@ print("progress 20/20", flush=True)
     def test_kinematics_batch_ai_and_training(self) -> None:
         import json as _json  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        app_mod = self.app_mod
         from mousekinetics.modules.export import run_export  # noqa: PLC0415
         from mousekinetics.modules.review import kinematics, pose, pose_ai, pose_track, pose_train  # noqa: PLC0415
         from mousekinetics.modules.stats import run_stats  # noqa: PLC0415
@@ -1700,7 +1712,7 @@ print("progress 20/20", flush=True)
         import json as _json  # noqa: PLC0415
         from unittest import mock  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        app_mod = self.app_mod
         from mousekinetics.modules.review import ai_verdict, local_model, review  # noqa: PLC0415
 
         proj = app_mod._STATE["project"]
@@ -1878,7 +1890,9 @@ class TestStats(unittest.TestCase):
 
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_stat_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
@@ -2006,7 +2020,9 @@ class TestJournal(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_jr_"))
         app_mod._STATE["project"] = None
@@ -2134,7 +2150,9 @@ class TestBackup(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_bk_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
@@ -2282,7 +2300,9 @@ class TestDiscoveryMatrixImport(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.app_mod = app_mod
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_dmi_"))
@@ -2514,7 +2534,9 @@ class TestUpdater(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.app_mod = app_mod
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_upd_"))
@@ -2683,7 +2705,9 @@ class TestQualityCheck(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_qc_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings")})
@@ -2784,7 +2808,9 @@ class TestOriginExport(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_orig_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
@@ -2916,7 +2942,9 @@ class TestRungAndHighAcc(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_rh_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
@@ -3098,7 +3126,9 @@ class TestHotpadBeep(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_beep_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
@@ -3329,7 +3359,9 @@ class TestContourAndExplorer(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_exp_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
@@ -3652,7 +3684,9 @@ class TestQualityAndThreshold(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
         from mousekinetics.modules.review import pose  # noqa: PLC0415
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_qt_"))
@@ -3822,7 +3856,9 @@ class TestLensDistortion(unittest.TestCase):
     def test_api(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         app_mod._STATE["project"] = None
         client = TestClient(app_mod.app)

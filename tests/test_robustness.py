@@ -265,7 +265,9 @@ class TestApiErrors(_Tmp):
         super().setUp()
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.app_mod = app_mod
         app_mod._STATE["project"] = None
@@ -441,7 +443,9 @@ class TestPhoneSource(unittest.TestCase):
         import numpy as np
         from fastapi.testclient import TestClient
 
-        from mousekinetics import app as appmod
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        appmod = make_app_module()
 
         ok, buf = cv2.imencode(".jpg", np.full((48, 64, 3), 120, np.uint8))
         client = TestClient(appmod.app)
@@ -497,3 +501,21 @@ class TestPhoneLocalRecording(_Tmp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAppFactory(unittest.TestCase):
+    def test_apps_are_independent_and_import_builds_nothing(self) -> None:
+        import mousekinetics.app as app_module  # noqa: PLC0415
+
+        self.assertFalse(hasattr(app_module, "app"))  # importing the module creates no application
+        a, b = app_module.create_app(), app_module.create_app()
+        self.assertIsNot(a.state.studio.ctx, b.state.studio.ctx)
+        a.state.studio.ctx.state["project"] = object()
+        self.assertIsNone(b.state.studio.ctx.state["project"])
+
+    def test_shutdown_hook_reaches_the_updater(self) -> None:
+        import mousekinetics.app as app_module  # noqa: PLC0415
+
+        hook = mock.Mock()
+        app = app_module.create_app(on_shutdown=hook)
+        self.assertIs(app.state.studio.updater._on_shutdown, hook)

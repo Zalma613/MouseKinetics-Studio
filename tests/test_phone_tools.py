@@ -103,7 +103,9 @@ class TestPhoneOverview(unittest.TestCase):
     def test_overview_lists_state_recordings_and_journal(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         tmp = Path(tempfile.mkdtemp(prefix="mks_ov_"))
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
@@ -133,7 +135,9 @@ class TestPhoneUploadProgress(unittest.TestCase):
     def test_status_lists_running_upload_with_what_the_phone_still_holds(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         tmp = Path(tempfile.mkdtemp(prefix="mks_up_"))
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)

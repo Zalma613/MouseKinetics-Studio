@@ -66,7 +66,9 @@ class TestProfileApi(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.client = TestClient(app_mod.app)
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_prof_api_"))
