@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.64
+- **The application is built by a function (`app.py`, `launcher.py`)**: `create_app()` makes a complete, independent application and returns it (the shared objects are on `app.state.studio`); importing `mousekinetics.app` builds nothing any more. The launcher builds one application for the HTTP and the HTTPS server, and the restart hook for updates is passed in as an argument. The tests make a fresh application each, so they cannot leak state into one another, and the aliases that were kept only for the tests are gone. Nothing changes for the user
+
 ## v1.10.62
 - **Interface tidy-up (Analysis, Main menu, Journal, Settings; `analysis.js`, `nav.js`, `updater.js`, `journal.js`, `review.py`, `styles.css`, `pages/*.html`)**:
   - The video list shows *File, Animal, Test, Session, Trial, Status, Identified* and a new *Warning* column; the animal-table columns (group, dose, extra measurements) are off until ticked in the new *Columns* menu, which remembers the choice, so *Status* no longer slides out of view
