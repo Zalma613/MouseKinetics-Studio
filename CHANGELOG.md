@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.79
+## v1.10.80
 - **Lockable analysis plan (Statistics → Setup)**: the *Lock analysis plan* button freezes the chosen sessions, factors, covariate and review setting with a date and writes the lock to the audit log. A locked plan cannot be edited (unlocking needs a reason and is audited), and a run always uses the locked plan. Every result records whether it was made from the locked plan; the results panel and the first page of the PDF report say so, and flag results that were not as exploratory
+
+## v1.10.79
+- **Older loose name matches need confirming again (`inventory.py`, `api/videos.py`)**: videos that earlier versions "recognised" from the file name alone (no per-field source, never confirmed) stayed identified without any question, so a wrong match could be analysed under the wrong animal. When a project is opened, these entries are changed once into suggestions (*Suggested*, to be confirmed on the Analysis page); identifications from a QR card, entered by hand or confirmed stay as they are. The change is written to the audit log (`azonositas_migracio`). Confirming a suggestion now marks all its fields as confirmed
 
 ## v1.10.78
 - **Validation sample: random recordings scored blind, then compared with the detector (`review/validation_sample.py`, Review page, `/api/review/validation/sample`)**: reviewing what the detector found makes the reviewer see only its candidates, so missed faults are under-counted and sensitivity looks too good. A new *Validation sample* card draws at random, per session and group, at least 10 % of the ladder recordings (fixed seed, repeatable, written to the audit log). A sampled recording opens with an empty timeline: no detector events, decisions or AI verdicts, only the reviewer's own marks, and a *Watched it all* box that makes a recording with no marked fault count as a real zero. The marks are matched to the detector's events in a ±0.3 s window with the same limb. The report keeps the blind sample apart from the ordinary reviewing (sensitivity and precision with 95 % intervals), a sampled recording is judged only by its blind scoring, and the Statistics quality check uses the sample when there is one

@@ -201,6 +201,8 @@ def summary_text(e: dict[str, Any]) -> str:
         return f"{', '.join(d.get('formats', []))} · {d.get('files', 0)} fájl"
     if a == "naplo":
         return f"{d.get('date', '')}: {d.get('cells', 0)} érték"
+    if a == "azonositas_migracio":
+        return f"{d.get('videos', 0)} régi, laza fájlnév-azonosítás javasolt állapotba téve (megerősítés kell)"
     if a == "import":
         who = f" · {d['animal']}" if d.get("animal") else ""
         return f"{d.get('file', '')}{who} ({d.get('matched_by', '')})"
