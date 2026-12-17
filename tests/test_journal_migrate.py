@@ -58,7 +58,7 @@ class TestJournalMigrate(unittest.TestCase):
         self.assertEqual(day["A2"]["szint"], 7.0)
         self.assertEqual(self.client.get("/api/journal/day", params={"date": "2027-02-01"}).json()["values"], {"A1": {"szint": 6.0}})
         # the animal table is untouched
-        self.assertIn("Szint_elso", self.client.get("/api/project").json()["animal_columns"] if "animal_columns" in self.client.get("/api/project").json() else "Szint_elso")
+        self.assertIn("Szint_elso", (self.tmp / "p" / "allatok.csv").read_text(encoding="utf-8"))
 
     def test_a_note_column_is_refused(self) -> None:
         r = self.client.post("/api/journal/migrate", json={"items": [{"column": "Megjegyzes", "quantity": "szint", "date": "2027-01-05"}]})
