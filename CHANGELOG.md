@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.77
+- **The Review score is a data-quality score, and shows no number without a body position (`review/quality.py`, Review page)**: the column called *Reliability* was a fixed deduction (every recording without a marker calibration showed exactly 85) with nothing behind it that links it to the real error rate, and computing the body position could only lower it. It is renamed *Data quality score*, its tooltip says it is not the detector's reliability (the validation report measures that) and lists the deductions, and while no body position has been computed it shows a dash instead of a number
+
 ## v1.10.76
 - **Small unreadable video files are broken recordings (`modules/analysis/clipcheck.py`)**: a file under 30 MB that cannot be opened, or has no frames (a cut-off transfer, a stub), used to pass the short-clip check and could be analysed. It now shows as *Faulty / short recording* with the reason, and stays out of the analysis; files of 30 MB and above are still not opened, to keep long lists quick
 
