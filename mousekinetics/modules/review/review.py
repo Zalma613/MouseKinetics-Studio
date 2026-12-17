@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 from ...core.fsutil import atomic_write_text
 from ...core.project import Project
+from ...core.naming import natural_key
 from ..analysis.inventory import RESULTS_DIR, STAGING_DIR
 
 REVIEW_FILE = "atnezes.json"
@@ -222,11 +223,6 @@ def summarize(ev: dict[str, Any], dec: dict[str, Any]) -> dict[str, Any]:
     ok = sum(1 for i in ids if d.get(i) == "ok")
     no = sum(1 for i in ids if d.get(i) == "no")
     return {"found": len(ids), "confirmed": ok, "rejected": no, "added": len(dec["added"]), "open": len(ids) - ok - no}
-
-
-def natural_key(name: str) -> list[Any]:
-    """Sort key that reads digit runs as numbers: Egyed_2 before Egyed_10 (plain text order puts 10 before 2)."""
-    return [(0, int(t), "") if t.isdigit() else (1, 0, t.lower()) for t in re.split(r"(\d+)", name) if t]
 
 
 def subjects(p: Project) -> list[dict[str, Any]]:

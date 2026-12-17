@@ -159,3 +159,15 @@ class TestScanRoots(unittest.TestCase):
         self.assertTrue(proj_mod._is_system_path(Path("/private/tmp/x"), Path("/Users/u")))
         self.assertTrue(proj_mod._is_system_path(Path("/Volumes/Disk"), Path("/Users/u")))
         self.assertFalse(proj_mod._is_system_path(Path("/Users/u/Documents"), Path("/Users/u")))
+
+
+class TestVideoListOrder(unittest.TestCase):
+    def test_scan_lists_videos_in_natural_order(self) -> None:
+        from mousekinetics.modules.analysis import inventory
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for n in ("A_19_p1.mp4", "A_1_p1.mp4", "A_20_p1.mp4", "A_2_p1.mp4"):
+                (root / n).write_bytes(b"x")
+            from mousekinetics.core.naming import natural_key
+            names = [f.name for f in sorted(inventory._videos(root), key=lambda v: natural_key(str(v)))]
+            self.assertEqual(names, ["A_1_p1.mp4", "A_2_p1.mp4", "A_19_p1.mp4", "A_20_p1.mp4"])

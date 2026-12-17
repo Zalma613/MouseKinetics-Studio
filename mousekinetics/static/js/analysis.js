@@ -190,7 +190,6 @@ const VID_COLS = () => [
   ...an.columns.filter((c) => an.extraOn.has(c)).map((c) => ({ key: `f:${c}`, label: COL_LABELS[c] || c, val: (i) => (i.fields || {})[c] || "",
     cell: (i) => el("td", { textContent: (i.fields || {})[c] || "–" }) })),
 ];
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 function sortedVideos(rows) {
   const col = VID_COLS().find((c) => c.key === an.sort.key);
@@ -199,7 +198,7 @@ function sortedVideos(rows) {
   return rows.map((r, n) => [r, n]).sort(([a, na], [b, nb]) => {
     const va = String(col.val(a) ?? ""), vb = String(col.val(b) ?? "");
     if (!va !== !vb) return va ? -1 : 1;
-    return collator.compare(va, vb) * an.sort.dir || na - nb;
+    return naturalCompare(va, vb) * an.sort.dir || na - nb;
   }).map(([r]) => r);
 }
 
