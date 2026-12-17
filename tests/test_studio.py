@@ -2408,8 +2408,18 @@ class TestDiscoveryMatrixImport(unittest.TestCase):
         )
         m2 = self.client.get("/api/home/matrix").json()
         by_id2 = {a["id"]: a for a in m2["animals"]}
-        self.assertEqual(by_id2["B14"]["cells"]["letra"]["Kiindulas"]["state"], "analyzed")
+        # a result folder without a checked source video is not "analysed"
+        self.assertEqual(by_id2["B14"]["cells"]["letra"]["Kiindulas"]["state"], "source")
         self.assertEqual(by_id2["B14"]["cells"]["letra"]["Kiindulas"]["folder"], str(sub_dir.resolve()))
+        self.assertEqual(m2["totals"]["letra"]["analyzed"], 0)
+        self.assertEqual(m2["totals"]["letra"]["source"], 1)
+        # the main menu counts add up to the number of videos, and nothing is "done" early
+        hs = self.client.get("/api/home/summary").json()
+        c = hs["counts"]
+        self.assertEqual(sum(v for k, v in c.items() if k not in ("total", "not_animal")), c["total"])
+        self.assertEqual(hs["recordings"], c["total"])
+        self.assertEqual(hs["analyzed"], c["analysed"])
+        self.assertNotEqual(hs["steps"]["elemzes"], "done")
 
         self.client.put("/api/review/subject", json={
             "folder": str(sub_dir),
@@ -2422,7 +2432,9 @@ class TestDiscoveryMatrixImport(unittest.TestCase):
             {a["id"]: a for a in m3["animals"]}["B14"]["cells"]["letra"]["Kiindulas"]["state"],
             "reviewed",
         )
-        self.assertEqual(self.client.get("/api/home/summary").json()["reviewed"], 1)
+        hs3 = self.client.get("/api/home/summary").json()
+        self.assertEqual(hs3["reviewed"], 1)
+        self.assertEqual(hs3["steps"]["atnezes"], "done")  # the one reviewable subject is reviewed
 
     def test_import_mouseanalyzer_results(self) -> None:
         proj = self.tmp / "imp_res_proj"

@@ -106,7 +106,7 @@ def _check_completeness(p: Project, matrix: dict[str, Any]) -> dict[str, Any]:
                 if st == "inactive":
                     continue
                 total_active += 1
-                if st in ("analyzed", "reviewed"):
+                if st in ("analyzed", "reviewed", "source"):
                     analyzed_or_rev += 1
                 elif st == "recorded":
                     recorded_only.append(f"{aid} · {_test_name(test)} · {sname} (nem elemzett)")

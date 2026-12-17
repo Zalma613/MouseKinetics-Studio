@@ -94,11 +94,21 @@ function applyStepStates(steps = {}) {
 
 /* The one thing to do next, worked out from the project's counts (first unmet condition wins). */
 function nextStepFor(s) {
-  const toAnalyze = Math.max(0, (s.recordings || 0) - (s.analyzed || 0));
+  const c = s.counts || {};
   if (!s.animals) return { page: "projekt", title: "Írd be az állatokat", desc: "Az állattábla még üres.", cta: "Projekt megnyitása" };
-  if (!s.recordings) return { page: "felvetel", title: "Még nincs felvétel", desc: "Nyomtass ID-kártyát és vegyél fel, vagy add hozzá a meglévő videókat az Elemzésben.", cta: "Ugrás a Felvételhez" };
+  if (!s.recordings && !(c.unidentified || c.short)) return { page: "felvetel", title: "Még nincs felvétel", desc: "Nyomtass ID-kártyát és vegyél fel, vagy add hozzá a meglévő videókat az Elemzésben.", cta: "Ugrás a Felvételhez" };
   if (s.active_jobs) return { page: "elemzes", title: `Fut az elemzés (${s.active_jobs} aktív)`, desc: "Az Elemzés lépésben látod az élő naplót.", cta: "Elemzés megnyitása" };
-  if (toAnalyze) return { page: "elemzes", title: `${toAnalyze} felvétel még nincs elemezve`, desc: "Jelöld ki őket, és indítsd el a kötegelt elemzést.", cta: "Ugrás az Elemzéshez" };
+  // One line per kind of work still open; the first is the headline, the rest are listed under it.
+  const todo = [];
+  if (c.unidentified) todo.push(`${c.unidentified} azonosítatlan videó`);
+  if (c.suggested) todo.push(`${c.suggested} javaslat vár megerősítésre`);
+  if (c.to_analyse) todo.push(`${c.to_analyse} elemzésre vár`);
+  const srcN = (c.source_unknown || 0) + (c.source_other || 0);
+  if (srcN) todo.push(`${srcN} eredmény forrása ismeretlen vagy eltér`);
+  if (c.short) todo.push(`${c.short} rövid klip`);
+  if (todo.length) {
+    return { page: "elemzes", title: todo[0], desc: todo.length > 1 ? todo.slice(1).join(" · ") : "Az Elemzés oldalon kezelheted őket.", cta: "Ugrás az Elemzéshez" };
+  }
   if ((s.unreviewed || 0) > 0) return { page: "atnezes", title: `${s.unreviewed} állat átnézése vár`, desc: "Ellenőrizd a talált eseményeket, mielőtt a statisztikát futtatod.", cta: "Átnézés megnyitása" };
   if (!(s.steps && s.steps.statisztika === "done")) return { page: "statisztika", title: "Minden átnézve: jöhet a statisztika", desc: "A csoportok összehasonlítása és a PDF-jelentés.", cta: "Ugrás a Statisztikához" };
   if (!(s.steps && s.steps.export === "done")) return { page: "export", title: "A statisztika kész: exportálhatsz", desc: "Excel, OriginPro-táblák és ábrák cikkhez.", cta: "Ugrás az Exporthoz" };
@@ -210,6 +220,7 @@ async function loadSuggestedProjects() {
 const MATRIX_STATE_LABELS = {
   reviewed: "Kész",
   analyzed: "Elemezve",
+  source: "Forrás ismeretlen",
   recorded: "Felvéve",
   missing: "–",
   inactive: "N/A",
@@ -236,7 +247,7 @@ function renderHomeMatrix() {
 
   const tot = (m.totals && m.totals[test]) || { total: 0, recorded: 0, analyzed: 0, reviewed: 0 };
   $("homeMatrixSummary").textContent = test
-    ? `${tot.recorded}/${tot.total} felvéve · ${tot.analyzed}/${tot.total} elemezve · ${tot.reviewed}/${tot.total} átnézve`
+    ? `${tot.recorded}/${tot.total} felvéve · ${tot.analyzed}/${tot.total} elemezve · ${tot.reviewed}/${tot.total} átnézve${tot.source ? ` · ${tot.source} forrása ismeretlen` : ""}`
     : "";
 
   const empty = !(m.animals && m.animals.length && m.sessions && m.sessions.length && test);
@@ -295,7 +306,7 @@ function renderHomeMatrix() {
         btn.disabled = true;
       } else {
         btn.addEventListener("click", () => {
-          if ((info.state === "reviewed" || info.state === "analyzed") && info.folder) {
+          if ((info.state === "reviewed" || info.state === "analyzed" || info.state === "source") && info.folder) {
             showPage("atnezes");
             openReview(info.folder);
           } else if (info.state === "recorded") {
@@ -351,7 +362,7 @@ async function loadHomeSummary() {
     setCount($("homeStatCalib"), s.calibrations || 0);
     $("homeBadgeProj").textContent = `${s.animals || 0} állat`;
     $("homeBadgeCal").textContent = String(s.calibrations || 0);
-    $("homeBadgeRev").textContent = String(s.reviewed || 0);
+    $("homeBadgeRev").textContent = s.review_total ? `${s.reviewed || 0}/${s.review_total}` : String(s.reviewed || 0);
     $("homeBadgeAna").textContent = s.active_jobs ? `${s.active_jobs} aktív` : `${s.analyzed || 0}/${s.recordings || 0}`;
     applyStepStates(s.steps || {});
     renderNextStep(s);
