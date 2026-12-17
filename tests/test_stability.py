@@ -52,7 +52,9 @@ class TestStartupWithoutProject(unittest.TestCase):
     def test_current_project_endpoint_is_200_when_none_open(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         app_mod._STATE["project"] = None
         r = TestClient(app_mod.app).get("/api/project/current")
