@@ -121,7 +121,7 @@ class PagesApi(ApiArea):
             "port": port,
             "https_url": https_url,
             "phone_url": f"{https_url}telefon{pair}" if https_url else "",
-            "lan_url": f"http://{ip}:{port}/telefon{pair}" if ip else "",
+            "lan_url": f"{https_url}telefon" if https_url else "",  # no token here: the token goes only into phone_url (HTTPS)
             "local_url": f"http://127.0.0.1:{port}/",
         }
 
@@ -141,5 +141,5 @@ class PagesApi(ApiArea):
             )
             svg = buf.getvalue().decode("utf-8")
         except Exception:
-            log.debug("ignored error", exc_info=True)
+            log.debug("could not draw the pairing QR code as SVG", exc_info=True)
         return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})

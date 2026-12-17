@@ -61,7 +61,7 @@ def _detect_device() -> str:
         if torch.cuda.is_available():
             return "cuda:0"
     except Exception:
-        log.debug("ignored error", exc_info=True)
+        log.debug("could not query torch for an accelerator, using the CPU", exc_info=True)
     return "cpu"
 
 
@@ -640,7 +640,7 @@ def _make_headless_tracker(
                 dummy = np.zeros((128, 128, 3), dtype=np.uint8)
                 self.yolo_model.predict(dummy, device=self.device, verbose=False, imgsz=128)
             except Exception:
-                log.debug("ignored error", exc_info=True)
+                log.debug("pose model warm-up prediction failed on device %s", self.device, exc_info=True)
 
         def _predict_yolo_direct(self, crop_bgr, rw, rh, previous_bbox=None):
             box, bconf, kpts = None, 0.0, None

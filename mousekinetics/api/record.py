@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import logging
 import re
 import threading
 import time
@@ -68,6 +69,12 @@ class RecSelectionReq(BaseModel):
     animal: str = ""
     test: str = ""
     session: str = ""
+
+log = logging.getLogger(__name__)
+
+MAX_CHUNK_BYTES = 64 * 1024 * 1024  # one piece of a phone upload
+MAX_UPLOAD_BYTES = 4 * 1024 ** 3  # one whole phone video
+UPLOAD_IDLE_S = 3600  # an upload with no new piece for this long is abandoned
 
 
 class ManualReq(BaseModel):
@@ -171,7 +178,23 @@ class RecordApi(ApiArea):
             sender.cancel()
             checker.cancel()
 
+    def cleanup_phone_uploads(self, now: float | None = None, idle_s: float = UPLOAD_IDLE_S) -> int:
+        """Drop uploads the phone abandoned: delete the half-written ``.part`` file and forget the entry."""
+        now = time.time() if now is None else now
+        gone = 0
+        for uid, st in list(self.phone_uploads.items()):
+            if now - st.get("t", now) < idle_s:
+                continue
+            self.phone_uploads.pop(uid, None)
+            try:
+                st["tmp"].unlink(missing_ok=True)
+            except OSError:
+                log.warning("could not delete the abandoned upload file %s", st["tmp"].name)
+            gone += 1
+        return gone
+
     def record_phone_status(self) -> dict[str, Any]:
+        self.cleanup_phone_uploads()
         now = time.time()
         uploads = [{"file": u["dest"].name, "mb": round(u["bytes"] / 1048576, 1), "pending_mb": round(u.get("pending", 0) / 1048576, 1),
                     "pieces": u["next"], "idle_s": round(now - u.get("t", now))} for u in self.phone_uploads.values()]
@@ -421,6 +444,10 @@ class RecordApi(ApiArea):
         p = self.ctx.project()
         if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", id) or n < 0:
             raise HTTPException(status_code=400, detail="Hibás feltöltési azonosító")
+        self.cleanup_phone_uploads()
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_CHUNK_BYTES:
+            raise HTTPException(status_code=413, detail="Túl nagy darab")
         st = self.phone_uploads.get(id)
         if st is None:
             if n != 0:
@@ -436,7 +463,16 @@ class RecordApi(ApiArea):
             return {"next": st["next"]}  # already stored: the phone repeated it after a lost answer
         if n > st["next"]:
             raise HTTPException(status_code=409, detail="Hiányzó darab", headers={"X-Expected": str(st["next"])})
-        data = await request.body()
+        data = bytearray()
+        async for part in request.stream():
+            data += part
+            if len(data) > MAX_CHUNK_BYTES:
+                raise HTTPException(status_code=413, detail="Túl nagy darab")
+        data = bytes(data)
+        if st["bytes"] + len(data) > MAX_UPLOAD_BYTES:
+            self.phone_uploads.pop(id, None)
+            st["tmp"].unlink(missing_ok=True)
+            raise HTTPException(status_code=413, detail="A videó túl nagy")
         try:
             with st["tmp"].open("ab") as fh:
                 fh.write(data)

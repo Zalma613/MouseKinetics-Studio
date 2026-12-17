@@ -50,8 +50,10 @@ def _write_file(data: dict[str, str]) -> None:
     f = _file()
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp.unlink(missing_ok=True)  # a leftover file may have wider permissions, and O_TRUNC would keep them
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        os.chmod(tmp, 0o600)
         json.dump(data, fh)
     os.replace(tmp, f)
 
@@ -62,7 +64,7 @@ def get(name: str) -> str:
         try:
             return str(kr.get_password(SERVICE, name) or "")
         except Exception:
-            log.warning("ignored error", exc_info=True)
+            log.warning("could not read secret %s from the system keyring", name, exc_info=True)
     return _read_file().get(name, "")
 
 
@@ -76,7 +78,7 @@ def set(name: str, value: str) -> None:
                 _write_file(data)
             return
         except Exception:
-            log.warning("ignored error", exc_info=True)
+            log.warning("could not store secret %s in the system keyring, using the key file", name, exc_info=True)
     data = _read_file()
     data[name] = value
     _write_file(data)
@@ -88,7 +90,7 @@ def delete(name: str) -> None:
         try:
             kr.delete_password(SERVICE, name)
         except Exception:
-            log.warning("ignored error", exc_info=True)
+            log.warning("could not delete secret %s from the system keyring", name, exc_info=True)
     data = _read_file()
     if data.pop(name, None) is not None:
         _write_file(data)

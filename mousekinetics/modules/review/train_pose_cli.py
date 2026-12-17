@@ -27,7 +27,7 @@ def _detect_device() -> str:
         if torch.cuda.is_available():
             return "cuda:0"
     except Exception:
-        log.debug("ignored error", exc_info=True)
+        log.debug("could not query torch for an accelerator, using the CPU", exc_info=True)
     return "cpu"
 
 
