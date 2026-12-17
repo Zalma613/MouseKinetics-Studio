@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from ..modules.analysis import engine as ana_engine
+from ..modules.analysis import inventory as ana_inv
 from ..modules.export import export as ex_mod
 from .base import ApiArea
 from .context import AppContext
@@ -51,7 +52,8 @@ class ExportApi(ApiArea):
         p = self.ctx.project()
         e = ana_engine.find_engine()
         missing = self._missing(e.python, ex_mod.PACKAGES) if e else list(ex_mod.PACKAGES.values())
-        return {"missing": missing, "runner": self.runner.status(), "files": ex_mod.files(p)}
+        return {"missing": missing, "runner": self.runner.status(), "files": ex_mod.files(p),
+                "source_issues": ana_inv.source_issues(p)}
 
     def export_run(self, req: ExportReq) -> dict[str, Any]:
         p = self.ctx.project()

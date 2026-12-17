@@ -622,7 +622,7 @@ function bindAnalysis() {
     try {
       const r = await (await api("/api/analysis/not-animal", { method: "POST", body: JSON.stringify({ paths: sel.map((i) => i.path), on }) })).json();
       renderVideos(r);
-      setStatus("stVideos", on ? `${r.changed} videó megjelölve: nem állat-felvétel.` : `${r.changed} videó jelölése levéve.`, "ok");
+      setStatus("stVideos", on ? (r.moved ? `${r.changed} videó megjelölve: nem állat-felvétel (${r.moved} átkerült a kalibracio/felvetelek mappába).` : `${r.changed} videó megjelölve: nem állat-felvétel.`) : `${r.changed} videó jelölése levéve.`, "ok");
     } catch (err) {
       setStatus("stVideos", err.message, "error");
       updateVideoSummary();

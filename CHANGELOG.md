@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.65
+- **Statistics and export warn about results of unknown source (`inventory.py`, `api/stats.py`, `api/export.py`, Statistics and Export pages)**: when some results were imported (no record of the video they came from) or were made from a different file than the one in the list, the Statistics and Export pages now show a notice with the counts and a link to the Analysis step, because the calculation uses these results anyway
+- **Calibration clips leave the recordings folder (`inventory.py`, `api/videos.py`)**: marking files as *not an animal recording* now moves those in the project's recordings folder to `kalibracio/felvetelek` (names kept, nothing overwritten); files in other folders are only marked and stay where they are
+
 ## v1.10.63
 - **Short clips and non-animal files stay out of the analysis (`clipcheck.py`, `inventory.py`, Analysis page)**: a clip that is only a moment long (a failed start, a stopped transfer) used to be listed and analysed like a real recording, and calibration or test clips in the recordings folder were counted as recordings. Small video files are now opened and measured: one shorter than 3 s is marked *Faulty / short recording* and cannot be analysed (a file that cannot be read at all is left to the analysis and the phone check, which report it). The new button *Selected: not an animal recording* marks files as such (calibration clips, test shots): they get the status *Not an animal recording*, stay on disk, are skipped by the analysis and can be unmarked with the same button. The marks are kept in the project's `elemzes.json`
 
