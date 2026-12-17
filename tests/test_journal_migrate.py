@@ -65,5 +65,13 @@ class TestJournalMigrate(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
 
+class TestMigrateUi(unittest.TestCase):
+    def test_card_asks_before_writing(self) -> None:
+        js = (ROOT / "mousekinetics" / "static" / "js" / "journal.js").read_text(encoding="utf-8")
+        html = (ROOT / "mousekinetics" / "static" / "pages" / "naplo.html").read_text(encoding="utf-8")
+        self.assertIn('id="jrMigrate"', html)
+        self.assertRegex(js, r"await confirmDialog\([^\n]*\n?[^\n]*\)\)\) return;\s*try \{\s*const r = await \(await api\(\"/api/journal/migrate\"")
+
+
 if __name__ == "__main__":
     unittest.main()
