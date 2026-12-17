@@ -3,7 +3,7 @@
 "use strict";
 
 /* ---------------------------------------------------------------- analysis */
-const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false, missing: [], engineTimer: null, columns: [], sort: { key: "", dir: 1 } };
+const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false, missing: [], engineTimer: null, columns: [], extraOn: new Set(JSON.parse(localStorage.getItem("mks-vid-extra") || "[]")), sort: { key: "", dir: 1 } };
 const STATUS_LABELS = {
   "rövid": ["Hibás / rövid felvétel", "state-unknown"], "nem állat": ["Nem állat-felvétel", "state-unknown"],
   javasolt: ["Javasolt azonosítás", "state-unknown"], "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"],
@@ -137,6 +137,7 @@ function renderVideos(r) {
   an.kinds = r.kinds;
   an.columns = r.animal_columns || [];
   if (an.sort.key.startsWith("f:") && !an.columns.includes(an.sort.key.slice(2))) an.sort = { key: "", dir: 1 };
+  renderColMenu();
   const paths = new Set(r.items.map((i) => i.path));
   for (const p of [...an.selected]) if (!paths.has(p)) an.selected.delete(p);
   renderSources();
@@ -163,15 +164,22 @@ function visibleVideos() {
 
 /* Sorting of the video list: click a column title (first click ascending, second descending, third back to the
  * original order). Animal-sheet columns (group, dose, ...) are columns of their own. Numbers sort as numbers. */
+const trialText = (it) => (it.status === "ismeretlen" ? "–" : `p${it.trial}`);
 const VID_COLS = () => [
-  { key: "name", label: "Fájl", val: (i) => i.name },
-  { key: "animal", label: "Állat", val: (i) => i.animal },
-  ...an.columns.map((c) => ({ key: `f:${c}`, label: COL_LABELS[c] || c, val: (i) => (i.fields || {})[c] || "" })),
-  { key: "test", label: "Teszt", val: (i) => (i.test ? TEST_LABELS[i.test] || i.test : "") },
-  { key: "session", label: "Alkalom", val: (i) => (i.session ? sessionOrderIdx(i.session) : "") },
-  { key: "trial", label: "Próba", val: (i) => (i.status === "ismeretlen" ? "" : i.trial) },
-  { key: "how", label: "Azonosítva", val: (i) => i.how || "" },
-  { key: "status", label: "Állapot", val: (i) => (STATUS_LABELS[i.status] || [i.status])[0] },
+  { key: "name", label: "Fájl", val: (i) => i.name, cell: (i) => el("td", { className: "mono", textContent: i.name, title: i.path }) },
+  { key: "animal", label: "Állat", val: (i) => i.animal, cell: (i) => el("td", { textContent: i.animal || "–" }) },
+  { key: "test", label: "Teszt", val: (i) => (i.test ? TEST_LABELS[i.test] || i.test : ""),
+    cell: (i) => el("td", { textContent: i.test ? TEST_LABELS[i.test] || i.test : "–" }) },
+  { key: "session", label: "Alkalom", val: (i) => (i.session ? sessionOrderIdx(i.session) : ""),
+    cell: (i) => el("td", { textContent: i.session ? sessionLabel(i.session) : "–" }) },
+  { key: "trial", label: "Próba", val: (i) => (i.status === "ismeretlen" ? "" : i.trial), cell: (i) => el("td", { textContent: trialText(i) }) },
+  { key: "status", label: "Állapot", val: (i) => (STATUS_LABELS[i.status] || [i.status])[0],
+    cell: (i) => el("td", { className: (STATUS_LABELS[i.status] || [i.status, ""])[1], textContent: (STATUS_LABELS[i.status] || [i.status])[0] }) },
+  { key: "how", label: "Azonosítva", val: (i) => i.how || "", cell: (i) => el("td", { className: "dim", textContent: i.how || "–" }) },
+  { key: "warning", label: "Figyelmeztetés", val: (i) => i.warning || "", cell: (i) => el("td", { className: "dim", textContent: i.warning || "–" }) },
+  // animal-sheet columns (group, dose, blood values ...) are off until picked in the Columns menu, so the important ones stay in view
+  ...an.columns.filter((c) => an.extraOn.has(c)).map((c) => ({ key: `f:${c}`, label: COL_LABELS[c] || c, val: (i) => (i.fields || {})[c] || "",
+    cell: (i) => el("td", { textContent: (i.fields || {})[c] || "–" }) })),
 ];
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -184,6 +192,27 @@ function sortedVideos(rows) {
     if (!va !== !vb) return va ? -1 : 1;
     return collator.compare(va, vb) * an.sort.dir || na - nb;
   }).map(([r]) => r);
+}
+
+/* "Columns" menu: which animal-sheet columns the video list shows besides the fixed ones. The choice is remembered. */
+function renderColMenu() {
+  const box = $("vidColList");
+  if (!box) return;
+  box.textContent = "";
+  $("vidColMenu").classList.toggle("hidden", !an.columns.length);
+  for (const c of an.columns) {
+    const chk = el("input", { type: "checkbox", checked: an.extraOn.has(c) });
+    chk.addEventListener("change", () => {
+      if (chk.checked) an.extraOn.add(c);
+      else an.extraOn.delete(c);
+      localStorage.setItem("mks-vid-extra", JSON.stringify([...an.extraOn]));
+      if (!chk.checked && an.sort.key === `f:${c}`) an.sort = { key: "", dir: 1 };
+      renderVideoTable();
+    });
+    const lab = el("label", { className: "col-menu-item" });
+    lab.append(chk, document.createTextNode(` ${COL_LABELS[c] || c}`));
+    box.appendChild(lab);
+  }
 }
 
 function renderVideoHead() {
@@ -209,6 +238,7 @@ function renderVideoHead() {
 function renderVideoTable() {
   renderVideoHead();
   const rows = sortedVideos(visibleVideos());
+  const cols = VID_COLS();
   const body = $("tblVideos").tBodies[0];
   body.innerHTML = "";
   for (const it of rows) {
@@ -223,17 +253,7 @@ function renderVideoTable() {
     });
     tdC.appendChild(chk);
     tr.appendChild(tdC);
-    const tdName = el("td", { className: "mono", textContent: it.name, title: it.path });
-    tr.appendChild(tdName);
-    tr.appendChild(el("td", { textContent: it.animal || "–" }));
-    for (const c of an.columns) tr.appendChild(el("td", { textContent: (it.fields || {})[c] || "–" }));
-    tr.appendChild(el("td", { textContent: it.test ? TEST_LABELS[it.test] || it.test : "–" }));
-    tr.appendChild(el("td", { textContent: it.session ? sessionLabel(it.session) : "–" }));
-    tr.appendChild(el("td", { textContent: it.status === "ismeretlen" ? "–" : `p${it.trial}` }));
-    tr.appendChild(el("td", { className: "dim", textContent: it.how || "–" }));
-    const [label, cls] = STATUS_LABELS[it.status] || [it.status, ""];
-    const tdS = el("td", { className: cls, textContent: it.warning ? `${label} · ${it.warning}` : label });
-    tr.appendChild(tdS);
+    for (const c of cols) tr.appendChild(c.cell(it));
     body.appendChild(tr);
   }
   $("vidEmpty").classList.toggle("hidden", an.items.length > 0);

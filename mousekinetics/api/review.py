@@ -374,7 +374,7 @@ class ReviewApi(ApiArea):
             return {"needs_consent": True, "message": str(exc)}
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise HTTPException(status_code=502, detail=f"AI hiba: {exc}") from exc
         return {**res, "compare": ai_verdict.compare(f)}
 
@@ -418,7 +418,7 @@ class ReviewApi(ApiArea):
             )
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise HTTPException(status_code=502, detail=f"AI hiba: {exc}") from exc
         return {**res, "state": pose_mod.state(f)}
 

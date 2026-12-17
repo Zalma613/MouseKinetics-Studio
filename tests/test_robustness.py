@@ -130,7 +130,7 @@ class TestJobQueue(_Tmp):
     def _gated_runner(self, gate: threading.Event, started: list) -> jobs_mod.JobRunner:
         r = jobs_mod.JobRunner()
 
-        def run(job):  # noqa: ANN001, ANN202
+        def run(job):
             started.append(job.id)
             gate.wait(5)
             r._end(job, "kész", "")
@@ -180,7 +180,7 @@ class TestJobQueue(_Tmp):
     def test_cancel_while_looking_for_calibrations_starts_no_process(self) -> None:
         r = jobs_mod.JobRunner()
 
-        def calibrate(job, folder, names):  # noqa: ANN001, ANN202
+        def calibrate(job, folder, names):
             r.cancel(job.id)
             return {}
 

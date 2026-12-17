@@ -1,0 +1,239 @@
+<section class="page hidden" id="page-beallitasok" aria-labelledby="h-beallitasok">
+  <header class="page-head">
+    <div>
+      <h1 id="h-beallitasok">Beállítások</h1>
+      <p>AI vision szolgáltatók, megjelenés, telefonos Wi-Fi elérés és frissítések.</p>
+    </div>
+    <div class="page-head-actions">
+      <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
+    </div>
+  </header>
+
+  <div class="section">
+    <div>
+      <h2>Megjelenés és nyelv</h2>
+      <p class="lead">Elrendezés, színséma, világos/sötét mód, nyelv.</p>
+      <div class="settings-switch-row">
+        <div>
+          <p class="field-lbl">Téma</p>
+          <div class="theme-switch" role="group" aria-label="Megjelenés">
+            <button type="button" data-theme-choice="light" aria-pressed="false">Világos</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">Sötét</button>
+            <button type="button" data-theme-choice="system" aria-pressed="false">Rendszer</button>
+          </div>
+        </div>
+        <div>
+          <p class="field-lbl">Nyelv</p>
+          <div class="theme-switch" role="group" aria-label="Felület nyelve">
+            <button type="button" data-ui-lang="en" aria-pressed="true" data-no-i18n>English</button>
+            <button type="button" data-ui-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
+          </div>
+        </div>
+      </div>
+      <div class="mt-4">
+        <p class="field-lbl">Elrendezés és stílus</p>
+        <div class="skin-grid" role="group" aria-label="Felület stílusa">
+          <button type="button" class="skin-card" data-skin-choice="studio" aria-pressed="true">
+            <span class="skin-wire skin-wire-studio" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+            <strong>Modern Stúdió</strong>
+            <small>Bal oldali sáv · kiegyensúlyozott elrendezés</small>
+          </button>
+          <button type="button" class="skin-card" data-skin-choice="clinical" aria-pressed="false">
+            <span class="skin-wire skin-wire-clinical" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+            <strong>Profi Orvosi</strong>
+            <small>Felső áttetsző sáv · széles munkaterület</small>
+          </button>
+          <button type="button" class="skin-card" data-skin-choice="lab" aria-pressed="false">
+            <span class="skin-wire skin-wire-lab" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+            <strong>Labor / Műszer</strong>
+            <small>Keskeny sáv · tömör, műszerfal-szerű</small>
+          </button>
+          <button type="button" class="skin-card" data-skin-choice="soft" aria-pressed="false">
+            <span class="skin-wire skin-wire-soft" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+            <strong>Lágy / Klasszikus</strong>
+            <small>Lebegő kerekített sáv · szellős kártyák</small>
+          </button>
+          <button type="button" class="skin-card" data-skin-choice="telemetry" aria-pressed="false">
+            <span class="skin-wire skin-wire-telemetry" aria-hidden="true"><span class="sw-nav"></span><span></span></span>
+            <strong>Telemetria</strong>
+            <small>Sötét, kártyás · bal oldali lépéssor</small>
+          </button>
+          <button type="button" class="skin-card" data-skin-choice="terminal" aria-pressed="false">
+            <span class="skin-wire skin-wire-terminal" aria-hidden="true"><span class="sw-nav"></span><span></span><span></span></span>
+            <strong>Terminál</strong>
+            <small>Zöld foszfor · panelek, fa-menü, állapotsor</small>
+          </button>
+          <button type="button" class="skin-card" data-skin-choice="hybrid" aria-pressed="false">
+            <span class="skin-wire skin-wire-hybrid" aria-hidden="true"><span class="sw-nav"></span><span></span><span></span></span>
+            <strong>Hibrid</strong>
+            <small>Telemetria váz · terminálos adatréteg, felső sáv</small>
+          </button>
+        </div>
+      </div>
+      <div class="mt-4">
+        <p class="field-lbl">Alapszínek (felület paletta)</p>
+        <div class="palette-grid" role="group" aria-label="Alapszínek">
+          <button type="button" class="palette-card" data-palette-choice="graphite" aria-pressed="true">
+            <span class="palette-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Grafitszürke</span>
+          </button>
+          <button type="button" class="palette-card" data-palette-choice="slate" aria-pressed="false">
+            <span class="palette-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Orvosi pala</span>
+          </button>
+          <button type="button" class="palette-card" data-palette-choice="forest" aria-pressed="false">
+            <span class="palette-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Laborzöld</span>
+          </button>
+          <button type="button" class="palette-card" data-palette-choice="warm" aria-pressed="false">
+            <span class="palette-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Meleg papír</span>
+          </button>
+          <button type="button" class="palette-card" data-palette-choice="midnight" aria-pressed="false">
+            <span class="palette-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Éjkék</span>
+          </button>
+        </div>
+      </div>
+      <div class="mt-4">
+        <p class="field-lbl">Kiemelő szín (accent)</p>
+        <div class="accent-row hidden" id="skinAccentRow" role="group" aria-label="A stílus saját színei"></div>
+        <div class="accent-row" role="group" aria-label="Kiemelő szín">
+          <button type="button" class="accent-swatch" data-accent-choice="teal" aria-pressed="true" title="Türkiz"></button>
+          <button type="button" class="accent-swatch" data-accent-choice="blue" aria-pressed="false" title="Kék"></button>
+          <button type="button" class="accent-swatch" data-accent-choice="emerald" aria-pressed="false" title="Smaragd"></button>
+          <button type="button" class="accent-swatch" data-accent-choice="indigo" aria-pressed="false" title="Indigó"></button>
+          <button type="button" class="accent-swatch" data-accent-choice="violet" aria-pressed="false" title="Lila"></button>
+          <button type="button" class="accent-swatch" data-accent-choice="amber" aria-pressed="false" title="Borostyán"></button>
+          <button type="button" class="accent-swatch" data-accent-choice="rose" aria-pressed="false" title="Rózsa"></button>
+          <button type="button" class="accent-swatch" data-accent-choice="cyan" aria-pressed="false" title="Cián"></button>
+          <label class="accent-custom-wrap">
+            <input type="color" id="inpAccentHex" value="#5bc0be" aria-label="Saját kiemelő szín">
+            <span>Saját szín</span>
+          </label>
+          <button type="button" class="btn btn-quiet btn-xs" id="btnResetAppearance">Alapértelmezett</button>
+        </div>
+      </div>
+    </div>
+    <div></div>
+  </div>
+
+  <details class="section wide fold-card" id="secPoseModels">
+    <summary>
+      <div class="fold-head">
+        <h2>Póz-modell (saját YOLO-pose .pt)</h2>
+        <p class="fold-sub">Egyéni modell betallózása vagy kiválasztása a gépről</p>
+      </div>
+    </summary>
+    <div class="fold-body">
+      <p class="lead">Válaszd ki a saját előtanított Ultralytics YOLO-pose (<code>.pt</code>) modelledet létrára (9 pont) vagy hotpadra (8 pont), vagy másold be az ajánlott mappába, hogy automatikusan megjelenjen lent.</p>
+      <p class="hint-line">Ajánlott mappa: <code id="poseModelRecDir">~/.mousekinetics/models</code></p>
+      <div class="model-active-row" id="poseModelActiveRow"></div>
+      <div class="fields mt-3">
+        <div class="field span-2">
+          <label for="inpPoseModelLadder">Létra modell (<code>.pt</code>)</label>
+          <div class="path-row">
+            <input type="text" id="inpPoseModelLadder" placeholder="beépített alapértelmezett modell (vagy válassz .pt fájlt)" autocomplete="off">
+            <button class="btn" type="button" id="btnBrowsePoseLadder">Tallózás</button>
+            <button class="btn btn-primary" type="button" id="btnSavePoseLadder">Használat</button>
+            <button class="btn btn-quiet" type="button" id="btnResetPoseLadder">Alapértelmezett</button>
+          </div>
+        </div>
+        <div class="field span-2">
+          <label for="inpPoseModelHotpad">Hotpad modell (<code>.pt</code>)</label>
+          <div class="path-row">
+            <input type="text" id="inpPoseModelHotpad" placeholder="beépített alapértelmezett modell (vagy válassz .pt fájlt)" autocomplete="off">
+            <button class="btn" type="button" id="btnBrowsePoseHotpad">Tallózás</button>
+            <button class="btn btn-primary" type="button" id="btnSavePoseHotpad">Használat</button>
+            <button class="btn btn-quiet" type="button" id="btnResetPoseHotpad">Alapértelmezett</button>
+          </div>
+        </div>
+      </div>
+      <p class="status" id="stPoseModels" role="status"></p>
+      <div class="model-rec-head">
+        <strong>Talált / ajánlott modellek a gépen</strong>
+        <button class="btn btn-quiet btn-xs" type="button" id="btnRefreshPoseModels">Újrakeresés</button>
+      </div>
+      <div class="model-list" id="lstPoseModels"></div>
+    </div>
+  </details>
+
+  <details class="section wide fold-card" id="secAiSettings">
+    <summary>
+      <div class="fold-head">
+        <h2>AI vision (külső modell pózellenőrzéshez)</h2>
+        <p class="fold-sub">OpenAI, Claude, Gemini vagy helyi Ollama API-kulcs</p>
+      </div>
+    </summary>
+    <div class="fold-body">
+      <p class="lead">Külső AI-szolgáltatóval (OpenAI, Claude, Gemini, Ollama) az Átnézés pontosítja a testpontokat.</p>
+      <div class="fields">
+        <div class="field">
+          <label for="selAiProvider">Szolgáltató</label>
+          <select id="selAiProvider"></select>
+        </div>
+        <div class="field">
+          <label for="inpAiModel">Modell</label>
+          <input type="text" id="inpAiModel" list="dlAiModels" autocomplete="off">
+          <datalist id="dlAiModels"></datalist>
+        </div>
+        <div class="field hidden" id="fldAiBaseUrl">
+          <label for="inpAiBaseUrl">API alapcím (URL)</label>
+          <input type="url" id="inpAiBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="inpAiKey">API-kulcs</label>
+          <input type="password" id="inpAiKey" placeholder="sk-..." autocomplete="off">
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" type="button" id="btnAiSave">Beállítások mentése</button>
+        <button class="btn btn-quiet hidden" type="button" id="btnAiClear">Kulcs törlése</button>
+        <span class="status" id="stAiConfig" role="status"></span>
+      </div>
+    </div>
+  </details>
+
+  <details class="section wide fold-card" id="secNetSettings">
+    <summary>
+      <div class="fold-head">
+        <h2>Telefon / Wi-Fi elérés</h2>
+        <p class="fold-sub">Helyi Wi-Fi QR-kód és telefonos app (PWA) telepítése</p>
+      </div>
+    </summary>
+    <div class="fold-body">
+      <p class="lead">Kapcsold be a gép indítóablakában (TELEFON / WI-FI → BE); az alábbi cím ugyanazon a Wi-Fi-n érhető el.</p>
+      <p class="status" id="stNetInfo" role="status"></p>
+      <div class="net-card hidden" id="netCard">
+        <img id="imgNetQr" class="net-qr" src="/api/network/qr.svg" alt="Wi-Fi QR-kód">
+        <div class="net-card-body">
+          <div class="path-row">
+            <input type="text" id="inpNetUrl" readonly aria-label="Wi-Fi cím">
+            <button class="btn" type="button" id="btnCopyNetUrl">Másolás</button>
+          </div>
+          <div class="actions mt-3">
+            <button class="btn btn-primary hidden" type="button" id="btnPwaInstall">Alkalmazás telepítése (PWA)</button>
+          </div>
+          <p class="hint-line" id="stPwaHint">Telefonon: Megosztás / Menü → Főképernyőhöz adás.</p>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details class="section wide fold-card" id="secUpdateSettings">
+    <summary>
+      <div class="fold-head">
+        <h2>Frissítések</h2>
+        <p class="fold-sub">Új kiadás keresése a GitHubon, letöltés és telepítés</p>
+      </div>
+    </summary>
+    <div class="fold-body">
+      <p class="lead">Letöltés és telepítés egy kattintással.</p>
+      <p class="status" id="stSettingsUpd" role="status"></p>
+      <div class="actions">
+        <button class="btn" type="button" id="btnSettingsCheckUpd">Frissítés keresése</button>
+        <button class="btn btn-primary hidden" type="button" id="btnSettingsInstallUpd">Letöltés és telepítés</button>
+      </div>
+    </div>
+  </details>
+</section>

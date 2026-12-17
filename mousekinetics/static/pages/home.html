@@ -1,0 +1,174 @@
+<section class="page" id="page-home" aria-labelledby="h-home">
+  <header class="page-head home-hero">
+    <div>
+      <h1 id="h-home">Főmenü</h1>
+      <p id="homeProjSub">Nyiss meg egy meglévő projektet, vagy hozz létre újat a kezdéshez.</p>
+    </div>
+    <div class="page-head-actions">
+      <span class="pill-badge hidden" id="homeProjBadge"></span>
+      <button class="btn btn-quiet hidden" type="button" id="btnHomeSwitch">Másik projekt</button>
+      <button class="btn btn-quiet" type="button" data-goto="beallitasok">Beállítások</button>
+    </div>
+  </header>
+
+  <section class="update-banner hidden" id="homeUpdateBanner" aria-label="Frissítés">
+    <div class="update-banner-main">
+      <div>
+        <strong id="updBannerTitle">Frissítés</strong>
+        <p class="hint-line" id="updBannerMsg"></p>
+      </div>
+      <div class="actions mt-0">
+        <button class="btn btn-primary" type="button" id="btnInstallUpdate">Letöltés és telepítés</button>
+        <a class="btn btn-quiet" id="lnkUpdateRelease" target="_blank" rel="noopener">Kiadási oldal</a>
+      </div>
+    </div>
+    <progress class="upd-progress hidden" id="updProgress" max="100" value="0"></progress>
+    <details class="note-fold hidden" id="updNotesWrap">
+      <summary>Újdonságok</summary>
+      <pre class="upd-notes" id="updNotesText"></pre>
+    </details>
+  </section>
+
+  <div class="home-stats hidden" id="homeStats" aria-label="Projekt állapota">
+    <div class="stat-pill"><span class="stat-val" id="homeStatAnimals">0</span><span class="stat-lbl">Állat</span></div>
+    <div class="stat-pill"><span class="stat-val" id="homeStatRecs">0</span><span class="stat-lbl">Felvétel</span></div>
+    <div class="stat-pill"><span class="stat-val" id="homeStatAnalyzed">0</span><span class="stat-lbl">Elemezve</span></div>
+    <div class="stat-pill"><span class="stat-val" id="homeStatReviewed">0</span><span class="stat-lbl">Átnézve</span></div>
+    <div class="stat-pill"><span class="stat-val" id="homeStatCalib">0</span><span class="stat-lbl">Kalibráció</span></div>
+    <div class="stat-pill stat-pill-wide"><span class="stat-val" id="homeStatDevice">…</span><span class="stat-lbl">Számítás</span></div>
+  </div>
+
+  <div class="home-welcome" id="homeNoProject">
+    <button class="home-card home-card-primary" type="button" id="btnHomeOpen">
+      <span class="home-card-kicker">Folytatás</span>
+      <strong>Meglévő projekt megnyitása</strong>
+      <span class="home-card-desc">Válassz ki egy korábbi kísérlet mappáját a gépeden.</span>
+    </button>
+    <button class="home-card" type="button" id="btnHomeCreate">
+      <span class="home-card-kicker">Új kísérlet</span>
+      <strong>Új projekt létrehozása</strong>
+      <span class="home-card-desc">Új mappa, mérési alkalmak és állattábla beállítása.</span>
+    </button>
+    <button class="home-card" type="button" id="btnHomeQuick">
+      <span class="home-card-kicker">Egy videó</span>
+      <strong>Gyors elemzés</strong>
+      <span class="home-card-desc">Projekt nélkül: válassz egy videót.</span>
+    </button>
+  </div>
+
+  <div class="home-suggested hidden" id="homeSuggested">
+    <div class="suggested-head">
+      <h2>Talált és legutóbbi projektek</h2>
+      <button class="btn btn-quiet" type="button" id="btnDiscoverRefresh">Frissítés</button>
+    </div>
+    <p class="hint-line">Megtalált projektek, egy kattintással megnyithatók.</p>
+    <div class="suggested-list" id="homeSuggestedList"></div>
+  </div>
+
+  <div class="home-dashboard hidden" id="homeDashboard">
+    <section class="notice hidden" id="homeIntegrity" aria-labelledby="homeIntegrityTitle">
+      <strong id="homeIntegrityTitle">A projekt ellenőrzése talált néhány hibát</strong>
+      <ul id="homeIntegrityList"></ul>
+    </section>
+    <section class="next-step hidden" id="homeNext" aria-labelledby="homeNextTitle">
+      <div class="next-step-text">
+        <span class="home-card-kicker">Következő lépés</span>
+        <strong id="homeNextTitle"></strong>
+        <p id="homeNextDesc"></p>
+      </div>
+      <button class="btn btn-primary" type="button" id="btnHomeNext"></button>
+    </section>
+    <details class="home-matrix-box" id="homeMatrixBox" open>
+      <summary>Mérés-mátrix (Állat × Alkalom)</summary>
+      <div class="matrix-bar">
+        <div class="matrix-tests" id="homeMatrixTests" role="group" aria-label="Teszt"></div>
+        <span class="summary-line" id="homeMatrixSummary"></span>
+        <div class="matrix-legend" aria-label="Jelmagyarázat">
+          <span class="m-dot m-reviewed">Átnézve</span>
+          <span class="m-dot m-analyzed">Elemezve</span>
+          <span class="m-dot m-recorded">Felvéve</span>
+          <span class="m-dot m-missing">Hiányzik</span>
+        </div>
+      </div>
+      <div class="table-wrap matrix-wrap">
+        <table class="grid-table matrix-table" id="tblHomeMatrix">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty hidden" id="homeMatrixEmpty">Adj hozzá állatokat és mérési alkalmakat a mátrixhoz. <button class="btn btn-quiet empty-go" type="button" data-goto="projekt">Ugrás a Projekthez</button></p>
+    </details>
+    <div class="home-group">
+      <h2>1. Előkészítés és felvétel</h2>
+      <div class="home-grid">
+        <button class="home-card" type="button" data-goto="projekt">
+          <div class="home-card-top"><span class="home-card-num">1</span><span class="home-card-badge" id="homeBadgeProj">–</span></div>
+          <strong>Projekt és állatok</strong>
+          <span class="home-card-desc">Állattábla, mérési alkalmak és biztonsági mentés.</span>
+        </button>
+        <button class="home-card" type="button" data-goto="elokeszites">
+          <div class="home-card-top"><span class="home-card-num">2</span><span class="home-card-badge">PDF</span></div>
+          <strong>Kártyák és markerek</strong>
+          <span class="home-card-desc">QR-kódos ID-kártyák, ArUco-lap és fájlnév-minta.</span>
+        </button>
+        <button class="home-card" type="button" data-goto="felvetel">
+          <div class="home-card-top"><span class="home-card-num">3</span><span class="home-card-badge" id="homeBadgeRec">60 fps</span></div>
+          <strong>Felvétel és élő AI</strong>
+          <span class="home-card-desc">60 / 120 fps rögzítés, QR-indítás és élő póz-előnézet.</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="home-group">
+      <h2>2. Elemzés és ellenőrzés</h2>
+      <div class="home-grid">
+        <button class="home-card" type="button" data-goto="kalibracio">
+          <div class="home-card-top"><span class="home-card-num">4</span><span class="home-card-badge" id="homeBadgeCal">0</span></div>
+          <strong>Kalibráció</strong>
+          <span class="home-card-desc">ArUco mm-lépték és létra-ellenőrzés.</span>
+        </button>
+        <button class="home-card" type="button" data-goto="elemzes">
+          <div class="home-card-top"><span class="home-card-num">5</span><span class="home-card-badge" id="homeBadgeAna">GPU</span></div>
+          <strong>Elemzés</strong>
+          <span class="home-card-desc">Kötegelt létra- és hotpad-feldolgozás.</span>
+        </button>
+        <button class="home-card" type="button" data-goto="atnezes">
+          <div class="home-card-top"><span class="home-card-num">6</span><span class="home-card-badge" id="homeBadgeRev">0</span></div>
+          <strong>Átnézés, póz és AI vision</strong>
+          <span class="home-card-desc">Események jóváhagyása, mancs-mélység és aktív tanítás.</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="home-group">
+      <h2>3. Statisztika, export és nyilvántartás</h2>
+      <div class="home-grid">
+        <button class="home-card" type="button" data-goto="statisztika">
+          <div class="home-card-top"><span class="home-card-num">7</span><span class="home-card-badge">LMM / KM</span></div>
+          <strong>Statisztika</strong>
+          <span class="home-card-desc">Kevert modellek, Kaplan–Meier és PDF-jelentés.</span>
+        </button>
+        <button class="home-card" type="button" data-goto="export">
+          <div class="home-card-top"><span class="home-card-num">E</span><span class="home-card-badge">XLSX / SVG</span></div>
+          <strong>Export és ábrák</strong>
+          <span class="home-card-desc">Excel, OriginPro táblák és publikációs ábrák.</span>
+        </button>
+        <button class="home-card" type="button" data-goto="naplo">
+          <div class="home-card-top"><span class="home-card-num">N</span><span class="home-card-badge">CSV</span></div>
+          <strong>Napló</strong>
+          <span class="home-card-desc">Testsúly és idősoros kísérleti mérések.</span>
+        </button>
+        <button class="home-card" type="button" data-goto="jegyzokonyv">
+          <div class="home-card-top"><span class="home-card-num">J</span><span class="home-card-badge">Audit</span></div>
+          <strong>Jegyzőkönyv</strong>
+          <span class="home-card-desc">Verziók, videó-ujjlenyomatok és módszertani szöveg.</span>
+        </button>
+        <button class="home-card" type="button" data-goto="beallitasok">
+          <div class="home-card-top"><span class="home-card-num">B</span><span class="home-card-badge">AI vision</span></div>
+          <strong>Beállítások</strong>
+          <span class="home-card-desc">AI vision szolgáltatók, téma, Wi-Fi elérés és frissítések.</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</section>

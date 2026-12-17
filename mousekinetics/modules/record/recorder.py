@@ -16,6 +16,8 @@ frame; QR detection runs in its own thread on the newest frame a few times per s
 
 from __future__ import annotations
 
+import logging
+
 import csv
 import datetime as dt
 import json
@@ -34,6 +36,8 @@ from ...core.naming import RecordingName
 from ..prep.qr_cards import Card, parse_card_payload
 from .live_analyzer import LiveAnalyzer
 from .quality import QualityMonitor, QualitySettings
+
+log = logging.getLogger(__name__)
 
 LOG_FILE = "felvetelek.csv"
 
@@ -106,8 +110,8 @@ class CameraSource:
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(width if width is not None else self._req_w))
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(height if height is not None else self._req_h))
             cap.set(cv2.CAP_PROP_FPS, float(fps))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            log.debug("ignored error", exc_info=True)
 
     @staticmethod
     def _warmup_read(cap: Any, attempts: int = 5) -> Optional[np.ndarray]:
@@ -116,8 +120,8 @@ class CameraSource:
                 ok, frame = cap.read()
                 if ok and frame is not None:
                     return frame
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:
+                log.debug("ignored error", exc_info=True)
             time.sleep(0.03)
         return None
 
@@ -126,8 +130,8 @@ class CameraSource:
         if not cap.isOpened():
             try:
                 cap.release()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:
+                log.debug("ignored error", exc_info=True)
             self._open_error = (
                 f"a(z) {self._index + 1}. kamera nem nyitható meg; macOS-en engedélyezd a kamerát "
                 "a Rendszerbeállítások > Adatvédelem > Kamera alatt annak az alkalmazásnak, amelyből a programot indítottad"
@@ -143,8 +147,8 @@ class CameraSource:
             if warm is None and tried_high and self._req_w > 1280:
                 try:
                     cap.release()
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception:
+                    log.debug("ignored error", exc_info=True)
                 cap, backend = _open_capture(self._index, prefer_dshow=True)
                 if cap.isOpened():
                     self._configure_cap(cap, backend, self.requested_fps, use_mjpg=tried_high, width=1280, height=720)
@@ -153,8 +157,8 @@ class CameraSource:
             if warm is None and tried_high:
                 try:
                     cap.release()
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception:
+                    log.debug("ignored error", exc_info=True)
                 cap, backend = _open_capture(self._index, prefer_dshow=True)
                 if not cap.isOpened():
                     self._open_error = f"a(z) {self._index + 1}. kamera nem adott képet"
@@ -192,8 +196,8 @@ class CameraSource:
         finally:
             try:
                 cap.release()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:
+                log.debug("ignored error", exc_info=True)
 
     def read(self) -> tuple[bool, Optional[np.ndarray]]:
         if self._stop_evt.is_set():
@@ -356,8 +360,8 @@ def _probe_camera_index(i: int) -> Optional[dict[str, Any]]:
     finally:
         try:
             cap.release()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            log.debug("ignored error", exc_info=True)
 
 
 def _list_cameras_in_process(max_index: int = 6, emit_jsonl: bool = False) -> list[dict[str, Any]]:
@@ -962,7 +966,7 @@ class SyntheticSource:
 
 
 if __name__ == "__main__":
-    import argparse  # noqa: PLC0415
+    import argparse
 
     ap = argparse.ArgumentParser(description="Probe camera indexes safely")
     ap.add_argument("--probe-cameras", type=int, default=0)

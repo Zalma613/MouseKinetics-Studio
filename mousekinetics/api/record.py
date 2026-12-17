@@ -274,7 +274,7 @@ class RecordApi(ApiArea):
             raise HTTPException(status_code=409, detail="Előbb állítsd le a futó kamerát")
         try:
             cams = rec.list_cameras()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Kamera keresési hiba: {exc}") from exc
         if self.phone.connected:
             cams = [*cams, {"index": PHONE_CAMERA_INDEX, "label": "Telefon (böngésző)", "width": self.phone.width,
@@ -314,7 +314,7 @@ class RecordApi(ApiArea):
         r.watching = req.watch
         try:
             r.start(self._make_source(req.index, req.width, req.height, req.fps))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise self.ctx.bad(exc) from exc
         self.rec_state["recorder"] = r
         return self._rec_payload(r)

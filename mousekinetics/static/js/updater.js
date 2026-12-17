@@ -3,7 +3,28 @@
 "use strict";
 
 /* ---------------------------------------------------------------- in-app updater */
-const upd = { data: null, poll: null, manual: false };
+const upd = { data: null, poll: null, manual: false, version: "" };
+
+/* The side menu has one version item: "v1.10.50", or "v1.10.50 → v1.10.51" (a link to the settings) when a newer one exists. */
+function renderFootVersion() {
+  const e = $("footVersion");
+  if (!e) return;
+  const u = upd.data;
+  const newer = Boolean(u && u.available && u.latest_version);
+  e.textContent = newer ? `${upd.version} → ${u.latest_version}` : upd.version || "…";
+  e.classList.toggle("is-update", newer);
+  e.title = newer ? "Új verzió érhető el" : "";
+  if (newer) e.setAttribute("role", "button");
+  else e.removeAttribute("role");
+  e.tabIndex = newer ? 0 : -1;
+}
+
+/* One line for the update banner: the first line of the release notes, never a repeat of the title. */
+function updateSubtitle(u, st, msg) {
+  if (st !== "available" && st !== "idle") return msg;
+  const first = (u.release_notes || "").split("\n").map((l) => l.replace(/^[#>*\-\s]+/, "").replace(/\*\*/g, "").trim()).find(Boolean) || "";
+  return first.length > 140 ? `${first.slice(0, 137)}…` : first;
+}
 
 function renderUpdate(u) {
   if (!u) return;
@@ -12,13 +33,7 @@ function renderUpdate(u) {
   const showBanner = Boolean(u.available) || ["downloading", "installing", "restarting", "opened", "error"].includes(st);
   $("homeUpdateBanner").classList.toggle("hidden", !showBanner);
 
-  const pill = $("footUpdatePill");
-  if (u.available && u.latest_version) {
-    pill.textContent = `Új: ${u.latest_version}`;
-    pill.classList.remove("hidden");
-  } else {
-    pill.classList.add("hidden");
-  }
+  renderFootVersion();
 
   const sizeTxt = u.asset_size_mb ? ` (${u.asset_size_mb} MB)` : "";
   $("updBannerTitle").textContent = u.available
@@ -29,7 +44,7 @@ function renderUpdate(u) {
   if (st === "downloading" && u.total_mb) {
     msg = `${u.downloaded_mb} / ${u.total_mb} MB (${u.progress_pct}%)`;
   }
-  $("updBannerMsg").textContent = msg;
+  $("updBannerMsg").textContent = updateSubtitle(u, st, msg);
 
   const notes = (u.release_notes || "").trim();
   $("updNotesWrap").classList.toggle("hidden", !notes);

@@ -1799,7 +1799,7 @@ print("progress 20/20", flush=True)
         self.client.put("/api/review/subject", json={"folder": str(a2), "decisions": {ids[0]: "ok", ids[1]: "no"}, "added": [], "types": {}, "reviewer": "x"})
         d2 = ai_verdict.load(a2)
         d2["accepted"] = []
-        ai_verdict._save(a2, d2)  # noqa: SLF001
+        ai_verdict._save(a2, d2)
         self.assertEqual(ai_verdict.compare(a2), {"n": 1, "agree": 1, "ai_confirm_human_no": 0, "ai_reject_human_ok": 0, "unsure": 1})
         # local server needs no confirmation and no key
         self.client.put("/api/ai/settings", json={"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": "q"})

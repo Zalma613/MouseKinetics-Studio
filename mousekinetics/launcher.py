@@ -8,6 +8,8 @@ Closing the window stops the server.
 
 from __future__ import annotations
 
+import logging
+
 import argparse
 import ctypes
 import faulthandler
@@ -25,6 +27,8 @@ from typing import Iterable
 from . import __version__
 from .core import netguard
 from .core import settings as user_settings
+
+log = logging.getLogger(__name__)
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 
@@ -109,8 +113,8 @@ def _enable_hidpi() -> None:
         return
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # type: ignore[attr-defined]
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.debug("ignored error", exc_info=True)
 
 
 def _choose_font_family(available: Iterable[str], preferred: Iterable[str], fallback: str) -> str:
@@ -138,8 +142,8 @@ def _setup_windowed_stdio() -> None:
         fh = open(crash_path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         _CRASH_LOG_FH = fh
         faulthandler.enable(file=fh, all_threads=True)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.debug("ignored error", exc_info=True)
 
 
 def free_port(preferred: int = 8010, tries: int = 20) -> int:
@@ -157,7 +161,7 @@ def free_port(preferred: int = 8010, tries: int = 20) -> int:
 def _already_running(port: int) -> bool:
     """True if a MouseKinetics Studio answers on this port."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as r:  # noqa: S310 - local only
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as r:
             data = json.loads(r.read().decode())
             return data.get("status") == "ok" and "aruco_presets" in data
     except (OSError, ValueError):
@@ -248,7 +252,7 @@ class _ServerController:
     def tls_port(self) -> int:
         return self.port + 1
 
-    def _start_tls(self, uvicorn) -> None:  # noqa: ANN001
+    def _start_tls(self, uvicorn) -> None:
         """Second, HTTPS port on the Wi-Fi so a phone browser may use its camera (best effort)."""
         self.tls_server = self.tls_thread = None
         if not self.lan:
@@ -713,8 +717,8 @@ def _control_window(
                 label = str((data.get("device") or {}).get("label") or "").strip()
                 if label:
                     root.after(0, lambda: device_var.set(label))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            log.debug("ignored error", exc_info=True)
 
     def poll() -> None:
         if shutdown_event is not None and shutdown_event.is_set():

@@ -379,13 +379,12 @@ def _compute_measure_stats(
                     else:
                         res = sc_stats.mannwhitneyu(v1, v2, alternative="two-sided")
                         method, stat_v, p_v = "Mann-Whitney U", float(res.statistic), float(res.pvalue)
+                elif use_param:
+                    res = sc_stats.f_oneway(*active_vals)
+                    method, stat_v, p_v = "One-way ANOVA", float(res.statistic), float(res.pvalue)
                 else:
-                    if use_param:
-                        res = sc_stats.f_oneway(*active_vals)
-                        method, stat_v, p_v = "One-way ANOVA", float(res.statistic), float(res.pvalue)
-                    else:
-                        res = sc_stats.kruskal(*active_vals)
-                        method, stat_v, p_v = "Kruskal-Wallis", float(res.statistic), float(res.pvalue)
+                    res = sc_stats.kruskal(*active_vals)
+                    method, stat_v, p_v = "Kruskal-Wallis", float(res.statistic), float(res.pvalue)
                 if math.isfinite(p_v) and math.isfinite(stat_v):
                     rows.append({
                         "Measure": name,
