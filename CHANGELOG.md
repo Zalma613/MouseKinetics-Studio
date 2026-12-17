@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.63
+- **Change % agrees with the change (`stats/explorer.py`)**: the percentage next to a group's change is now computed from the same paired animals as the change itself (mean change divided by the mean starting value), so its sign always matches. Before, it was the average of each animal's own percentage, which could show a drop next to a rise. A group whose mean starting value is zero (typical for counts) shows no percentage. The average of the per-animal percentages stays available as a separate field with its own animal count
+
 ## v1.10.62
 - **Interface tidy-up (Analysis, Main menu, Journal, Settings; `analysis.js`, `nav.js`, `updater.js`, `journal.js`, `review.py`, `styles.css`, `pages/*.html`)**:
   - The video list shows *File, Animal, Test, Session, Trial, Status, Identified* and a new *Warning* column; the animal-table columns (group, dose, extra measurements) are off until ticked in the new *Columns* menu, which remembers the choice, so *Status* no longer slides out of view
