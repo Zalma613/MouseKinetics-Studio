@@ -374,7 +374,9 @@ def _check_validation(p: Project) -> dict[str, Any]:
             items.append(f"{name}: csak {share}% van kézzel pontozva (cél: 10%)")
         if m["sensitivity"] is not None:
             sens[name] = m["sensitivity"]
-            if m["sensitivity"] < MIN_SENSITIVITY:
+            ci = m.get("sensitivity_ci")
+            # warn only when even the upper end of the 95 % interval is below the limit (small samples are uncertain)
+            if m["sensitivity"] < MIN_SENSITIVITY and (not ci or ci[1] < MIN_SENSITIVITY):
                 items.append(f"{name}: a detektor az események {round(100 * m['sensitivity'])}%-át találta meg")
     if len(sens) >= 2 and max(sens.values()) - min(sens.values()) > MAX_SESSION_GAP:
         items.append("A pontosság alkalmanként nagyon eltér, az alkalmak hibaszámai nem hasonlíthatók össze")

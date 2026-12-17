@@ -7,23 +7,25 @@ and adds the ones it missed (``added``). Per recording that gives
 * false positives = rejected events,
 * false negatives = events added by hand.
 
-From those the report gives sensitivity, precision, F1 and Cohen's kappa, per session and per group, because a
+From those the report gives sensitivity, precision, F1, per session and per group, because a
 detector that works well on one session's recordings (camera, light, set-up) can still under-count on another's.
 Recordings reviewed in blind mode (animal and session hidden) are reported separately: only those are free of
 expectation bias. A recording counts only when every one of its events has been decided.
 
-Kappa here is computed over the detected plus the added events only (there is no list of "non-events"), so it is a
-conservative figure: it is lowest when the detector misses a lot. Sensitivity and precision are the main numbers.
+There is deliberately no kappa: without true negatives (the steps or paw placements that were correct) the expected
+agreement from the margins is close to 1 and kappa comes out near 0 or negative even for a very good detector.
+Sensitivity and precision come with a Wilson 95 % confidence interval, because a 10 % sample gives small counts.
+Besides the pooled (event-level) figures, the mean over recordings is given, so animals with many events do not dominate.
 """
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Optional
 
 from ...core.animals import included
 from ...core.project import Project
-from .agreement import cohen_kappa, kappa_label
 from .review import load_decisions, load_events, subjects
 
 TARGET_SHARE = 0.10  # at least this share of the recordings of a session should be scored by hand
@@ -33,22 +35,35 @@ def _ratio(a: float, b: float) -> Optional[float]:
     return round(a / b, 4) if b else None
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> Optional[list[float]]:
+    """Wilson score interval for a proportion k / n; ``None`` when n is 0."""
+    if n <= 0:
+        return None
+    ph = k / n
+    den = 1 + z * z / n
+    centre = (ph + z * z / (2 * n)) / den
+    half = z * math.sqrt(ph * (1 - ph) / n + z * z / (4 * n * n)) / den
+    return [round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4)]
+
+
+def _macro(rows: list[dict[str, Any]], num: str, other: str) -> Optional[float]:
+    """Mean over recordings of num / (num + other); recordings with nothing to compare are skipped."""
+    vals = [r[num] / (r[num] + r[other]) for r in rows if r[num] + r[other] > 0]
+    return round(sum(vals) / len(vals), 4) if vals else None
+
+
 def _metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     tp = sum(r["tp"] for r in rows)
     fp = sum(r["fp"] for r in rows)
     fn = sum(r["fn"] for r in rows)
-    pairs: list[tuple[str, str]] = []
-    for r in rows:
-        pairs += [("ok", "ok")] * r["tp"] + [("ok", "no")] * r["fp"] + [("no", "ok")] * r["fn"]
-    kap = cohen_kappa(pairs)
-    sens = _ratio(tp, tp + fn)
-    prec = _ratio(tp, tp + fp)
-    f1 = _ratio(2 * tp, 2 * tp + fp + fn)
     return {
         "recordings": len(rows), "tp": tp, "fp": fp, "fn": fn,
         "auto_events": tp + fp, "manual_events": tp + fn,
-        "sensitivity": sens, "precision": prec, "f1": f1,
-        "kappa": kap["kappa"], "kappa_label": kappa_label(kap["kappa"]),
+        "sensitivity": _ratio(tp, tp + fn), "sensitivity_ci": wilson(tp, tp + fn),
+        "precision": _ratio(tp, tp + fp), "precision_ci": wilson(tp, tp + fp),
+        "f1": _ratio(2 * tp, 2 * tp + fp + fn),
+        # mean over recordings (each recording counts once)
+        "sensitivity_macro": _macro(rows, "tp", "fn"), "precision_macro": _macro(rows, "tp", "fp"),
         # manual / automatic: below 1 the detector over-counts, above 1 it under-counts
         "count_ratio": _ratio(tp + fn, tp + fp),
     }
@@ -97,14 +112,16 @@ def compute(p: Project, test: str = "letra") -> dict[str, Any]:
 
 
 def to_csv(report: dict[str, Any]) -> str:
-    cols = ["Session", "Group", "Scope", "Recordings", "TP", "FP", "FN", "Sensitivity", "Precision", "F1", "Kappa", "Count_ratio"]
+    cols = ["Session", "Group", "Scope", "Recordings", "TP", "FP", "FN", "Sensitivity", "Sens_CI_low", "Sens_CI_high",
+            "Precision", "Prec_CI_low", "Prec_CI_high", "F1", "Sens_macro", "Prec_macro", "Count_ratio"]
     lines = [";".join(cols)]
 
     def add(ss: str, g: str, scope: str, m: dict[str, Any]) -> None:
         if not m["recordings"]:
             return
-        vals = [ss, g, scope, m["recordings"], m["tp"], m["fp"], m["fn"], m["sensitivity"], m["precision"], m["f1"],
-                m["kappa"], m["count_ratio"]]
+        sc, pc = m["sensitivity_ci"] or ["", ""], m["precision_ci"] or ["", ""]
+        vals = [ss, g, scope, m["recordings"], m["tp"], m["fp"], m["fn"], m["sensitivity"], sc[0], sc[1],
+                m["precision"], pc[0], pc[1], m["f1"], m["sensitivity_macro"], m["precision_macro"], m["count_ratio"]]
         lines.append(";".join("" if v is None else str(v) for v in vals))
 
     for r in report["by_session"]:
