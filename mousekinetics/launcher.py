@@ -593,8 +593,8 @@ def _control_window(
         if on:
             ip = detect_lan_ip()
             lan_state["ip"] = ip
-            if ip:
-                lan_url = f"http://{ip}:{controller.port}/telefon?pair={netguard.token()}"
+            if ip and controller.tls_thread is not None:  # the token goes only over HTTPS
+                lan_url = f"https://{ip}:{controller.tls_port}/telefon?pair={netguard.token()}"
                 lan_hint_var.set(tr("lan_hint"))
                 lan_url_var.set(lan_url)
                 lan_qr.pack(side="left", padx=(0, 10))

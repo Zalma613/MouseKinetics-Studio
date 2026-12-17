@@ -38,7 +38,8 @@ class TestNetGuard(unittest.TestCase):
     def setUp(self) -> None:
         self.token = netguard.new_token()
         self.local = TestClient(app_mod.app)
-        self.remote = TestClient(app_mod.app, client=OTHER)
+        self.remote = TestClient(app_mod.app, base_url="https://testserver", client=OTHER)  # another computer, over HTTPS
+        self.remote_http = TestClient(app_mod.app, client=OTHER)
 
     def tearDown(self) -> None:
         netguard.clear_token()
@@ -95,8 +96,33 @@ class TestNetGuard(unittest.TestCase):
         self.assertIn(f"{netguard.COOKIE}={self.token}", cookie)
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Strict", cookie)
+        self.assertIn("Secure", cookie)
         self.assertEqual(self.remote.get("/api/health").status_code, 200)  # the cookie alone is enough now
         self.assertEqual(self.remote.get("/api/project/home").status_code, 403)
+
+    def test_token_is_refused_over_plain_http(self) -> None:
+        for kw in ({"headers": {netguard.HEADER: self.token}}, {"params": {netguard.QUERY: self.token}}):
+            res = self.remote_http.get("/telefon", **kw)
+            self.assertEqual(res.status_code, 403)
+            self.assertIn("HTTPS", res.text)
+        self.assertEqual(self.remote_http.get("/api/health", headers={netguard.HEADER: self.token}).status_code, 403)
+
+    def test_phone_cable_network_may_use_http(self) -> None:
+        cable = TestClient(app_mod.app, client=("172.20.10.2", 5000))
+        self.assertEqual(cable.get("/telefon", headers={netguard.HEADER: self.token}).status_code, 200)
+        self.assertEqual(cable.get("/telefon").status_code, 403)  # still needs the token
+        self.assertEqual(cable.get("/api/project/home", headers={netguard.HEADER: self.token}).status_code, 403)
+
+    def test_test_names_count_as_local_only_while_testing(self) -> None:
+        self.assertTrue(netguard.is_loopback("testclient"))
+        self.assertTrue(netguard.host_allowed("testserver"))
+        old = os.environ.pop("MKS_TESTING")
+        try:
+            self.assertFalse(netguard.is_loopback("testclient"))
+            self.assertFalse(netguard.host_allowed("testserver"))
+            self.assertTrue(netguard.host_allowed("localhost:8010"))
+        finally:
+            os.environ["MKS_TESTING"] = old
 
     def test_new_token_invalidates_the_old_one(self) -> None:
         old = self.token
@@ -127,9 +153,8 @@ class TestNetGuard(unittest.TestCase):
                 info = self.local.get("/api/network/info").json()
             finally:
                 launcher.detect_lan_ip = orig
-            self.assertIn(f"pair={self.token}", info["lan_url"])
-            self.assertTrue(info["lan_url"].startswith("http://10.1.2.3:"))
-            self.assertIn("/telefon?pair=", info["lan_url"])
+            self.assertNotIn("pair=", info["lan_url"])  # the token never goes into a plain-HTTP address
+            self.assertFalse(info["lan_url"].startswith("http://"))
         finally:
             if old is None:
                 os.environ.pop("MKS_SETTINGS_DIR", None)
@@ -249,6 +274,15 @@ class TestAiKeys(unittest.TestCase):
         if os.name == "posix":
             self.assertEqual((self.tmp / "ai_keys.json").stat().st_mode & 0o077, 0)
         self.assertEqual(json.loads((self.tmp / "ai_keys.json").read_text())["ai:x"], "v")
+
+    @unittest.skipUnless(os.name == "posix", "file modes are a POSIX thing")
+    def test_leftover_wide_tmp_file_does_not_keep_its_permissions(self) -> None:
+        tmp = self.tmp / "ai_keys.tmp"
+        tmp.write_text("old", encoding="utf-8")
+        tmp.chmod(0o666)
+        keystore.set("ai:y", "secret")
+        self.assertEqual((self.tmp / "ai_keys.json").stat().st_mode & 0o077, 0)
+        self.assertFalse(tmp.exists())
 
 
 class TestUiEscaping(unittest.TestCase):

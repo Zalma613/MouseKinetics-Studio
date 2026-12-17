@@ -50,8 +50,10 @@ def _write_file(data: dict[str, str]) -> None:
     f = _file()
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp.unlink(missing_ok=True)  # a leftover file may have wider permissions, and O_TRUNC would keep them
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        os.chmod(tmp, 0o600)
         json.dump(data, fh)
     os.replace(tmp, f)
 

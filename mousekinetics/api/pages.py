@@ -121,7 +121,7 @@ class PagesApi(ApiArea):
             "port": port,
             "https_url": https_url,
             "phone_url": f"{https_url}telefon{pair}" if https_url else "",
-            "lan_url": f"http://{ip}:{port}/telefon{pair}" if ip else "",
+            "lan_url": f"{https_url}telefon" if https_url else "",  # no token here: the token goes only into phone_url (HTTPS)
             "local_url": f"http://127.0.0.1:{port}/",
         }
 
