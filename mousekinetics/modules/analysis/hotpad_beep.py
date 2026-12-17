@@ -43,6 +43,7 @@ SUMMARY_HEADERS = [
     "Elso_Nociceptiv_Rel_mp", "Elso_Nociceptiv_Tipus",
     "Allat_Ideje_mp", "Allat_Ideje_Forras", "Kivetel_Latencia_mp",
     "Kivetel_Elotti_Reakcio_Rel_mp", "Kivetel_Elotti_Reakcio_Tipus", "Figyelmeztetes",
+    "Cutoff_mp", "Pontozasi_Plafon_mp",
 ]
 
 EVENTS_HEADERS = [
@@ -524,6 +525,12 @@ def _load_subject_summary_row(folder: Path) -> tuple[Path, list[str], dict[str, 
     return sum_path, cols, row, sid, vname
 
 
+def _row_cap(row: dict[str, Any]) -> Optional[float]:
+    """The score cap the analysis wrote into the subject's summary row (``None`` for older results)."""
+    v = _num(row.get("Pontozasi_Plafon_mp"))
+    return float(v) if v is not None and v > 0 else None
+
+
 def apply_beep_times_to_subject(
     folder: Path,
     t_start: float,
@@ -544,6 +551,10 @@ def apply_beep_times_to_subject(
     lat = min(raw_dt, float(cutoff_s))
 
     sum_path, cols, row, sid, vname = _load_subject_summary_row(folder)
+    cap = _row_cap(row)
+    if cap is not None and cap < float(cutoff_s):  # the result keeps the cap it was scored with
+        censored = raw_dt >= cap
+        lat = min(raw_dt, cap)
     ehits = sorted(x for x in folder.glob("*_hotpad_esemenyek.csv") if not x.name.startswith("._"))
     ev_path = ehits[0] if ehits else (folder / f"egyed_{_safe_id(sid)}_hotpad_esemenyek.csv")
 
@@ -628,6 +639,10 @@ def apply_hotpad_endpoint_to_subject(
         src = "ATNEZES_VEGPONT"
 
     sum_path, cols, row, sid, vname = _load_subject_summary_row(folder)
+    cap = _row_cap(row)
+    if cap is not None and cap < cut:
+        lat = min(lat, cap)
+        is_cens = is_cens or raw_dt >= cap
     rx_label = "Nincs" if is_cens else (event_label or event_code or "Kézi végpont")
     rx_rel = "" if is_cens else _fmt_num(raw_dt)
 
@@ -675,7 +690,7 @@ def write_hotpad_beep_subject(
     min_snr_db: float = 12.0,
 ) -> dict[str, Any]:
     """Analyze one Hotpad recording by audio beeps and write subject result files."""
-    _ = score_cap_s  # kept for CLI option parity with analyze_hotpad_batch.py
+    cap_s = float(score_cap_s) if float(score_cap_s) > 0 else float(cutoff_s)  # 0 = no separate score cap
     safe = _safe_id(subject_id)
     subj_dir = out_dir / f"Egyed_{safe}_hotpad"
     subj_dir.mkdir(parents=True, exist_ok=True)
@@ -719,8 +734,8 @@ def write_hotpad_beep_subject(
         ev_rows.append(_beep_event_row(subject_id, video_path.name, 1, "BEEP_START", "Kezdő csippanás", t0, t0, d1, c1))
         ev_rows.append(_beep_event_row(subject_id, video_path.name, 2, "BEEP_STOP", "Vég csippanás", t1, t0, d2, c2))
         raw_dt = float(t1) - float(t0)
-        censored = raw_dt >= float(cutoff_s)
-        lat = min(raw_dt, float(cutoff_s))
+        censored = raw_dt >= cap_s
+        lat = min(raw_dt, cap_s)
         ev_str = f"0.00s[BEEP_START], {raw_dt:.2f}s[BEEP_STOP]"
         warn = "" if sug.get("status") == "pair" else str(sug.get("note") or "")
     else:
@@ -756,6 +771,8 @@ def write_hotpad_beep_subject(
         "Kivetel_Latencia_mp": _fmt_num(raw_dt),
         "Kivetel_Elotti_Reakcio_Tipus": "Nincs",
         "Figyelmeztetes": warn,
+        "Cutoff_mp": _fmt_num(float(cutoff_s)),
+        "Pontozasi_Plafon_mp": _fmt_num(cap_s),
     })
     _write_csv_rows(subj_dir / f"egyed_{safe}_hotpad_osszesito.csv", SUMMARY_HEADERS, [row])
     _write_csv_rows(subj_dir / f"egyed_{safe}_hotpad_esemenyek.csv", EVENTS_HEADERS, ev_rows)

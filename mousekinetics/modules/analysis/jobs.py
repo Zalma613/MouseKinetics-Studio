@@ -381,7 +381,9 @@ class JobRunner:
             if changes:
                 extra += f". Az előző futáshoz képest {len(changes)} állatnál változtak az események (lásd a naplót)"
             resume.clear_marker(job.out_dir)
-            write_sources(job.out_dir, job.videos)
+            scoring = ({"cutoff_sec": float(job.options.get("cutoff_s", 30.0)), "score_cap_sec": float(job.options.get("score_cap_s", 20.0))}
+                       if job.kind in ("hotpad", "hotpad-hang") else None)
+            write_sources(job.out_dir, job.videos, scoring)
             self._end(job, "kész", f"Kész: {len(names)} videó{extra}. Eredmények: {job.out_dir.name}")
         else:
             self._end(job, "hiba", f"Az elemző hibával állt le (kód {rc}). A részletek a naplóban: {log_path.name}")
