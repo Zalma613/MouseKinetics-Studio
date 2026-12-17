@@ -75,3 +75,31 @@ class TestMigrateUi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_dates_are_offered_from_the_project_sessions(self) -> None:
+        js = (ROOT / "mousekinetics" / "static" / "js" / "journal.js").read_text(encoding="utf-8")
+        self.assertIn("jrSessionDates()", js)
+        self.assertIn("state.project.sessions", js)
+        self.assertIn("dátum nélkül marad", js)  # a column without a date stays out and the page says so
+
+
+class TestQuickEntryTexts(unittest.TestCase):
+    def test_short_example_is_understood_and_texts_are_translated(self) -> None:
+        import json
+        from mousekinetics.core.animals import write_animals
+        from mousekinetics.core.project import ANIMALS_FILE, create_project
+        from mousekinetics.modules.journal import journal
+        with tempfile.TemporaryDirectory() as tmp:
+            p = create_project(Path(tmp) / "p", "P", "EX", ["letra"], [{"name": "t0"}])
+            write_animals(p.folder / ANIMALS_FILE, ["Egyed_ID"], [{"Egyed_ID": "13"}])
+            r = journal.parse_dictation(p, "13: 24,5 g")
+        self.assertEqual((r["animal"], r["values"], r["problems"]), ("13", {"testsuly": 24.5}, []))
+        static = ROOT / "mousekinetics" / "static"
+        raw = (static / "i18n_en.js").read_text(encoding="utf-8")
+        data = json.loads(raw[raw.index("{"):].rstrip().rstrip(";"))
+        html = (static / "pages" / "naplo.html").read_text(encoding="utf-8")
+        for text in ("Mezők ürítése", "13: 24,5 g", "Alkalom…"):
+            self.assertIn(text, data["exact"])
+        self.assertIn(["^Testsúly \\((.+)\\)$", "Body weight ($1)"], data["patterns"])  # label with a unit, e.g. in the measure list
+        self.assertIn('placeholder="13: 24,5 g"', html)
+        self.assertNotIn("Törlés</button>", html.split('id="btnJrQClear"')[1][:40])

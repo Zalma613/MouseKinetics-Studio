@@ -5582,7 +5582,7 @@ a:focus-visible,
 .jr-quick {
   display: grid;
   gap: var(--s3);
-  max-width: 560px;
+  max-width: none;
   margin-bottom: var(--s5);
   padding: var(--s4);
   border: 1px solid var(--line);
@@ -6380,3 +6380,11 @@ a:focus-visible,
 .grid-table td.nowrap { white-space: nowrap; }
 .vid-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; background: color-mix(in srgb, currentColor 14%, transparent); }
 .grid-table td.vid-warn { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Journal quick entry: dictation line and the entry form side by side on a wide screen */
+@media (min-width: 900px) {
+  .jr-quick { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .jr-quick > h3, .jr-quick > .hint, .jr-quick > .actions, .jr-quick > .jr-recent, .jr-quick > #jrQDate { grid-column: 1 / -1; }
+}
+.jr-quick-say { display: grid; gap: var(--s2); }
+.jr-migrate-date { display: flex; gap: var(--s2); flex-wrap: wrap; }

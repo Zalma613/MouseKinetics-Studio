@@ -107,11 +107,14 @@ class TestNetGuard(unittest.TestCase):
             self.assertIn("HTTPS", res.text)
         self.assertEqual(self.remote_http.get("/api/health", headers={netguard.HEADER: self.token}).status_code, 403)
 
-    def test_phone_cable_network_may_use_http(self) -> None:
+    def test_phone_cable_network_needs_https_too(self) -> None:
+        # the 172.20.10.x hotspot network is shared with whoever joins it, so it gets no plain-HTTP exception
         cable = TestClient(app_mod.app, client=("172.20.10.2", 5000))
-        self.assertEqual(cable.get("/telefon", headers={netguard.HEADER: self.token}).status_code, 200)
-        self.assertEqual(cable.get("/telefon").status_code, 403)  # still needs the token
-        self.assertEqual(cable.get("/api/project/home", headers={netguard.HEADER: self.token}).status_code, 403)
+        res = cable.get("/telefon", headers={netguard.HEADER: self.token})
+        self.assertEqual(res.status_code, 403)
+        self.assertIn("HTTPS", res.text)
+        cable_tls = TestClient(app_mod.app, base_url="https://testserver", client=("172.20.10.2", 5000))
+        self.assertEqual(cable_tls.get("/telefon", headers={netguard.HEADER: self.token}).status_code, 200)
 
     def test_test_names_count_as_local_only_while_testing(self) -> None:
         self.assertTrue(netguard.is_loopback("testclient"))

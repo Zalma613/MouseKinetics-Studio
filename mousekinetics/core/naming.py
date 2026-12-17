@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import Any
 
 _PART_RE = re.compile(r"[^A-Za-z0-9-]+")
 _NAME_RE = re.compile(
@@ -48,3 +49,8 @@ def parse_filename(name: str) -> RecordingName | None:
     if not m:
         return None
     return RecordingName(m["round"], m["test"], m["time"], m["animal"], int(m["trial"]), m["ext"] or "")
+
+
+def natural_key(name: str) -> list[Any]:
+    """Sort key that reads digit runs as numbers: Egyed_2 before Egyed_10 (plain text order puts 10 before 2)."""
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t.lower()) for t in re.split(r"(\d+)", name) if t]
