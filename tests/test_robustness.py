@@ -306,6 +306,26 @@ class TestApiErrors(_Tmp):
         self.assertFalse(list(saved.parent.glob(".*.part")))
         self.assertEqual(self.client.post("/api/record/phone-chunk", params={**q, "id": "x", "n": 0}, content=b"").status_code, 400)
 
+    def test_phone_upload_limits_and_cleanup(self) -> None:
+        from mousekinetics.api import record as rec_api
+        q = {"id": "limit123456", "filename": "EXP3_A1_letra_t0_p1.mp4", "session": "t0", "animal": "A1", "test": "letra"}
+        post = lambda n, body: self.client.post(  # noqa: E731
+            "/api/record/phone-chunk", params={**q, "n": n}, content=body)
+        with mock.patch.object(rec_api, "MAX_CHUNK_BYTES", 8):
+            self.assertEqual(post(0, b"x" * 9).status_code, 413)  # one piece too big
+        self.assertEqual(post(0, b"AAAA").status_code, 200)
+        with mock.patch.object(rec_api, "MAX_UPLOAD_BYTES", 6):
+            self.assertEqual(post(1, b"BBBB").status_code, 413)  # the video grows past the limit
+        api = self.app_mod.studio.record
+        self.assertNotIn("limit123456", api.phone_uploads)  # given up: entry and file are gone
+        self.assertEqual(post(0, b"AAAA").status_code, 200)
+        parts = list(self.tmp.rglob(".*.part"))
+        self.assertEqual(len(parts), 1)
+        self.assertEqual(api.cleanup_phone_uploads(), 0)  # still fresh
+        self.assertEqual(api.cleanup_phone_uploads(now=time.time() + 7200), 1)
+        self.assertFalse(list(self.tmp.rglob(".*.part")))
+        self.assertEqual(api.phone_uploads, {})
+
     def test_package_check_is_cached_until_an_install(self) -> None:
         a = self.app_mod
         a._PKG_CACHE.clear()

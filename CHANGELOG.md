@@ -2,9 +2,21 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.68
+## v1.10.70
 - **Significance is judged on the corrected q, not the raw p (`stats.js`, `stats/explorer.py`)**: the stars, the green colour and the significant counter in the statistics tables now follow the FDR-corrected q (Benjamini-Hochberg, all tests of a kind together); the raw p stays next to it in small print. A result that is only significant without correction is yellow and has no star. The summary tile that said *Real change* (any non-zero difference of the mean) is now called *Non-zero change*, and a new tile counts the measures that are significant at q < 0.05
 - **Main menu, progress matrix and step marks add up (`api/project.py`, `inventory.py`, `nav.js`)**: one function (`status_counts`) now sorts the videos into groups that never overlap (analysed, waiting for analysis, unidentified, suggested, source unknown, different source, short, not an animal), and the main menu uses it. The *Next step* card names the open work by kind (for example *62 unidentified videos*, then *33 suggestions wait for confirmation · 2 waiting for analysis*). In the matrix a cell is *Analysed* only when the result belongs to a checked video; a result with an unknown or different source gets its own dashed red colour and is counted separately. The *Analysis* and *Review* steps are marked done only when everything expected is finished, and show an amber *partial* mark otherwise (the badge shows the ratio, for example 1/169)
+
+## v1.10.69
+- **The pairing token no longer travels over plain HTTP (`core/netguard.py`, `api/pages.py`, `launcher.py`)**: the phone QR code and `lan_url` use the HTTPS address only; a non-loopback client on plain HTTP is refused (the phone's USB/hotspot cable network is the one exception). The window QR is shown only while HTTPS is running.
+- **Test host names only while testing**: `testserver`/`testclient` are accepted by the guard only when `MKS_TESTING` is set.
+- **Key file permissions (`core/keystore.py`)**: a leftover temporary key file with wide permissions is removed and the new one is created exclusively with mode 0600.
+
+## v1.10.68
+- **Phone uploads are bounded (`api/record.py`)**: one piece may be at most 64 MB and one video at most 4 GB; an upload that got no new piece for an hour is abandoned (its half-written file is deleted and the entry forgotten).
+- **Swallowed errors say what failed**: the debug/warning lines of ignored errors now name the operation and the file or device (never a secret value).
+- **Project cards (`core/project.py`, `nav.js`)**: the video count includes the per-test and per-session subfolders of `felvetelek/`; every part of the card meta line is translated in the English UI, as are "filename" values in the video table; a project opened while the project search still runs no longer shows the "found projects" list above "Next step".
+- **Video table**: status is a short coloured chip (full text in the tooltip) and the warning is cut to one line with the full text in the tooltip, so rows stay one line high.
+- **Skin check (`tools/skin_screens.js`, `tests/test_skin_screens.py`)**: opens the main pages in every skin, theme and three accents and checks for script errors, sideways scrolling and heading contrast (skipped when node/playwright are missing).
 
 ## v1.10.67
 - **The application is built by a function (`app.py`, `launcher.py`)**: `create_app()` makes a complete, independent application and returns it (the shared objects are on `app.state.studio`); importing `mousekinetics.app` builds nothing any more. The launcher builds one application for the HTTP and the HTTPS server, and the restart hook for updates is passed in as an argument. The tests make a fresh application each, so they cannot leak state into one another, and the aliases that were kept only for the tests are gone. Nothing changes for the user

@@ -9,6 +9,10 @@ const STATUS_LABELS = {
   javasolt: ["Javasolt azonosítás", "state-unknown"], "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"],
   "eltérő forrás": ["Másik videó eredménye", "state-unknown"], "forrás ismeretlen": ["Elemezve, forrás ismeretlen", "state-unknown"] };
 
+// Short names for the table: the full status goes into the tooltip, so a row stays one line high.
+const STATUS_SHORT = { "rövid": "Hibás", "nem állat": "Nem állat", javasolt: "Javasolt", "új": "Új", elemezve: "Elemezve",
+  ismeretlen: "Ismeretlen", "eltérő forrás": "Másik videó", "forrás ismeretlen": "Forrás?" };
+
 /* Quick analysis (one video, no project): a short note on the page, and, once the videos are of several
  * animals, a gentle offer to keep them as a project. */
 function updateQuickUi() {
@@ -174,9 +178,14 @@ const VID_COLS = () => [
     cell: (i) => el("td", { textContent: i.session ? sessionLabel(i.session) : "–" }) },
   { key: "trial", label: "Próba", val: (i) => (i.status === "ismeretlen" ? "" : i.trial), cell: (i) => el("td", { textContent: trialText(i) }) },
   { key: "status", label: "Állapot", val: (i) => (STATUS_LABELS[i.status] || [i.status])[0],
-    cell: (i) => el("td", { className: (STATUS_LABELS[i.status] || [i.status, ""])[1], textContent: (STATUS_LABELS[i.status] || [i.status])[0] }) },
-  { key: "how", label: "Azonosítva", val: (i) => i.how || "", cell: (i) => el("td", { className: "dim", textContent: i.how || "–" }) },
-  { key: "warning", label: "Figyelmeztetés", val: (i) => i.warning || "", cell: (i) => el("td", { className: "dim", textContent: i.warning || "–" }) },
+    cell: (i) => {
+      const full = (STATUS_LABELS[i.status] || [i.status, ""]);
+      const td = el("td", { className: "nowrap" });
+      td.append(el("span", { className: `vid-chip ${full[1]}`, textContent: STATUS_SHORT[i.status] || full[0], title: full[0] }));
+      return td;
+    } },
+  { key: "how", label: "Azonosítva", val: (i) => i.how || "", cell: (i) => el("td", { className: "dim nowrap", textContent: i.how || "–" }) },
+  { key: "warning", label: "Figyelmeztetés", val: (i) => i.warning || "", cell: (i) => el("td", { className: "dim vid-warn", textContent: i.warning || "–", title: i.warning || "" }) },
   // animal-sheet columns (group, dose, blood values ...) are off until picked in the Columns menu, so the important ones stay in view
   ...an.columns.filter((c) => an.extraOn.has(c)).map((c) => ({ key: `f:${c}`, label: COL_LABELS[c] || c, val: (i) => (i.fields || {})[c] || "",
     cell: (i) => el("td", { textContent: (i.fields || {})[c] || "–" }) })),

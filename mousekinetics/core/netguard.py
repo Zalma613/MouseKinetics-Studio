@@ -5,17 +5,18 @@ computer on the network could reach it. This module is an ASGI middleware that c
 
 * a client on this computer (loopback) may use everything;
 * any other client needs the random pairing token (in the QR code of the phone page) and may then reach the phone
-  camera pages and nothing else;
+  camera pages and nothing else; the token is accepted over HTTPS only (on plain HTTP anybody on the network could read
+  it), except on the iPhone's own cable/hotspot network, which nothing else shares;
 * the ``Host`` header must be this computer (DNS rebinding) and a state-changing request must come from our own page (CSRF).
 """
 
 from __future__ import annotations
 
-import logging
-
 import hmac
 import ipaddress
 import json
+import logging
+import os
 import secrets
 from http.cookies import SimpleCookie
 from typing import Any
@@ -35,9 +36,18 @@ PHONE_PATHS = (
 )
 PHONE_PREFIXES = ("/static/", "/brand/", "/api/record/", "/api/phone/")
 
-# The test client reports "testclient" as its address and "testserver" as the host name; neither can come from a socket.
-_LOCAL_NAMES = {"localhost", "testserver"}
-_LOCAL_CLIENTS = {"testclient", "localhost"}
+_LOCAL_NAMES = {"localhost"}
+_LOCAL_CLIENTS = {"localhost"}
+# The test client reports "testclient" as its address and "testserver" as the host name; they count as this computer
+# only while the tests run (MKS_TESTING), never in the program.
+_TEST_NAMES = {"testserver"}
+_TEST_CLIENTS = {"testclient"}
+# The private network of an iPhone's Personal Hotspot (USB cable): only the phone and the computer are on it.
+_PRIVATE_LINK = ipaddress.ip_network("172.20.10.0/28")
+
+
+def _testing() -> bool:
+    return bool(os.environ.get("MKS_TESTING"))
 
 _token: str = ""
 
@@ -61,7 +71,7 @@ def clear_token() -> None:
 def is_loopback(addr: str | None) -> bool:
     if not addr:
         return False
-    if addr in _LOCAL_CLIENTS:
+    if addr in _LOCAL_CLIENTS or (_testing() and addr in _TEST_CLIENTS):
         return True
     try:
         ip = ipaddress.ip_address(addr.split("%")[0])
@@ -85,11 +95,18 @@ def host_allowed(host_header: str) -> bool:
     name = host_name(host_header)
     if not name:
         return False
-    if name in _LOCAL_NAMES:
+    if name in _LOCAL_NAMES or (_testing() and name in _TEST_NAMES):
         return True
     try:
         ipaddress.ip_address(name)
         return True
+    except ValueError:
+        return False
+
+
+def on_private_link(addr: str | None) -> bool:
+    try:
+        return ipaddress.ip_address((addr or "").split("%")[0]) in _PRIVATE_LINK
     except ValueError:
         return False
 
@@ -138,13 +155,17 @@ class NetGuard:
             await self.app(scope, receive, send)
             return
 
-        # another computer: pairing token first, then only the phone paths
+        # another computer: it must use HTTPS (the token would travel in clear text otherwise), then the pairing token,
+        # then only the phone paths
+        if scope.get("scheme") in ("http", "ws") and not on_private_link(client):
+            await self._deny(scope, send, 403, "Use the HTTPS address")
+            return
         query = parse_qs(scope.get("query_string", b"").decode("latin-1")).get(QUERY, [""])[0]
         jar: SimpleCookie = SimpleCookie()
         try:
             jar.load(headers.get("cookie", ""))
         except Exception:
-            log.debug("ignored error", exc_info=True)
+            log.debug("could not parse the Cookie header of a request", exc_info=True)
         cookie = jar[COOKIE].value if COOKIE in jar else ""
         header_token = headers.get(HEADER, "")
         if not (_valid(cookie) or _valid(header_token) or _valid(query)):

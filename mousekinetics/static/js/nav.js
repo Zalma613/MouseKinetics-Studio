@@ -140,6 +140,17 @@ async function loadIntegrity() {
   } catch (_) { /* optional */ }
 }
 
+// One span per part, so each part ("12 állat", "154 videó") is translated on its own in the English UI.
+function suggestedMeta(parts) {
+  const box = el("span", { className: "suggested-meta" });
+  if (!parts.length) { box.textContent = "MouseKinetics mappa"; return box; }
+  parts.forEach((t, i) => {
+    if (i) box.append(document.createTextNode(" · "));
+    box.append(el("span", { textContent: t }));
+  });
+  return box;
+}
+
 function renderSuggestedList(container, projects) {
   container.innerHTML = "";
   for (const proj of projects) {
@@ -175,7 +186,7 @@ function renderSuggestedList(container, projects) {
     card.append(
       top,
       el("span", { className: "suggested-path", textContent: proj.folder }),
-      el("span", { className: "suggested-meta", textContent: metaParts.join(" · ") || "MouseKinetics mappa" }),
+      suggestedMeta(metaParts),
       btn,
     );
     container.appendChild(card);
@@ -204,6 +215,10 @@ async function loadSuggestedProjects() {
     const { projects } = await (await api("/api/projects/discover")).json();
     const list = projects || [];
     for (const [, l] of boxes) clearBlockSkeleton($(l));
+    if (state.project) {  // a project was opened while the search ran: the list must not appear above "Következő lépés"
+      for (const [wrap] of boxes) $(wrap).classList.add("hidden");
+      return;
+    }
     $("homeSuggested").classList.toggle("hidden", !list.length);
     $("projSuggested").classList.toggle("hidden", !list.length);
     markFirstRun(!list.length);

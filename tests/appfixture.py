@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from types import SimpleNamespace
+
+os.environ.setdefault("MKS_TESTING", "1")  # lets the test client's names count as this computer (core/netguard.py)
 
 from mousekinetics.api.record import CameraReq
 from mousekinetics.app import create_app
