@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.77
+- **Older loose name matches need confirming again (`inventory.py`, `api/videos.py`)**: videos that earlier versions "recognised" from the file name alone (no per-field source, never confirmed) stayed identified without any question, so a wrong match could be analysed under the wrong animal. When a project is opened, these entries are changed once into suggestions (*Suggested*, to be confirmed on the Analysis page); identifications from a QR card, entered by hand or confirmed stay as they are. The change is written to the audit log (`azonositas_migracio`). Confirming a suggestion now marks all its fields as confirmed
+
 ## v1.10.76
 - **Small unreadable video files are broken recordings (`modules/analysis/clipcheck.py`)**: a file under 30 MB that cannot be opened, or has no frames (a cut-off transfer, a stub), used to pass the short-clip check and could be analysed. It now shows as *Faulty / short recording* with the reason, and stays out of the analysis; files of 30 MB and above are still not opened, to keep long lists quick
 
