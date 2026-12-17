@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.67
+- **Significance is judged on the corrected q, not the raw p (`stats.js`, `stats/explorer.py`)**: the stars, the green colour and the significant counter in the statistics tables now follow the FDR-corrected q (Benjamini-Hochberg, all tests of a kind together); the raw p stays next to it in small print. A result that is only significant without correction is yellow and has no star. The summary tile that said *Real change* (any non-zero difference of the mean) is now called *Non-zero change*, and a new tile counts the measures that are significant at q < 0.05
+
 ## v1.10.66
 - **Change % agrees with the change (`stats/explorer.py`)**: the percentage next to a group's change is now computed from the same paired animals as the change itself (mean change divided by the mean starting value), so its sign always matches. Before, it was the average of each animal's own percentage, which could show a drop next to a rise. A group whose mean starting value is zero (typical for counts) shows no percentage. The average of the per-animal percentages stays available as a separate field with its own animal count
 

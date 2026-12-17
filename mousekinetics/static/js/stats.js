@@ -177,17 +177,33 @@ function _fmtDelta(v, pct) {
   return `${sign}${_fmtStatNum(n)}${pStr}`;
 }
 
+// Significance is judged on the FDR-corrected q; the raw p stays visible but secondary.
+function _sigClass(p, q) {
+  const qv = (q !== null && q !== undefined && q !== "" && Number.isFinite(Number(q))) ? Number(q) : null;
+  const pv = (p !== null && p !== undefined && p !== "" && Number.isFinite(Number(p))) ? Number(p) : null;
+  if (qv !== null && qv < 0.05) return "sig-pill sig";
+  if (pv !== null && pv < 0.05) return "sig-pill trend";
+  return "sig-pill";
+}
+
+function _qStars(q) {
+  const qv = Number(q);
+  if (q === null || q === undefined || q === "" || !Number.isFinite(qv)) return "";
+  return qv < 0.001 ? "***" : qv < 0.01 ? "**" : qv < 0.05 ? "*" : "";
+}
+
 function _sigBadge(p, q, method) {
   if (p === null || p === undefined || !Number.isFinite(Number(p))) return el("span", { className: "dim", textContent: "–" });
-  const pv = Number(p);
-  const star = pv < 0.001 ? "***" : pv < 0.01 ? "**" : pv < 0.05 ? "*" : "ns";
-  const cls = pv < 0.05 ? "sig-pill sig" : pv < 0.10 ? "sig-pill trend" : "sig-pill";
-  const qTip = (q !== null && q !== undefined && Number.isFinite(Number(q))) ? ` · q(FDR)=${fmtP(q)}` : "";
-  return el("span", {
-    className: cls,
-    textContent: `p=${fmtP(pv)}${star !== "ns" ? " " + star : ""}`,
-    title: `${method || ""}${qTip}`.trim(),
+  const hasQ = q !== null && q !== undefined && q !== "" && Number.isFinite(Number(q));
+  const star = _qStars(q);
+  const main = hasQ ? `q=${fmtP(q)}${star ? " " + star : ""}` : `p=${fmtP(p)}`;
+  const span = el("span", {
+    className: _sigClass(p, q),
+    title: `${method || ""} · p=${fmtP(p)}${hasQ ? ` · q(FDR)=${fmtP(q)}` : ""}`.trim(),
   });
+  span.appendChild(document.createTextNode(main));
+  if (hasQ) span.appendChild(el("small", { className: "dim", textContent: ` p=${fmtP(p)}` }));
+  return span;
 }
 
 function _hashJitter(id) {
@@ -288,8 +304,12 @@ async function loadStatExplorer() {
 
 function _rowChanged(r) {
   const moved = r.delta_mean !== null && r.delta_mean !== undefined && Math.abs(r.delta_mean) > 1e-9;
-  const sig = [r.change_p, r.between_p, r.delta_between_p].some((p) => p !== null && p !== undefined && p !== "" && Number(p) < 0.05);
-  return moved || sig;
+  return moved || _rowSignificant(r);
+}
+
+// Significant after the FDR correction (q < 0.05) in any of the three comparisons.
+function _rowSignificant(r) {
+  return [r.change_q, r.between_q, r.delta_between_q].some((q) => q !== null && q !== undefined && q !== "" && Number(q) < 0.05);
 }
 
 function renderStatKpis() {
@@ -300,11 +320,13 @@ function renderStatKpis() {
   if (!d || !d.ready) return;
   const nAnimals = new Set((d.measures || []).flatMap((m) => (m.animals || []).map((a) => a.id))).size;
   const changed = new Set((d.overview_rows || []).filter(_rowChanged).map((r) => r.measure_id)).size;
+  const sigN = new Set((d.overview_rows || []).filter(_rowSignificant).map((r) => r.measure_id)).size;
   const total = new Set((d.overview_rows || []).map((r) => r.measure_id)).size;
   for (const [label, value] of [
     ["Csoportok", `${(d.groups || []).length} csoport · ${nAnimals} állat`],
     ["Összehasonlítás", `${d.baseline} → ${d.compare}`],
-    ["Érdemi változás", `${changed} / ${total} mutató`],
+    ["Nem nulla változás", `${changed} / ${total} mutató`],
+    ["Szignifikáns (q < 0,05)", `${sigN} / ${total} mutató`],
   ]) {
     const k = el("div", { className: "stat-kpi" });
     k.append(el("span", { className: "stat-kpi-l", textContent: label }), el("b", { textContent: value }));
