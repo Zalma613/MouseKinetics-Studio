@@ -118,6 +118,21 @@
           </table>
         </div>
       </details>
+      <details class="more-opts mt-3" id="detCountModels">
+        <summary>Számláló és túlélési modell (futásonkénti hibák, hotpad-latencia)</summary>
+        <p class="lead">A létra mancshibái futásonként számok: negatív binomiális GEE, az állat a klaszter, a lépésszám (vagy az áthaladási idő) logaritmusa az offset. A hotpad-latencia a 20 s-os plafonnál cenzorált: Cox-modell, idő × tényező, az állat szerint robusztus hibával (frailty nélkül). Ha egy állatnak egy időpontban több hotpad-mérése van, az első számít, a többi kimarad (a szám a jegyzetben).</p>
+        <div class="explorer-bar">
+          <button class="btn" type="button" id="btnCountModel">Hibaszám-modell</button>
+          <button class="btn" type="button" id="btnSurvModel">Hotpad Cox-modell</button>
+        </div>
+        <p class="hint-line" id="cmNote"></p>
+        <div class="table-wrap">
+          <table class="grid-table" id="tblCountModel">
+            <thead><tr><th scope="col">Tag</th><th scope="col">χ²</th><th scope="col">df</th><th scope="col">p</th><th scope="col">q (FDR)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
     </div>
   </div>
   </div>

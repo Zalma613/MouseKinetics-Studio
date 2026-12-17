@@ -327,6 +327,44 @@ async function runMixedModel() {
   }
 }
 
+async function runCountModel(kind) {
+  const f1 = ($("selExpGroupCol") && $("selExpGroupCol").value) || "Csoport";
+  const f2 = ($("selMdlFactor2") && $("selMdlFactor2").value) || "";
+  const useRev = $("chkStatReview") ? $("chkStatReview").checked : true;
+  const note = $("cmNote");
+  const tb = $("tblCountModel").tBodies[0];
+  tb.innerHTML = "";
+  note.textContent = "Számolás…";
+  try {
+    const factors = [f1, f2].filter(Boolean).join(",");
+    const url = kind === "surv" ? "/api/stats/survival-model" : "/api/stats/count-model";
+    const d = await (await api(`${url}?factors=${encodeURIComponent(factors)}&use_review=${useRev ? 1 : 0}`)).json();
+    if (!d.ready) {
+      note.textContent = d.reason === "no_statsmodels" ? "A modellhez a statsmodels csomag kell (Elemzés → csomagok)." : "Nincs elég adat a modellhez.";
+      return;
+    }
+    if (d.error) {
+      note.textContent = d.error === "too_few_data" ? "Túl kevés adat a modellhez (legalább 4 állat kell)." : "A modell nem illeszkedett.";
+      return;
+    }
+    for (const t of d.terms) {
+      const tr = el("tr");
+      tr.append(el("td", { textContent: t.term === "time" ? "idő" : t.term.replace("time", "idő") }), el("td", { className: "mono", textContent: String(t.chi2) }),
+        el("td", { className: "mono", textContent: String(t.df) }), el("td", { className: "mono", textContent: fmtP(t.p_value) }));
+      const tdq = el("td");
+      tdq.appendChild(_sigBadge(t.p_value, t.q_FDR, "Wald"));
+      tr.appendChild(tdq);
+      tb.appendChild(tr);
+    }
+    const extra = kind === "surv"
+      ? ` ${d.n_animals} állat, ${d.n_events} esemény, ${d.n_censored} cenzorált; kimaradt ismételt mérés: ${d.dropped_measurements}.`
+      : ` ${d.n_runs} futás, ${d.n_animals} állat (${d.runs_per_animal} futás/állat); offset: ${d.exposure === "steps" ? "becsült lépésszám" : "áthaladási idő"}.`;
+    note.textContent = `${d.model}: ${d.formula}.${extra}`;
+  } catch (_) {
+    note.textContent = "A modell nem futott le.";
+  }
+}
+
 async function loadStatExplorer() {
   if (!$("secStatExplorer")) return;
   const useRev = $("chkStatReview") ? $("chkStatReview").checked : true;
@@ -1248,6 +1286,8 @@ function bindStats() {
   if ($("selExpView")) $("selExpView").addEventListener("change", renderStatExplorer);
   if ($("btnExpRefresh")) $("btnExpRefresh").addEventListener("click", loadStatExplorer);
   if ($("btnMixedModel")) $("btnMixedModel").addEventListener("click", runMixedModel);
+  if ($("btnCountModel")) $("btnCountModel").addEventListener("click", () => runCountModel("count"));
+  if ($("btnSurvModel")) $("btnSurvModel").addEventListener("click", () => runCountModel("surv"));
   for (const id of ["selChartMeasure", "selChartMeasureX", "selChartType", "selChartErr", "inpChartTitle", "chkChartPoints", "chkChartSig"]) {
     if ($(id)) $(id).addEventListener("change", () => {
       if (id === "selChartMeasure") exp.measureId = $("selChartMeasure").value;
