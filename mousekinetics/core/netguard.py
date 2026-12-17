@@ -42,8 +42,6 @@ _LOCAL_CLIENTS = {"localhost"}
 # only while the tests run (MKS_TESTING), never in the program.
 _TEST_NAMES = {"testserver"}
 _TEST_CLIENTS = {"testclient"}
-# The private network of an iPhone's Personal Hotspot (USB cable): only the phone and the computer are on it.
-_PRIVATE_LINK = ipaddress.ip_network("172.20.10.0/28")
 
 
 def _testing() -> bool:
@@ -104,13 +102,6 @@ def host_allowed(host_header: str) -> bool:
         return False
 
 
-def on_private_link(addr: str | None) -> bool:
-    try:
-        return ipaddress.ip_address((addr or "").split("%")[0]) in _PRIVATE_LINK
-    except ValueError:
-        return False
-
-
 def path_allowed_for_phone(path: str) -> bool:
     return path in PHONE_PATHS or path.startswith(PHONE_PREFIXES)
 
@@ -157,7 +148,7 @@ class NetGuard:
 
         # another computer: it must use HTTPS (the token would travel in clear text otherwise), then the pairing token,
         # then only the phone paths
-        if scope.get("scheme") in ("http", "ws") and not on_private_link(client):
+        if scope.get("scheme") in ("http", "ws"):  # also on the phone cable: other devices can join a hotspot network
             await self._deny(scope, send, 403, "Use the HTTPS address")
             return
         query = parse_qs(scope.get("query_string", b"").decode("latin-1")).get(QUERY, [""])[0]
