@@ -24,6 +24,11 @@ statisztika*/
 *.csv
 !mousekinetics/**/*.csv
 docs/*_valtozasnaplo.pdf
+Teszt2/
+**/jegyzokonyv.jsonl
+**/elemzes.json
+**/felvetelek/
+**/eredmenyek/
 
 # iPhone app: the Xcode project is generated from project.yml
 *.xcodeproj/

@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.58
+- **Updates need a checksum; project data ignored by git (`core/updater.py`, `.gitignore`)**: a release asset without a SHA-256 checksum is no longer installed automatically (the install button is hidden and the release page is the way to get it; a download that reaches the installer step without one is deleted and refused). A download whose checksum does not match was already refused. The data folders and files of a project (`felvetelek/`, `eredmenyek/`, the log and the analysis record) and test project folders are now in `.gitignore`, so they cannot be added by accident
+
 ## v1.10.55
 - **Stability fixes (`core/project.py`, `api/project.py`, `review.js`, `pose.js`, `main.js`)**: the project search skips folders the system will not let it read (macOS privacy-protected folders) instead of failing; the Review page no longer throws a script error when the pose or the depth chart is drawn before the subject has loaded; the start-up check for an open project no longer ends in a 409 error in the console when none is open (new `/api/project/current`); and the service worker is registered only over HTTPS (the phone page registers its own) and a failure to load it is no longer an uncaught error
 

@@ -222,6 +222,13 @@ class TestAuditLog(_Tmp):
             self.assertIn(a, audit.ACTIONS)
 
 
+class TestRepoHygiene(unittest.TestCase):
+    def test_gitignore_covers_project_data(self) -> None:
+        text = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        for pat in ("Teszt2/", "**/jegyzokonyv.jsonl", "**/elemzes.json", "**/felvetelek/", "**/eredmenyek/"):
+            self.assertIn(pat, text)
+
+
 class TestSmallHelpers(_Tmp):
     def test_digest(self) -> None:
         f = self.tmp / "u.bin"
@@ -232,6 +239,18 @@ class TestSmallHelpers(_Tmp):
         with self.assertRaises(RuntimeError):
             verify_digest(f, "sha256:" + "0" * 64)
         self.assertFalse(f.exists())  # a bad download is not kept
+
+    def test_missing_digest_is_refused_when_required(self) -> None:
+        from mousekinetics.core.updater import has_sha256  # noqa: PLC0415
+
+        f = self.tmp / "u.bin"
+        f.write_bytes(b"x")
+        self.assertFalse(has_sha256(""))
+        self.assertFalse(has_sha256("md5:abc"))
+        self.assertTrue(has_sha256("sha256:" + "0" * 64))
+        with self.assertRaises(RuntimeError):
+            verify_digest(f, "", required=True)
+        self.assertFalse(f.exists())  # nothing unverified stays on disk
 
     def test_atomic_write(self) -> None:
         f = self.tmp / "a.json"

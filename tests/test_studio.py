@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -2557,11 +2558,13 @@ class TestUpdater(unittest.TestCase):
                         "name": "MouseKinetics-Studio-2.0.0-macOS.dmg",
                         "browser_download_url": "https://github.com/Zalma613/MouseKinetics-Studio/releases/download/v2.0.0/app.dmg",
                         "size": 1024,
+                        "digest": "sha256:" + hashlib.sha256(b"dmg-bytes").hexdigest(),
                     },
                     {
                         "name": "MouseKinetics-Studio-2.0.0-Windows-Setup.exe",
                         "browser_download_url": "https://github.com/Zalma613/MouseKinetics-Studio/releases/download/v2.0.0/setup.exe",
                         "size": 1024,
+                        "digest": "sha256:" + "b" * 64,
                     },
                 ],
             }
