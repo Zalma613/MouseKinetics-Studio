@@ -111,7 +111,8 @@ class VideosApi(ApiArea):
             if not (t and s):
                 skipped += 1
                 continue
-            hf["animal"] = "megerősítve" if hf.get("animal", "").startswith("javaslat") else hf.get("animal", "megerősítve")
+            hf["animal"] = hf.get("animal", "megerősítve")
+            hf = {k: ("megerősítve" if str(v).startswith("javaslat") else v) for k, v in hf.items()}
             ana_inv.remember_card(p, str(Path(path).resolve()), {"animal": it["animal"], "test": t, "time": s, "round": p.code,
                                                                   "how_fields": hf}, how="megerősítve")
             audit.log(p.folder, "azonositas_megerositve", {"file": Path(path).name, "animal": it["animal"]})

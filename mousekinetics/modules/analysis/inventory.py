@@ -36,6 +36,25 @@ KINDS = {
 }
 
 
+# How a remembered identification was made. Everything else (older versions wrote "fájlnév (felismerve)" and
+# other loose name matches, with no per-field source) was never checked by the user.
+_TRUSTED_HOW = {"", "QR-kártya", "megerősítve", "megadva"}
+LEGACY_HOW = "javaslat (régi azonosítás)"
+
+
+def _migrate_loose(p: Project, data: dict[str, Any]) -> int:
+    """One-time: identifications made by loose name matching before v1.10.59 become suggestions the user must confirm."""
+    n = 0
+    for entry in data["identified"].values():
+        how = str(entry.get("how") or "")
+        if how in _TRUSTED_HOW or entry.get("how_fields") or entry.get("confirmed") or how.startswith("javaslat"):
+            continue
+        entry["how"] = LEGACY_HOW
+        entry["how_fields"] = {k: LEGACY_HOW for k in ("animal", "test", "session") if entry.get(k)}
+        n += 1
+    return n
+
+
 def load_state(p: Project) -> dict[str, Any]:
     try:
         data = json.loads((p.folder / ANALYSIS_FILE).read_text(encoding="utf-8"))
@@ -44,6 +63,13 @@ def load_state(p: Project) -> dict[str, Any]:
     data.setdefault("sources", [])
     data.setdefault("identified", {})
     data.setdefault("not_animal", [])  # paths marked as "not an animal recording" (calibration clips, tests)
+    migrated = _migrate_loose(p, data)
+    if migrated:
+        try:
+            save_state(p, data)
+            audit.log(p.folder, "azonositas_migracio", {"videos": migrated})
+        except OSError:
+            pass
     return data
 
 
@@ -248,7 +274,7 @@ def _describe(p: Project, path: Path, state: dict[str, Any], source: str,
         if meta:
             item["how"] = str(meta.get("how") or "QR-kártya")
             how_fields = dict(meta.get("how_fields") or {})
-    suggested = False
+    suggested = any(str(v).startswith("javaslat") for v in how_fields.values())  # e.g. migrated older matches
     if not meta.get("animal") and parsed is None:
         ids = [r.get("Egyed_ID", "") for r in (animal_rows or {}).values()]
         sug = identify.suggest(p, path.name, ids)
