@@ -123,3 +123,18 @@ class TestPageFiles(unittest.TestCase):
         for name in pages:
             self.assertEqual(html.count(f'id="page-{name}"'), 1)
         self.assertNotIn('style="', html)  # layout goes through classes, not inline attributes
+
+
+class TestProjectCardCounts(unittest.TestCase):
+    def test_videos_below_felvetelek_are_counted(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from mousekinetics.core import project as proj
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "felvetelek" / "letra" / "t0").mkdir(parents=True)
+            (root / "felvetelek" / "letra" / "t0" / "a.mp4").write_bytes(b"x")
+            (root / "felvetelek" / "letra" / "t0" / "._a.mp4").write_bytes(b"x")
+            (root / "felvetelek" / "b.mov").write_bytes(b"x")
+            (root / "c.mp4").write_bytes(b"x")
+            self.assertEqual(proj._count_videos(root), 3)

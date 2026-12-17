@@ -6361,3 +6361,8 @@ a:focus-visible,
 .accent-swatch[data-accent-choice="amber"] { --sw: #f59e0b; }
 .accent-swatch[data-accent-choice="rose"] { --sw: #f43f5e; }
 .accent-swatch[data-accent-choice="cyan"] { --sw: #06b6d4; }
+
+/* Analysis table: one line per video. Status is a short coloured chip, the full warning sits in the tooltip. */
+.grid-table td.nowrap { white-space: nowrap; }
+.vid-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; background: color-mix(in srgb, currentColor 14%, transparent); }
+.grid-table td.vid-warn { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
