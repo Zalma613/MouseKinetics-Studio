@@ -466,6 +466,14 @@ code {
   border-style: dashed;
 }
 
+/* Some, but not all, of the expected items are finished. */
+.step[data-state="partial"] .step-no,
+.home-card[data-state="partial"] .home-card-num {
+  border-color: var(--warn);
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, var(--bg));
+}
+
 .step[data-state="planned"] .step-name {
   color: var(--text-dim);
 }
@@ -2688,6 +2696,12 @@ textarea.methods {
 .matrix-cell-btn[data-state="analyzed"] {
   border-color: var(--accent);
   background: var(--accent);
+}
+
+.matrix-cell-btn[data-state="source"] {
+  border-style: dashed;
+  border-color: var(--danger, var(--warn));
+  background: color-mix(in srgb, var(--danger, var(--warn)) 30%, transparent);
 }
 
 .matrix-cell-btn[data-state="recorded"] {

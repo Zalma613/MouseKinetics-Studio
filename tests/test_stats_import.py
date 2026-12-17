@@ -581,6 +581,25 @@ class TestChartBuilderExplore(unittest.TestCase):
         self.assertAlmostEqual(m["delta_summary"]["Treat"]["pct_mean"], 100 * md / mb, places=1)
         self.assertEqual(m["delta_summary"]["Treat"]["pct_individual_n"], len(rows))
 
+    def test_stars_follow_fdr_q_not_raw_p(self) -> None:
+        # one test with p=0.011 among many others: q is far above 0.05
+        bucket = [{"p_value": 0.011}] + [{"p_value": 0.2 + i * 0.005} for i in range(30)]
+        exp.apply_fdr(bucket)
+        first = bucket[0]
+        self.assertGreater(first["q_FDR"], 0.05)
+        self.assertEqual(first["sig"], "ns")
+        self.assertEqual(first["sig_p"], "*")
+
+    def test_null_measures_give_no_fdr_hits(self) -> None:
+        import random
+        rnd = random.Random(7)
+        hits = 0
+        for _ in range(20):
+            bucket = [{"p_value": rnd.random()} for _ in range(100)]
+            exp.apply_fdr(bucket)
+            hits += sum(1 for b in bucket if b["q_FDR"] < 0.05)
+        self.assertLessEqual(hits, 2)
+
     def test_group_change_pct_edge_cases(self) -> None:
         # per-animal percentages can disagree in sign with the mean difference
         self.assertEqual(exp.group_change_pct([4.0, -1.0], [1.0, 10.0]), round(100 * 1.5 / 5.5, 2))
