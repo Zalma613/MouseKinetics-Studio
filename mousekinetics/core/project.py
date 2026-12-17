@@ -329,11 +329,23 @@ def detect_project_folder(folder: Path) -> Optional[dict[str, Any]]:
     }
 
 
+_SYSTEM_TOPS = {"tmp", "private", "var", "Volumes", "System", "Library", "usr", "etc", "bin", "sbin", "opt", "proc", "sys", "dev"}
+
+
+def _is_system_path(path: Path, home: Path) -> bool:
+    """The file-system root and system/temporary folders are never searched for projects (unless the home folder is inside one)."""
+    try:
+        path.relative_to(home.resolve())
+        return False
+    except (ValueError, OSError):
+        pass
+    parts = path.parts
+    return len(parts) <= 1 or parts[1] in _SYSTEM_TOPS
+
+
 def _default_scan_roots() -> list[Path]:
     home = Path.home()
     candidates = [
-        Path.cwd(),
-        Path.cwd().parent,
         home / "Dokumentumok",
         home / "Documents",
         home / "Asztal",
@@ -350,7 +362,7 @@ def _default_scan_roots() -> list[Path]:
         except OSError:
             continue
         k = str(r)
-        if k not in seen and r.is_dir():
+        if k not in seen and r.is_dir() and not _is_system_path(r, home):
             seen.add(k)
             out.append(r)
     return out

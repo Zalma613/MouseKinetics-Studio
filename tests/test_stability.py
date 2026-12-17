@@ -138,3 +138,36 @@ class TestProjectCardCounts(unittest.TestCase):
             (root / "felvetelek" / "b.mov").write_bytes(b"x")
             (root / "c.mp4").write_bytes(b"x")
             self.assertEqual(proj._count_videos(root), 3)
+
+
+class TestScanRoots(unittest.TestCase):
+    def test_default_roots_ignore_the_working_directory_and_system_folders(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d).resolve()
+            (home / "Documents").mkdir()
+            cwd = Path(d).resolve() / "elsewhere"
+            cwd.mkdir()
+            old = os.getcwd()
+            os.chdir(cwd)
+            try:
+                with mock.patch.object(Path, "home", return_value=home):
+                    roots = proj_mod._default_scan_roots()
+            finally:
+                os.chdir(old)
+            self.assertEqual(roots, [home / "Documents"])
+        self.assertTrue(proj_mod._is_system_path(Path("/"), Path("/home/u")))
+        self.assertTrue(proj_mod._is_system_path(Path("/private/tmp/x"), Path("/home/u")))
+        self.assertTrue(proj_mod._is_system_path(Path("/Volumes/Disk"), Path("/home/u")))
+        self.assertFalse(proj_mod._is_system_path(Path("/home/u/Documents"), Path("/home/u")))
+
+
+class TestVideoListOrder(unittest.TestCase):
+    def test_scan_lists_videos_in_natural_order(self) -> None:
+        from mousekinetics.modules.analysis import inventory
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for n in ("A_19_p1.mp4", "A_1_p1.mp4", "A_20_p1.mp4", "A_2_p1.mp4"):
+                (root / n).write_bytes(b"x")
+            from mousekinetics.core.naming import natural_key
+            names = [f.name for f in sorted(inventory._videos(root), key=lambda v: natural_key(str(v)))]
+            self.assertEqual(names, ["A_1_p1.mp4", "A_2_p1.mp4", "A_19_p1.mp4", "A_20_p1.mp4"])

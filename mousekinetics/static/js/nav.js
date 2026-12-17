@@ -283,7 +283,7 @@ function renderHomeMatrix() {
   const collapsed = state.matrixCollapsed || (state.matrixCollapsed = new Set());
   const groupOf = (a) => a.group || "";
   const hasGroups = m.animals.some((a) => groupOf(a));
-  const animals = hasGroups ? [...m.animals].sort((x, y) => collator.compare(groupOf(x) || "￿", groupOf(y) || "￿")) : m.animals;
+  const animals = hasGroups ? [...m.animals].sort((x, y) => naturalCompare(groupOf(x) || "￿", groupOf(y) || "￿")) : m.animals;
   const ncol = m.sessions.length + 1;
   const tbody = tbl.createTBody();
   let lastGroup = null;
