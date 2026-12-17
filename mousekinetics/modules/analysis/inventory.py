@@ -10,6 +10,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Any, Optional
 
@@ -343,6 +344,50 @@ def scan(p: Project) -> list[dict[str, Any]]:
             seen.add(key)
             items.append(describe(p, f, state, label, animal_rows, dirs))
     return items
+
+
+CALIB_VIDEOS_DIR = Path("kalibracio") / "felvetelek"
+
+
+def move_to_calibration(p: Project, paths: list[str]) -> tuple[list[str], list[str]]:
+    """Move files that lie in the project's recordings folder to ``kalibracio/felvetelek`` (names kept, never overwritten).
+
+    Returns ``(moved, rest)``: ``rest`` are the paths that are not in the project's recordings folder (they are only marked).
+    """
+    base = (p.folder / RECORDINGS_DIR).resolve()
+    dest_dir = p.folder / CALIB_VIDEOS_DIR
+    moved: list[str] = []
+    rest: list[str] = []
+    for path in paths:
+        src = Path(path)
+        try:
+            inside = src.resolve().is_relative_to(base)
+        except OSError:
+            inside = False
+        if not inside or not src.is_file():
+            rest.append(path)
+            continue
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / src.name
+        n = 2
+        while dest.exists():
+            dest = dest_dir / f"{src.stem}_{n}{src.suffix}"
+            n += 1
+        try:
+            shutil.move(str(src), str(dest))
+        except OSError:
+            rest.append(path)
+            continue
+        moved.append(str(dest))
+    return moved, rest
+
+
+def source_issues(p: Project) -> dict[str, Any]:
+    """Results whose source video is unknown (imported) or a different file: statistics and export use them anyway."""
+    items = scan(p)
+    unknown = [i for i in items if i["status"] == "forrás ismeretlen"]
+    other = [i for i in items if i["status"] == "eltérő forrás"]
+    return {"unknown": len(unknown), "other": len(other), "examples": [i["name"] for i in (other + unknown)[:5]]}
 
 
 def remember_card(p: Project, path: str, card: dict[str, Any], how: str = "QR-kártya") -> None:

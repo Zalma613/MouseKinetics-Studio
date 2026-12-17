@@ -989,6 +989,7 @@ function effectNote(t) {
 function renderStats() {
   const d = sx.data;
   const s = d.settings;
+  showSourceIssues("statSourceIssues", "statSourceIssuesText", d.source_issues);
   $("statMissing").classList.toggle("hidden", !d.missing.length);
   $("statMissingText").textContent = `A statisztikához hiányzik néhány Python-csomag (${d.missing.join(", ")}). Egy kattintással telepíthetők.`;
   const life = d.life_events || [];

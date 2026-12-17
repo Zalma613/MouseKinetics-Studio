@@ -118,12 +118,18 @@ class VideosApi(ApiArea):
             confirmed += 1
         return {**self.videos_json(p), "confirmed": confirmed, "skipped": skipped}
     def analysis_not_animal(self, req: NotAnimalReq) -> dict[str, Any]:
-        """Mark files (calibration clips, test shots) as "not an animal recording": they leave the analysis."""
+        """Mark files (calibration clips, test shots) as "not an animal recording": they leave the analysis.
+
+        Files in the project's recordings folder are moved to ``kalibracio/felvetelek``; files elsewhere are only marked."""
         p = self.ctx.project()
         known = {i["path"] for i in ana_inv.scan(p)}
-        changed = ana_inv.mark_not_animal(p, [x for x in req.paths if x in known], req.on)
-        audit.log(p.folder, "nem_allat_felvetel", {"files": len(req.paths), "on": req.on})
-        return {**self.videos_json(p), "changed": changed}
+        paths = [x for x in req.paths if x in known]
+        moved: list[str] = []
+        if req.on:  # calibration clips belong in kalibracio/felvetelek, not among the recordings
+            moved, paths = ana_inv.move_to_calibration(p, paths)
+        changed = ana_inv.mark_not_animal(p, paths, req.on) + len(moved)
+        audit.log(p.folder, "nem_allat_felvetel", {"files": len(req.paths), "on": req.on, "moved": len(moved)})
+        return {**self.videos_json(p), "changed": changed, "moved": len(moved)}
 
     def _match_imported_video(
         self,
