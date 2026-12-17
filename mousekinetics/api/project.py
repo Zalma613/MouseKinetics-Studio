@@ -94,6 +94,7 @@ class ProjectApi(ApiArea):
         self.route("/api/quick/start", self.quick_start, "POST")
         self.route("/api/quick/promote", self.quick_promote, "POST")
         self.route("/api/project", self.project_get, "GET")
+        self.route("/api/project/current", self.project_current, "GET")
         self.route("/api/project/integrity", self.project_integrity, "GET")
         self.route("/api/home/summary", self.home_summary, "GET")
         self.route("/api/home/matrix", self.home_matrix, "GET")
@@ -192,6 +193,11 @@ class ProjectApi(ApiArea):
 
     def project_get(self) -> dict[str, Any]:
         return self.ctx.project_json(self.ctx.project())
+
+    def project_current(self) -> dict[str, Any]:
+        """Like project_get, but 200 with open=false when no project is open (the page asks this on every load)."""
+        p = self.ctx.current_project()
+        return {"open": p is not None, "project": self.ctx.project_json(p) if p is not None else None}
 
     def _subject_is_reviewed(self, s: dict[str, Any]) -> bool:
         if s.get("open", 0) > 0:

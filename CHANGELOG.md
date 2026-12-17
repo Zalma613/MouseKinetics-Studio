@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.55
+- **Stability fixes (`core/project.py`, `api/project.py`, `review.js`, `pose.js`, `main.js`)**: the project search skips folders the system will not let it read (macOS privacy-protected folders) instead of failing; the Review page no longer throws a script error when the pose or the depth chart is drawn before the subject has loaded; the start-up check for an open project no longer ends in a 409 error in the console when none is open (new `/api/project/current`); and the service worker is registered only over HTTPS (the phone page registers its own) and a failure to load it is no longer an uncaught error
+
 ## v1.10.54
 - **A result is tied to the video it was made from (`inventory.py`, `jobs.py`, Analysis page)**: until now a video counted as "analysed" whenever a result folder for its animal / session / trial existed, whichever video it was made from, so a short clip could show as analysed while the real recording looked new. Every finished analysis now writes `forras.json` (file, path, size, time, fingerprint of the first and last 4 MB) into each animal's result folder. The status is *Analysed* only when the fingerprint matches; otherwise *Result of another video* (the result came from a different file) or *Analysed, source unknown* (imported results). Results of earlier runs are checked against the fingerprints in their job record, so they keep their status
 

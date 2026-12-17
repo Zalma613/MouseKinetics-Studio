@@ -488,6 +488,7 @@ function drawDepthChartFor(cv, poseData, curT, span) {
 }
 
 function drawDepthChart(mediaTime) {
+  if (!rv.cur) return;
   const t = typeof mediaTime === "number" && Number.isFinite(mediaTime) ? mediaTime : ($("vidReview").currentTime || 0);
   drawDepthChartFor($("cnvDepth"), ps.data, t, reviewSpan());
 }
@@ -565,6 +566,7 @@ function renderPoseMetrics() {
 }
 
 function drawPose(mediaTime) {
+  if (!rv.cur) return;
   drawPoseOverlay(mediaTime);
   drawReplay(mediaTime);
   drawDepthChart(mediaTime);
