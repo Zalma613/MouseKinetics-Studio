@@ -226,7 +226,8 @@ class RecordApi(ApiArea):
         except Exception as exc:  # noqa: BLE001 - the check is a courtesy
             res = {"file": dest.name, "problems": [f"Az ellenőrzés nem sikerült: {exc}"]}
         res.update({"animal": animal, "test": test, "session": session, "time": dt.datetime.now().isoformat(timespec="seconds")})
-        if r is not None and r.settings.auto_analyze and not any("nem olvasható" in x for x in res.get("problems", [])):
+        identified = meta.get("matched_by") not in ("javasolt", "ismeretlen")  # a guess or nothing is never analysed by itself
+        if r is not None and r.settings.auto_analyze and identified and not any("nem olvasható" in x for x in res.get("problems", [])):
             try:
                 res["analysis"] = self._queue_auto_analysis(p, dest, test, session, animal, bool(r.settings.moving_camera))
             except Exception as exc:  # noqa: BLE001

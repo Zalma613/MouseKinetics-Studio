@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.56
+- **Identifying a video never invents values (`identify.py`, `api/videos.py`, `inventory.py`, Analysis page)**: one shared module now reads the file name for both the video list and the import. Before, a video whose name said nothing got the default animal, the first test and the first session and was marked "recognised by file name". Now only a field that really matched gets a value, and a match from a loose file name is only a *suggestion*: the list shows *Suggested identification*, such a video cannot be analysed, and the new *Confirm suggestions* button (one click for many videos, with the test and session of the import form for what the name does not say) writes the decision into the project. A name token that fits several animals is reported as ambiguous and nothing is chosen. The *Identified* column tells the source field by field (file name / ID card / given / suggestion / confirmed). A name that matches nothing stays *Unknown animal*. A phone upload with a guessed or missing animal is no longer analysed automatically
+
 ## v1.10.54
 - **A result is tied to the video it was made from (`inventory.py`, `jobs.py`, Analysis page)**: until now a video counted as "analysed" whenever a result folder for its animal / session / trial existed, whichever video it was made from, so a short clip could show as analysed while the real recording looked new. Every finished analysis now writes `forras.json` (file, path, size, time, fingerprint of the first and last 4 MB) into each animal's result folder. The status is *Analysed* only when the fingerprint matches; otherwise *Result of another video* (the result came from a different file) or *Analysed, source unknown* (imported results). Results of earlier runs are checked against the fingerprints in their job record, so they keep their status
 
