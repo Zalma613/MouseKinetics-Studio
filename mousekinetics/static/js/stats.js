@@ -159,9 +159,7 @@ async function loadStats() {
 const exp = { data: null, measureId: "", measureXId: "", selSessions: new Set(), selGroups: new Set() };
 const CHART_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#0891b2", "#db2777"];
 
-function _escSvg(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
+const _escSvg = escHtml; // shared helper in core.js
 
 function _fmtStatNum(v, dec = 2) {
   if (v === null || v === undefined || !Number.isFinite(Number(v))) return "–";

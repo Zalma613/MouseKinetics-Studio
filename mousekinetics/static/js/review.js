@@ -763,7 +763,7 @@ function renderLadderStrip() {
     if (e.pos_mm === null || e.pos_mm === undefined) return;
     const dec = rv.decisions[e.id];
     const col = dec === "ok" ? "var(--ok)" : dec === "no" ? "var(--text-dim)" : "var(--warn)";
-    out += `<circle cx="${x(e.pos_mm)}" cy="36" r="${i === rv.idx ? 8 : 6}" fill="${col}" stroke="var(--bg, #000)" stroke-width="1.5"><title>Run ${e.run} · ${e.code || e.label}</title></circle>`;
+    out += `<circle cx="${x(e.pos_mm)}" cy="36" r="${i === rv.idx ? 8 : 6}" fill="${col}" stroke="var(--bg, #000)" stroke-width="1.5"><title>Run ${escHtml(e.run)} · ${escHtml(e.code || e.label)}</title></circle>`;
   });
   svg.setAttribute("viewBox", `0 0 ${W} 64`);
   svg.innerHTML = out;

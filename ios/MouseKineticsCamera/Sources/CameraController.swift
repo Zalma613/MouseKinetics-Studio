@@ -51,7 +51,19 @@ final class CameraController: NSObject, ObservableObject {
 
     // ---- connection
     private let link = LinkDelegate()
-    lazy var urlSession = URLSession(configuration: .default, delegate: link, delegateQueue: nil)
+    /// The program on the Wi-Fi lets only a paired phone in: the token from its QR code goes with every request.
+    private var sessionToken = ""
+    private var builtSession: URLSession?
+    var urlSession: URLSession {
+        let token = UserDefaults.standard.string(forKey: "pairToken") ?? ""
+        if let s = builtSession, token == sessionToken { return s }
+        let cfg = URLSessionConfiguration.default
+        if !token.isEmpty { cfg.httpAdditionalHeaders = ["X-MK-Token": token] }
+        let s = URLSession(configuration: cfg, delegate: link, delegateQueue: nil)
+        builtSession = s
+        sessionToken = token
+        return s
+    }
     private var socket: URLSessionWebSocketTask?
     private var retry = 0
     private var found: URL?  // the address that answered last (scheme and port may differ from what was typed)
@@ -345,7 +357,18 @@ final class CameraController: NSObject, ObservableObject {
     /// The one address everything uses: the picture, the uploads, the Journal and the overview.
     var baseURL: URL? { found ?? addressCandidates(address).first }
 
-    func setAddress(_ text: String) {
+    func setAddress(_ typed: String) {
+        // an address copied from the QR code carries the pairing token (?pair=...): keep it apart from the address
+        var text = typed.trimmingCharacters(in: .whitespaces)
+        if let comps = URLComponents(string: text.contains("://") ? text : "https://\(text)"),
+           let token = comps.queryItems?.first(where: { $0.name == "pair" })?.value, !token.isEmpty {
+            UserDefaults.standard.set(token, forKey: "pairToken")
+            builtSession = nil
+            var clean = comps
+            clean.queryItems = nil
+            clean.path = ""
+            text = (clean.host ?? text) + (clean.port.map { ":\($0)" } ?? "")
+        }
         if text != address { found = nil }
         address = text
         UserDefaults.standard.set(text, forKey: "address")
@@ -718,8 +741,8 @@ extension CameraController: AVAssetWriterDelegate {
 extension CameraController: AVCaptureMetadataOutputObjectsDelegate {
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
         guard scanning, let code = objects.compactMap({ $0 as? AVMetadataMachineReadableCodeObject }).first?.stringValue,
-              let url = URL(string: code), let host = url.host else { return }
+              let url = URL(string: code), url.host != nil else { return }
         scanning = false
-        setAddress(host + (url.port.map { ":\($0)" } ?? ""))
+        setAddress(code)  // the whole link: address and pairing token
     }
 }
