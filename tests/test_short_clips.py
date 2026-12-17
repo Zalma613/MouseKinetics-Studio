@@ -41,9 +41,15 @@ class TestClipCheck(unittest.TestCase):
         self.assertIn("csak", clipcheck.problem(self.tmp / "short.avi"))
         self.assertEqual(clipcheck.problem(self.tmp / "long.avi"), "")
 
-    def test_unreadable_file_is_left_to_the_analysis(self) -> None:
+    def test_unreadable_small_file_is_a_broken_recording(self) -> None:
         (self.tmp / "x.avi").write_bytes(b"not a video")
-        self.assertEqual(clipcheck.problem(self.tmp / "x.avi"), "")
+        self.assertIn("nem olvasható", clipcheck.problem(self.tmp / "x.avi"))
+
+    def test_truncated_mp4_is_a_broken_recording(self) -> None:
+        # the start of a real mp4 container, cut off before any frame
+        head = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 80_000
+        (self.tmp / "cut.mp4").write_bytes(head)
+        self.assertNotEqual(clipcheck.problem(self.tmp / "cut.mp4"), "")
 
 
 class TestListAndRun(unittest.TestCase):
