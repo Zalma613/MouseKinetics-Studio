@@ -169,6 +169,8 @@ class AnalysisApi(ApiArea):
             item = known.get(path)
             if item is None or item["status"] == "ismeretlen":
                 raise HTTPException(status_code=400, detail=f"Nem tudni, kié ez a videó: {Path(path).name}")
+            if item["status"] == "javasolt":
+                raise HTTPException(status_code=400, detail=f"Az azonosítás csak javaslat, erősítsd meg: {Path(path).name}")
             if item["test"] not in ana_inv.KINDS:
                 raise HTTPException(status_code=400, detail=f"Ehhez a teszthez nincs elemző: {item['test']} ({item['name']})")
             groups.setdefault((item["test"], item["session"]), []).append(item)
