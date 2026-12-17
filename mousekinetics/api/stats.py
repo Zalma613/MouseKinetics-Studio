@@ -13,6 +13,7 @@ from ..modules.analysis import engine as ana_engine
 from ..modules.journal import journal as jr
 from ..modules.analysis import inventory as ana_inv
 from ..modules.stats import explorer as st_exp
+from ..modules.stats import factorial as st_factorial
 from ..modules.stats import quality_check as st_qc
 from ..modules.stats import rung_profile as st_rung
 from ..modules.stats import stats as st_mod
@@ -44,6 +45,7 @@ class StatsApi(ApiArea):
         self.route("/api/stats/rung-profile.csv", self.stats_rung_profile_csv, "GET")
         self.route("/api/stats/explore", self.stats_explore, "GET")
         self.route("/api/stats/explore.csv", self.stats_explore_csv, "GET")
+        self.route("/api/stats/model", self.stats_model, "GET")
         self.route("/api/stats/settings", self.stats_settings, "PUT")
         self.route("/api/stats/run", self.stats_run, "POST")
         self.route("/api/stats/status", self.stats_status, "GET")
@@ -86,6 +88,7 @@ class StatsApi(ApiArea):
         stat_test: str = "auto",
         baseline: str = "",
         compare: str = "",
+        min_group_n: int = 3,
     ) -> dict[str, Any]:
         return st_exp.explore(
             self.ctx.project(),
@@ -94,7 +97,14 @@ class StatsApi(ApiArea):
             stat_test=stat_test if stat_test in ("auto", "parametric", "nonparametric") else "auto",
             baseline=baseline,
             compare=compare,
+            min_group_n=min_group_n,
         )
+
+    def stats_model(self, factors: str = "Csoport", use_review: bool = True,
+                    baseline: str = "", compare: str = "") -> dict[str, Any]:
+        """Primary mixed model per measure; ``factors`` is a comma-separated list of animal-table columns."""
+        return st_factorial.fit(self.ctx.project(), [f.strip() for f in factors.split(",")],
+                                use_review=use_review, baseline=baseline, compare=compare)
 
     def stats_explore_csv(
         self,

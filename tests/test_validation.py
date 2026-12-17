@@ -49,7 +49,27 @@ class ValidationReportTests(unittest.TestCase):
         self.assertAlmostEqual(s1["all"]["sensitivity"], 3 / 8, places=3)
         self.assertGreater(s1["all"]["count_ratio"], 1.0)  # the detector under-counts here
         self.assertEqual({g["group"] for g in rep["by_group"]}, {"Ctrl", "Treat"})
-        self.assertIn("S1;Ctrl;all;1;3;1;5", validation.to_csv(rep))
+        self.assertIn("S1;Ctrl;all;1;3;1;5;", validation.to_csv(rep))
+        self.assertNotIn("kappa", s0["all"])
+        self.assertEqual(len(s0["all"]["sensitivity_ci"]), 2)
+        self.assertLess(s0["all"]["sensitivity_ci"][0], s0["all"]["sensitivity"])
+        self.assertGreater(s0["all"]["sensitivity_ci"][1], s0["all"]["sensitivity"])
+
+    def test_good_detector_is_not_called_poor(self):
+        m = validation._metrics([{"tp": 98, "fp": 1, "fn": 1}])
+        self.assertAlmostEqual(m["sensitivity"], 0.9899, places=3)
+        self.assertNotIn("kappa", m)
+        self.assertGreater(m["sensitivity_ci"][0], 0.94)
+
+    def test_wilson_and_macro(self):
+        lo, hi = validation.wilson(5, 10)
+        self.assertAlmostEqual(lo, 0.2366, places=3)
+        self.assertAlmostEqual(hi, 0.7634, places=3)
+        self.assertIsNone(validation.wilson(0, 0))
+        # a recording with many events does not dominate the macro mean
+        m = validation._metrics([{"tp": 90, "fp": 0, "fn": 10}, {"tp": 1, "fp": 0, "fn": 1}])
+        self.assertAlmostEqual(m["sensitivity_macro"], (0.9 + 0.5) / 2, places=3)
+        self.assertGreater(m["sensitivity"], m["sensitivity_macro"])
 
     def test_unfinished_recordings_are_left_out(self):
         subs = [_subject("A1", "S0", 2, open_=1)]
@@ -65,7 +85,7 @@ class ValidationReportTests(unittest.TestCase):
 
     def test_quality_check_flags_session_gap(self):
         def sess(name, sens):
-            m = {"recordings": 3, "sensitivity": sens}
+            m = {"recordings": 3, "sensitivity": sens, "sensitivity_ci": [sens - 0.1, sens + 0.05]}
             return {"session": name, "scored_share": 0.5, "enough": True, "all": m, "blind": {"recordings": 0, "sensitivity": None}}
         rep = {"by_session": [sess("S0", 0.95), sess("S1", 0.7)], "scored_recordings": 6}
         with mock.patch.object(quality_check.validation, "compute", return_value=rep):
