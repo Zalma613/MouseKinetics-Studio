@@ -248,6 +248,18 @@ def _between_test(
         return None
 
 
+def apply_fdr(bucket: list[dict[str, Any]]) -> None:
+    """Benjamini-Hochberg over one family of tests; stars follow q, not the raw p."""
+    if not bucket:
+        return
+    rex._apply_fdr_and_stars(bucket)
+    for item in bucket:
+        if "q_FDR" in item:
+            item["sig_p"] = rex._sig_stars(float(item["p_value"]))
+            item["sig_fdr"] = item.get("Significance", "")
+            item["sig"] = item["sig_fdr"]
+
+
 def group_change_pct(deltas: list[float], baselines: list[float]) -> Optional[float]:
     """Group change in percent: 100 * mean(delta) / |mean(baseline)|.
 
@@ -580,12 +592,7 @@ def explore(
         })
 
     for bucket in (fdr_between_comp, fdr_change, fdr_delta_between):
-        if bucket:
-            rex._apply_fdr_and_stars(bucket)
-            for item in bucket:
-                if "q_FDR" in item:
-                    item["sig_fdr"] = item.get("Significance", "")
-                    item["sig"] = rex._sig_stars(float(item["p_value"]))
+        apply_fdr(bucket)
 
     overview_rows: list[dict[str, Any]] = []
     for m in measures_out:

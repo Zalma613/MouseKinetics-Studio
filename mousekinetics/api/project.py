@@ -223,8 +223,9 @@ class ProjectApi(ApiArea):
         _, rows = p.animals()
         animals_n = len(included(rows))
         items = ana_inv.scan(p)
-        rec_n = len(items)
-        ana_n = sum(1 for i in items if i["status"] == "elemezve")
+        counts = ana_inv.status_counts(items)
+        rec_n = counts["total"]
+        ana_n = counts["analysed"]
         cal_dir = p.folder / CALIB_DIR
         calibs = len(list(cal_dir.glob("*.json"))) if cal_dir.is_dir() else 0
         rev_subs = review.subjects(p)
@@ -239,8 +240,8 @@ class ProjectApi(ApiArea):
             "elokeszites": "done" if (rec_n > 0 or calibs > 0 or ana_n > 0) else "",
             "felvetel": "done" if (rec_n > 0 or ana_n > 0) else "",
             "kalibracio": "done" if calibs > 0 else "optional",
-            "elemzes": "done" if ana_n > 0 else "",
-            "atnezes": "done" if rev_n > 0 else "",
+            "elemzes": self._step_state(ana_n, rec_n),
+            "atnezes": self._step_state(rev_n, len(rev_subs)),
             "statisztika": "done" if stats_ready else "",
             "naplo": "done" if journal_ready else "",
             "export": "done" if export_ready else "",
@@ -253,10 +254,19 @@ class ProjectApi(ApiArea):
             "analyzed": ana_n,
             "reviewed": rev_n,
             "unreviewed": len(rev_subs) - rev_n,
+            "review_total": len(rev_subs),
+            "counts": counts,
             "calibrations": calibs,
             "active_jobs": active_jobs,
             "steps": steps,
         }
+
+    @staticmethod
+    def _step_state(done: int, total: int) -> str:
+        """A step is done only when everything expected is; otherwise it is partial."""
+        if total > 0 and done >= total:
+            return "done"
+        return "partial" if done > 0 else ""
 
     def progress_matrix(self, p: Project) -> dict[str, Any]:
         _, raw_rows = p.animals()
@@ -277,8 +287,14 @@ class ProjectApi(ApiArea):
                 continue
             k = (aid, test, skey)
             cur = rec_status.get(k)
-            st = "analyzed" if it.get("status") == "elemezve" else "recorded"
-            if cur != "analyzed":
+            stt = it.get("status")
+            if stt == "nem állat":
+                continue
+            # a result whose source video is unknown or different is not counted as analysed
+            st = ("analyzed" if stt == "elemezve"
+                  else "source" if stt in ("forrás ismeretlen", "eltérő forrás") else "recorded")
+            rank = {"": 0, "recorded": 1, "source": 2, "analyzed": 3}
+            if rank[st] > rank.get(cur or "", 0):
                 rec_status[k] = st
 
         rev_info: dict[tuple[str, str, str], tuple[bool, str]] = {}
@@ -291,7 +307,7 @@ class ProjectApi(ApiArea):
 
         animals_out: list[dict[str, Any]] = []
         totals: dict[str, dict[str, int]] = {
-            t: {"total": 0, "recorded": 0, "analyzed": 0, "reviewed": 0}
+            t: {"total": 0, "recorded": 0, "analyzed": 0, "reviewed": 0, "source": 0}
             for t in p.tests
         }
         for r in rows:
@@ -308,15 +324,19 @@ class ProjectApi(ApiArea):
                     r_st = rec_status.get(k, "")
                     if rev_done:
                         cell_state = "reviewed"
-                    elif r_st == "analyzed" or folder:
+                    elif r_st == "analyzed":
                         cell_state = "analyzed"
+                    elif r_st == "source" or folder:
+                        cell_state = "source"  # a result exists, but not from a checked video
                     elif r_st == "recorded":
                         cell_state = "recorded"
                     else:
                         cell_state = "missing"
                     test_cells[s.key] = {"state": cell_state, "folder": folder}
                     totals[test]["total"] += 1
-                    if cell_state in ("recorded", "analyzed", "reviewed"):
+                    if cell_state == "source":
+                        totals[test]["source"] += 1
+                    if cell_state in ("recorded", "analyzed", "reviewed", "source"):
                         totals[test]["recorded"] += 1
                     if cell_state in ("analyzed", "reviewed"):
                         totals[test]["analyzed"] += 1

@@ -435,3 +435,29 @@ def results(p: Project) -> list[dict[str, Any]]:
                 out.append({"test": test_dir.name, "session": sess_dir.name, "folder": str(sess_dir),
                             "subjects": len(subjects), "tables": tables})
     return out
+
+
+# One place that sorts the scanned videos into mutually exclusive groups, so the
+# main menu, the progress matrix and the analysis page always add up.
+_STATUS_GROUP = {
+    "elemezve": "analysed",
+    "új": "to_analyse",
+    "ismeretlen": "unidentified",
+    "javasolt": "suggested",
+    "forrás ismeretlen": "source_unknown",
+    "eltérő forrás": "source_other",
+    "rövid": "short",
+    "nem állat": "not_animal",
+}
+STATUS_GROUPS = ("analysed", "to_analyse", "unidentified", "suggested",
+                 "source_unknown", "source_other", "short", "other", "not_animal")
+
+
+def status_counts(items: list[dict]) -> dict[str, int]:
+    """Count videos per group. ``total`` leaves out the non-animal files, and the
+    groups other than ``not_animal`` add up to it."""
+    out = {g: 0 for g in STATUS_GROUPS}
+    for it in items:
+        out[_STATUS_GROUP.get(str(it.get("status") or ""), "other")] += 1
+    out["total"] = len(items) - out["not_animal"]
+    return out
