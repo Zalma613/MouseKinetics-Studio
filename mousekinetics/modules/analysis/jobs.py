@@ -291,6 +291,8 @@ class JobRunner:
             job.log.append(f"⚠️ A kalibrációk nem olvashatók, automatikus kapukkal megy: {exc}")
         job.record["calibration"] = {n: {k: c.get(k) for k in ("source", "rms_mm", "px_per_mm")} for n, c in cals.items()
                                      if not n.startswith("_")}
+        # where each video's scale comes from: its calibration, or the gates the engine estimates itself
+        job.record["skala_forras"] = {n: ("calibration" if n in cals else "estimate") for n in names}
         done = [n for n in names if n in cals]
         rest = [n for n in names if n not in cals]
         passes: list[tuple[list[str], str]] = []

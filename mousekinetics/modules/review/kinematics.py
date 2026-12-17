@@ -506,6 +506,19 @@ def _hotpad_metrics(frames: list[list[Any]]) -> dict[str, Optional[float]]:
     }
 
 
+SCALE_SOURCES = ("calibration", "ladder_model", "pixel")
+
+
+def scale_source(cal: Optional[dict[str, Any]]) -> str:
+    """Where the mm scale of a recording comes from (``skala_forras``): the marker/saved calibration, the ladder model's
+    own estimate (moving camera), or nothing, so everything stays in pixels."""
+    if cal and cal.get("H_img_to_mm"):
+        return "calibration"
+    if cal and cal.get("frame_mm"):
+        return "ladder_model"
+    return "pixel"
+
+
 def summarize_subject(
     folder: Path,
     pose_data: dict[str, Any],
@@ -517,7 +530,7 @@ def summarize_subject(
     mode = pose_data.get("mode") or "static"
     if mode == "hotpad":
         overall = _hotpad_metrics(frames)
-        return {"mode": "hotpad", "unit": "px", "series": [], "suspects": [], "overall": overall, "by_run": {}}
+        return {"mode": "hotpad", "unit": "px", "skala_forras": "pixel", "series": [], "suspects": [], "overall": overall, "by_run": {}}
 
     has_mm = bool(cal and (cal.get("H_img_to_mm") or cal.get("frame_mm")))
     fw = int(pose_data.get("width") or 0)
@@ -540,6 +553,7 @@ def summarize_subject(
     return {
         "mode": mode,
         "unit": depth_info["unit"],
+        "skala_forras": scale_source(cal),
         "threshold": depth_info["threshold"],
         "series": depth_info["series"],
         "suspects": depth_info["suspects"],

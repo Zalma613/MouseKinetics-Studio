@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections
 import csv
+import hashlib
 import json
 import os
 import re
@@ -65,6 +66,8 @@ def load_settings(p: Project) -> dict[str, Any]:
         d.update(json.loads((p.folder / SETTINGS_FILE).read_text(encoding="utf-8")))
     except (OSError, ValueError):
         pass
+    if not isinstance(d.get("locked"), dict):
+        d.pop("locked", None)
     return d
 
 
@@ -80,8 +83,70 @@ def save_settings(p: Project, s: dict[str, Any]) -> dict[str, Any]:
         "comparisons": [{"factor": c["factor"], "type": "numeric" if c.get("type") == "numeric" else "categorical"}
                         for c in s.get("comparisons", []) if c.get("factor") in cols],
     }
+    lock = _read_settings_file(p).get("locked")
+    if lock:
+        if plan_hash(clean) != lock.get("hash"):
+            raise PlanLocked("Az elemzési terv zárolva van; a beállítások nem módosíthatók. Előbb oldd fel a zárolást (a feloldás az auditnaplóba kerül).")
+        clean["locked"] = lock
     (p.folder / SETTINGS_FILE).write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
     return clean
+
+
+class PlanLocked(ValueError):
+    """The settings belong to a locked analysis plan and may not change."""
+
+
+def _read_settings_file(p: Project) -> dict[str, Any]:
+    try:
+        d = json.loads((p.folder / SETTINGS_FILE).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def plan_hash(s: dict[str, Any]) -> str:
+    """Fingerprint of everything that decides the analysis (not of the lock record itself)."""
+    core = {k: s.get(k) for k in ("sessions", "color", "facet", "use_review", "covariate", "comparisons")}
+    return hashlib.sha256(json.dumps(core, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def lock_plan(p: Project, who: str = "") -> dict[str, Any]:
+    """Lock the saved settings as the analysis plan: date, fingerprint and an audit-log entry."""
+    from ...core import audit  # noqa: PLC0415
+
+    s = load_settings(p)
+    if s.get("locked"):
+        return s["locked"]
+    clean = {k: v for k, v in s.items() if k != "locked"}
+    lock = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "hash": plan_hash(clean)}
+    (p.folder / SETTINGS_FILE).write_text(json.dumps({**clean, "locked": lock}, ensure_ascii=False, indent=2), encoding="utf-8")
+    audit.log(p.folder, "statisztika_terv_zarolas", {"hash": lock["hash"], "plan": clean}, who=who)
+    return lock
+
+
+def unlock_plan(p: Project, reason: str, who: str = "") -> None:
+    from ...core import audit  # noqa: PLC0415
+
+    s = load_settings(p)
+    lock = s.pop("locked", None)
+    if not lock:
+        return
+    if not reason.strip():
+        raise ValueError("A feloldáshoz indoklás kell")
+    (p.folder / SETTINGS_FILE).write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    audit.log(p.folder, "statisztika_terv_feloldas", {"hash": lock.get("hash"), "locked_at": lock.get("at"), "reason": reason.strip()}, who=who)
+
+
+def plan_state(p: Project, used: dict[str, Any]) -> dict[str, Any]:
+    """How a run relates to the locked plan: ``locked`` (made from it), ``deviates`` or ``none``."""
+    lock = _read_settings_file(p).get("locked")
+    if not lock:
+        return {"state": "none", "text": "Nincs zárolt elemzési terv: az eredmény felderítő jellegű."}
+    if plan_hash(used) == lock.get("hash"):
+        return {"state": "locked", "at": lock.get("at"), "hash": lock.get("hash"),
+                "text": f"A zárolt tervből készült ({lock.get('at')})."}
+    return {"state": "deviates", "at": lock.get("at"), "hash": lock.get("hash"),
+            "text": "FIGYELEM: az eredmény NEM a zárolt tervből készült; felderítő jellegű."}
 
 
 def life_events(p: Project) -> list[dict[str, str]]:
@@ -141,11 +206,16 @@ def results(p: Project) -> dict[str, Any]:
             for r in csv.DictReader(fh, delimiter=";"):
                 tests.append({k: r.get(k, "") for k in ("teszt", "osszehasonlitas", "mutato", "n_allat", "n_futas", "modszer",
                                                          "p", "q", "valtozas_median")})
+    plan: dict[str, Any] = {}
+    try:
+        plan = json.loads((d / "jegyzokonyv.json").read_text(encoding="utf-8")).get("plan") or {}
+    except (OSError, ValueError):
+        pass
     figs = sorted(x.name for x in (d / "abrak").glob("*.png")) if (d / "abrak").is_dir() else []
     pdfs = sorted(x.name for x in d.glob("jelentes_*.pdf"))
     files = sorted(x.name for x in d.glob("*.csv"))
     return {"ready": True, "folder": str(d), "summary": summary, "tests": tests, "figures": figs,
-            "report": pdfs[0] if pdfs else None, "files": files, "updated": time.strftime("%Y-%m-%d %H:%M", time.localtime(summ.stat().st_mtime))}
+            "report": pdfs[0] if pdfs else None, "plan": plan, "files": files, "updated": time.strftime("%Y-%m-%d %H:%M", time.localtime(summ.stat().st_mtime))}
 
 
 def result_file(p: Project, name: str) -> Path:
@@ -166,6 +236,7 @@ class StatsRunner:
         self._thread: Optional[threading.Thread] = None
         self._project: Optional[Project] = None
         self._settings: dict[str, Any] = {}
+        self._plan: dict[str, Any] = {}
 
     def start(self, python: str, p: Project, s: dict[str, Any]) -> None:
         with self.lock:
@@ -189,6 +260,12 @@ class StatsRunner:
             job["covariate"] = {"name": q["name"] + (f" ({q['unit']})" if q["unit"] else ""), "values": cov}
         out = p.folder / OUT_DIR
         out.mkdir(parents=True, exist_ok=True)
+        self._plan = plan_state(p, s)
+        note = out / "_terv_jegyzet.txt"
+        if self._plan["state"] == "none":
+            note.unlink(missing_ok=True)
+        else:
+            note.write_text(self._plan["text"], encoding="utf-8")
         job_file = out / "_feladat.json"
         job_file.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
         self._project, self._settings = p, s
@@ -223,7 +300,7 @@ class StatsRunner:
             summ = json.loads((p.folder / OUT_DIR / "osszefoglalo.json").read_text(encoding="utf-8")) if rc == 0 else {}
         except (OSError, ValueError):
             pass
-        rec = {**self._settings, "summary": summ, "state": "kész" if rc == 0 else "hiba", "environment": audit.environment()}
+        rec = {**self._settings, "plan": self._plan, "summary": summ, "state": "kész" if rc == 0 else "hiba", "environment": audit.environment()}
         try:
             if rc == 0:
                 (p.folder / OUT_DIR / "jegyzokonyv.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")

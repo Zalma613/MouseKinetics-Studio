@@ -484,6 +484,8 @@ function drawDepthChartFor(cv, poseData, curT, span) {
   ctx.fillStyle = ink;
   ctx.font = "11px system-ui, sans-serif";
   ctx.fillText(`0 ${ana.unit}`, 4, yOf(0) + 3);
+  const scaleTxt = { calibration: "Scale: calibration", ladder_model: "Scale: estimated from the ladder model", pixel: "Scale: none (pixels)" }[ana.skala_forras];
+  if (scaleTxt) ctx.fillText(scaleTxt, padL + 4, Hh - 4);
   ctx.fillText("Paw depth (green: forepaw, purple: hindpaw)", padL + 4, 12);
 }
 

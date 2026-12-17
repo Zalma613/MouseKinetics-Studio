@@ -2,6 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.81
+- **Lockable analysis plan (Statistics → Setup)**: the *Lock analysis plan* button freezes the chosen sessions, factors, covariate and review setting with a date and writes the lock to the audit log. A locked plan cannot be edited (unlocking needs a reason and is audited), and a run always uses the locked plan. Every result records whether it was made from the locked plan; the results panel and the first page of the PDF report say so, and flag results that were not as exploratory
+- **Depth thresholds in millimetres (engine)**: the 20 mm limit between a slip and a deep fall, and the depth limits that tell the tail from a hind paw, were pixel values, so the same dip scored differently on a video with a different scale. They are now millimetres, converted with each video's own px/cm (nothing changes at about 1 px per mm). Each dip also records its depth in mm and the scale it was measured at
+- **Estimated joints are labelled**: the hind knee and fore elbow were interpolated between hip/shoulder and paw. They are drawn as thin, hollow markers and the pose carries an `estimated_joints` list
+- **Movement irregularity index**: the engine's "uncertainty" percentage is a heuristic of how irregular a run was, not a statistical uncertainty. The column is now `Mozgasi_Rendezetlenseg_Index` (older master files with the old name keep working) and the overlay says "Irregularity index"
+- **Scale source in the results (`skala_forras`)**: every exported pose row and run row says whether its mm scale comes from a calibration, from the ladder model's estimate, or is only pixels; the depth chart shows it, and the analysis job record lists it per video
+- **Count and survival models**: ladder foot faults are modelled per run with a negative-binomial (or Poisson) GEE clustered on the animal, with the log of the estimated steps (else crossing time) as the offset. Hot-plate latency is a Cox model censored at the 20 s cap, with time × factor and standard errors robust by animal; repeated measurements of one animal at one time point are reduced to the first one and the number left out is shown. These are not random-effects GLMM or frailty models (statsmodels has no frequentist version of those), and the labels say so
+
 ## v1.10.80
 - **A trial number is no longer taken for an animal (`modules/analysis/identify.py`, `inventory.py`, Analysis page)**: with animals numbered `1…20` next to ones like `D9`, a name such as `D9_1` fitted two animals and nothing was chosen. A name of the form `<ID>_<number>` now gives the animal and, from the number, the trial
 - **File name pattern per source folder**: each source folder on the Analysis page can have a pattern (for example `{animal}_{trial}`) that is tried first on its files
