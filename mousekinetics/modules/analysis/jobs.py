@@ -383,7 +383,7 @@ class JobRunner:
             resume.clear_marker(job.out_dir)
             scoring = ({"cutoff_sec": float(job.options.get("cutoff_s", 30.0)), "score_cap_sec": float(job.options.get("score_cap_s", 20.0))}
                        if job.kind in ("hotpad", "hotpad-hang") else None)
-            write_sources(job.out_dir, job.videos, scoring)
+            write_sources(job.out_dir, job.videos, scoring, since=job.started)
             self._end(job, "kész", f"Kész: {len(names)} videó{extra}. Eredmények: {job.out_dir.name}")
         else:
             self._end(job, "hiba", f"Az elemző hibával állt le (kód {rc}). A részletek a naplóban: {log_path.name}")
