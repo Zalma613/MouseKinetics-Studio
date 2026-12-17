@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.69
+- **The pairing token no longer travels over plain HTTP (`core/netguard.py`, `api/pages.py`, `launcher.py`)**: the phone QR code and `lan_url` use the HTTPS address only; a non-loopback client on plain HTTP is refused (the phone's USB/hotspot cable network is the one exception). The window QR is shown only while HTTPS is running.
+- **Test host names only while testing**: `testserver`/`testclient` are accepted by the guard only when `MKS_TESTING` is set.
+- **Key file permissions (`core/keystore.py`)**: a leftover temporary key file with wide permissions is removed and the new one is created exclusively with mode 0600.
+
 ## v1.10.68
 - **Phone uploads are bounded (`api/record.py`)**: one piece may be at most 64 MB and one video at most 4 GB; an upload that got no new piece for an hour is abandoned (its half-written file is deleted and the entry forgotten).
 - **Swallowed errors say what failed**: the debug/warning lines of ignored errors now name the operation and the file or device (never a secret value).
