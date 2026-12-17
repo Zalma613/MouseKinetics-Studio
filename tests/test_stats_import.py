@@ -581,6 +581,27 @@ class TestChartBuilderExplore(unittest.TestCase):
         self.assertAlmostEqual(m["delta_summary"]["Treat"]["pct_mean"], 100 * md / mb, places=1)
         self.assertEqual(m["delta_summary"]["Treat"]["pct_individual_n"], len(rows))
 
+    def test_mixed_model_time_by_group(self) -> None:
+        try:
+            import statsmodels  # noqa: F401, PLC0415
+        except ImportError:
+            self.skipTest("statsmodels not installed")
+        from mousekinetics.modules.stats import factorial  # noqa: PLC0415
+
+        res = factorial.fit(self.p, ["Csoport"])
+        self.assertTrue(res["ready"])
+        m = next(x for x in res["measures"] if x["measure_id"] == "Mancs_Labhiba_Db")
+        terms = {t["term"]: t for t in m["terms"]}
+        self.assertIn("time × Csoport", terms)
+        self.assertLess(terms["time × Csoport"]["p_value"], 0.01)  # the treated group falls, the other does not
+        self.assertIn("q_FDR", terms["time × Csoport"])
+        self.assertEqual(m["n_animals"], 8)
+
+    def test_mixed_model_needs_a_factor(self) -> None:
+        from mousekinetics.modules.stats import factorial  # noqa: PLC0415
+
+        self.assertEqual(factorial.fit(self.p, [])["reason"], "no_factor")
+
     def test_stars_follow_fdr_q_not_raw_p(self) -> None:
         # one test with p=0.011 among many others: q is far above 0.05
         bucket = [{"p_value": 0.011}] + [{"p_value": 0.2 + i * 0.005} for i in range(30)]

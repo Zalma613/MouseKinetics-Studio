@@ -92,6 +92,23 @@
           <tbody></tbody>
         </table>
       </div>
+      <details class="more-opts mt-3" id="detMixedModel">
+        <summary>Elsődleges elemzés: kevert modell (idő × tényezők)</summary>
+        <p class="lead">Egy modell mutatónként: idő × csoportosítás (× második tényező), az állat véletlen hatás. A csoportonkénti próbák fent csak feltáró jellegűek. A tagok p-értékei mutatók szerint BH-korrigáltak (q).</p>
+        <div class="explorer-bar">
+          <label>Második tényező (nem kötelező)
+            <select id="selMdlFactor2"></select>
+          </label>
+          <button class="btn" type="button" id="btnMixedModel">Modell futtatása</button>
+        </div>
+        <p class="hint-line" id="mdlNote"></p>
+        <div class="table-wrap">
+          <table class="grid-table" id="tblMixedModel">
+            <thead><tr><th scope="col">Mutató</th><th scope="col">Tag</th><th scope="col">χ²</th><th scope="col">df</th><th scope="col">p</th><th scope="col">q (FDR)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
     </div>
   </div>
   </div>
