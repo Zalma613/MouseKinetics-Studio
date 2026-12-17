@@ -263,6 +263,10 @@ function debounce(fn, ms) {
 
 const splitList = (text) => text.split(",").map((s) => s.trim()).filter(Boolean);
 const isIncluded = (r) => !["nem", "0", "false", "n", "no"].includes((r.Bevon || "igen").trim().toLowerCase());
+/* Text order that reads digit runs as numbers (…_2 before …_10), for every table that sorts names. */
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const naturalCompare = (a, b) => naturalCollator.compare(String(a ?? ""), String(b ?? ""));
+
 const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
 
 function fillSelect(sel, items) {

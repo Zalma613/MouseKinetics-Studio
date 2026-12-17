@@ -17,7 +17,7 @@ from typing import Any, Optional
 from ...core import audit
 from ...core.animals import active_on, status_text
 from ...core.fsutil import atomic_write_text
-from ...core.naming import clean_part, parse_filename
+from ...core.naming import clean_part, natural_key, parse_filename
 from ...core.project import Project
 from . import identify
 from . import clipcheck
@@ -352,7 +352,7 @@ def scan(p: Project) -> list[dict[str, Any]]:
     items = []
     folders = [(p.folder / RECORDINGS_DIR, "Felvétel")] + [(Path(s), Path(s).name) for s in state["sources"]]
     for folder, label in folders:
-        for f in sorted(_videos(folder)):
+        for f in sorted(_videos(folder), key=lambda v: natural_key(str(v))):
             key = str(f.resolve())
             if key in seen:
                 continue
