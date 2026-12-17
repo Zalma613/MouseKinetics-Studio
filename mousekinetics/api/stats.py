@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from ..core.project import Project
 from ..modules.analysis import engine as ana_engine
 from ..modules.journal import journal as jr
+from ..modules.analysis import inventory as ana_inv
 from ..modules.stats import explorer as st_exp
 from ..modules.stats import quality_check as st_qc
 from ..modules.stats import rung_profile as st_rung
@@ -59,7 +60,8 @@ class StatsApi(ApiArea):
         e = ana_engine.find_engine()
         return {"overview": st_mod.overview(p), "columns": st_mod.animal_columns(p), "settings": st_mod.load_settings(p),
                 "quantities": jr.load_quantities(p), "life_events": st_mod.life_events(p),
-                "missing": self._stats_packages(e), "runner": self.runner.status(), "results": st_mod.results(p)}
+                "missing": self._stats_packages(e), "runner": self.runner.status(), "results": st_mod.results(p),
+                "source_issues": ana_inv.source_issues(p)}
 
     def stats_quality_check(self) -> dict[str, Any]:
         p = self.ctx.project()

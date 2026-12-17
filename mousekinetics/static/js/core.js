@@ -394,3 +394,10 @@ document.addEventListener("click", (e) => {
     for (const c of det.children) if (c.tagName !== "SUMMARY") replayAnim(c, "panel-in");
   });
 });
+
+/* Warning for results whose source video is unknown or a different file (the statistics and the export use them anyway). */
+function showSourceIssues(boxId, textId, si) {
+  const n = si ? (si.unknown || 0) + (si.other || 0) : 0;
+  $(boxId).classList.toggle("hidden", n === 0);
+  if (n) $(textId).textContent = `${n} eredmény forrása nem ellenőrizhető (${si.unknown} importált, ${si.other} másik videóból készült): a számítás ezeket is használja. Ellenőrizd az Elemzés lépésben.`;
+}
