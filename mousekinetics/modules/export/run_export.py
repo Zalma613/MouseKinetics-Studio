@@ -64,17 +64,17 @@ def num(v: Any) -> Any:
     return s
 
 
-def _subject_pose_kinematics(folder: Path) -> tuple[dict[str, Any] | None, dict[int, dict[str, Any]], str, str]:
+def _subject_pose_kinematics(folder: Path) -> tuple[dict[str, Any] | None, dict[int, dict[str, Any]], str, str, str]:
     if not (folder / pose.POSE_FILE).is_file():
-        return None, {}, "", ""
+        return None, {}, "", "", ""
     pdata = pose.read_pose(folder)
     if not pdata or not pdata.get("frames"):
-        return None, {}, "", ""
+        return None, {}, "", "", ""
     mode = pdata.get("mode") or "static"
     cal = None if mode == "hotpad" else pose.calibration(folder)
     ev = review.load_events(folder)
     kin = kinematics.summarize_subject(folder, pdata, cal, ev)
-    return kin.get("overall"), kin.get("by_run") or {}, mode, str(pdata.get("engine") or "")
+    return kin.get("overall"), kin.get("by_run") or {}, mode, str(pdata.get("engine") or ""), str(kin.get("skala_forras") or "")
 
 
 def load(job: dict[str, Any]) -> dict[str, Any]:
@@ -105,10 +105,10 @@ def load(job: dict[str, Any]) -> dict[str, Any]:
                 if not meas:
                     continue
                 adj, _, reviewed = review_adjust(folder) if job.get("use_review", True) else ({}, set(), False)
-                overall_kin, by_run_kin, pmode, peng = _subject_pose_kinematics(folder)
+                overall_kin, by_run_kin, pmode, peng, scale = _subject_pose_kinematics(folder)
                 if overall_kin:
                     pose_rows.append({"Egyed_ID": animal, "Csoport": group[animal], "Meresi_alkalom": names[key],
-                                      "Teszt": "letra", "Mod": pmode, "Motor": peng,
+                                      "Teszt": "letra", "Mod": pmode, "Motor": peng, "Skala_forras": scale,
                                       **{k: v for k, v in overall_kin.items() if v is not None}})
                 _, rows = read_rows(meas[0])
                 last = offset
@@ -118,7 +118,7 @@ def load(job: dict[str, Any]) -> dict[str, Any]:
                         if col in r:
                             r[col] = max(0.0, float(num(r[col]) or 0) + delta)
                     out = {"Egyed_ID": animal, "Csoport": group[animal], "Meresi_alkalom": names[key], "Futas": run + offset,
-                           "Atnezve": "igen" if reviewed else "nem"}
+                           "Atnezve": "igen" if reviewed else "nem", "Skala_forras": scale or "pixel"}
                     out.update({k: num(v) for k, v in r.items() if k not in ("Egyed_ID", "Futas_Sorszam")})
                     r_kin = by_run_kin.get(run) or overall_kin
                     if r_kin:
@@ -142,13 +142,13 @@ def load(job: dict[str, Any]) -> dict[str, Any]:
                 out = {"Egyed_ID": animal, "Csoport": group[animal], "Meresi_alkalom": names[key]}
                 out.update({k: num(v) for k, v in r.items() if k != "Egyed_ID"})
                 hp_subj = hp_dir / f"Egyed_{raw_id}_hotpad"
-                overall_kin, _, pmode, peng = _subject_pose_kinematics(hp_subj)
+                overall_kin, _, pmode, peng, scale = _subject_pose_kinematics(hp_subj)
                 if overall_kin:
                     for mk, mv in overall_kin.items():
                         if mv is not None:
                             out[mk] = mv
                     pose_rows.append({"Egyed_ID": animal, "Csoport": group[animal], "Meresi_alkalom": names[key],
-                                      "Teszt": "hotpad", "Mod": pmode, "Motor": peng,
+                                      "Teszt": "hotpad", "Mod": pmode, "Motor": peng, "Skala_forras": scale or "pixel",
                                       **{k: v for k, v in overall_kin.items() if v is not None}})
                 hot.append(out)
         rv = root / "eredmenyek" / "letra" / key / "atnezes_osszesito.csv"

@@ -46,3 +46,13 @@ class MmThresholds(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScaleSource(unittest.TestCase):
+    def test_scale_source(self):
+        from mousekinetics.modules.review.kinematics import scale_source
+
+        self.assertEqual(scale_source({"H_img_to_mm": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}), "calibration")
+        self.assertEqual(scale_source({"frame_mm": [1]}), "ladder_model")
+        self.assertEqual(scale_source(None), "pixel")
+        self.assertEqual(scale_source({}), "pixel")
