@@ -248,6 +248,21 @@ def _between_test(
         return None
 
 
+def group_change_pct(deltas: list[float], baselines: list[float]) -> Optional[float]:
+    """Group change in percent: 100 * mean(delta) / |mean(baseline)|.
+
+    Both lists must come from the same paired animals, so the sign always
+    matches the mean difference. Returns None when there is no usable baseline
+    (empty, or mean baseline zero, e.g. counts that are mostly 0).
+    """
+    if not deltas or len(deltas) != len(baselines):
+        return None
+    mb = sum(baselines) / len(baselines)
+    if abs(mb) < 1e-9:
+        return None
+    return round(100.0 * (sum(deltas) / len(deltas)) / abs(mb), 2)
+
+
 def _paired_test(
     sc_stats: Any,
     pairs: list[tuple[float, float]],
@@ -499,10 +514,17 @@ def explore(
             pcts = [ar["pct"] for ar in g_anims if ar["pct"] is not None]
             dbox = _box_summary(deltas)
             p_st = rex._desc_stats(pcts) if pcts else {"mean": math.nan, "sem": math.nan}
+            paired_base = [
+                ar["values"][eff_base] for ar in g_anims if ar["delta"] is not None
+            ]
             delta_summary[g] = {
                 **dbox,
-                "pct_mean": round(p_st["mean"], 2) if math.isfinite(p_st["mean"]) else None,
-                "pct_sem": round(p_st["sem"], 2) if math.isfinite(p_st["sem"]) else None,
+                "pct_mean": group_change_pct(deltas, paired_base),
+                # Mean of the per-animal percentages: a different statistic, kept
+                # separately (animals with a zero baseline drop out of it).
+                "pct_individual_mean": round(p_st["mean"], 2) if math.isfinite(p_st["mean"]) else None,
+                "pct_individual_sem": round(p_st["sem"], 2) if math.isfinite(p_st["sem"]) else None,
+                "pct_individual_n": len(pcts),
             }
 
         for sn in sess_names:

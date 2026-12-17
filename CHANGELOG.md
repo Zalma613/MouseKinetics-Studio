@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.66
+## v1.10.67
 - **The application is built by a function (`app.py`, `launcher.py`)**: `create_app()` makes a complete, independent application and returns it (the shared objects are on `app.state.studio`); importing `mousekinetics.app` builds nothing any more. The launcher builds one application for the HTTP and the HTTPS server, and the restart hook for updates is passed in as an argument. The tests make a fresh application each, so they cannot leak state into one another, and the aliases that were kept only for the tests are gone. Nothing changes for the user
+
+## v1.10.66
+- **Change % agrees with the change (`stats/explorer.py`)**: the percentage next to a group's change is now computed from the same paired animals as the change itself (mean change divided by the mean starting value), so its sign always matches. Before, it was the average of each animal's own percentage, which could show a drop next to a rise. A group whose mean starting value is zero (typical for counts) shows no percentage. The average of the per-animal percentages stays available as a separate field with its own animal count
 
 ## v1.10.65
 - **Statistics and export warn about results of unknown source (`inventory.py`, `api/stats.py`, `api/export.py`, Statistics and Export pages)**: when some results were imported (no record of the video they came from) or were made from a different file than the one in the list, the Statistics and Export pages now show a notice with the counts and a link to the Analysis step, because the calculation uses these results anyway
