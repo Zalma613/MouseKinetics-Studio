@@ -21,9 +21,11 @@ if str(ROOT) not in sys.path:
 from fastapi.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
-from mousekinetics import app as app_mod  # noqa: E402
 from mousekinetics.core import keystore, netguard, settings  # noqa: E402
 from mousekinetics.modules.review import pose_ai  # noqa: E402
+from tests.appfixture import make_app_module  # noqa: E402
+
+app_mod = make_app_module()
 
 OTHER = ("10.0.0.5", 51234)
 

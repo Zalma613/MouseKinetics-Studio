@@ -22,7 +22,7 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 from . import __version__
 from .core import netguard
@@ -210,9 +210,10 @@ def qr_matrix_for_url(url: str) -> list[list[bool]]:
 class _ServerController:
     """Own the local Uvicorn server and allow live switching between localhost and LAN."""
 
-    def __init__(self, port: int, lan: bool = False) -> None:
+    def __init__(self, port: int, lan: bool = False, app: Any = None) -> None:
         self.port = port
         self.lan = bool(lan)
+        self.app = app  # one application for the HTTP and the HTTPS server, and for every restart of them
         self._lock = threading.Lock()
         self.server = None
         self.thread: threading.Thread | None = None
@@ -235,7 +236,7 @@ class _ServerController:
                 netguard.clear_token()
             srv = uvicorn.Server(
                 uvicorn.Config(
-                    "mousekinetics.app:app",
+                    self.app,
                     host=self.host,
                     port=self.port,
                     log_level="warning",
@@ -265,7 +266,7 @@ class _ServerController:
                 return
             srv = uvicorn.Server(
                 uvicorn.Config(
-                    "mousekinetics.app:app",
+                    self.app,
                     host="0.0.0.0",  # noqa: S104 - same LAN switch as the HTTP port
                     port=self.tls_port,
                     log_level="warning",
@@ -764,16 +765,15 @@ def main(argv: list[str] | None = None) -> int:
     lan = False if args.no_lan else (True if args.lan else saved_lan)
     port = free_port(args.port)
     url = f"http://127.0.0.1:{port}/"
-    from . import app as app_mod  # noqa: PLC0415
+    from .app import create_app  # noqa: PLC0415
 
     shutdown_event = threading.Event()
-    controller = _ServerController(port=port, lan=lan)
 
     def request_shutdown() -> None:
         shutdown_event.set()
         controller.stop_async()
 
-    app_mod.set_shutdown_callback(request_shutdown)
+    controller = _ServerController(port=port, lan=lan, app=create_app(on_shutdown=request_shutdown))
     controller.start()
     ready = threading.Event()
 
@@ -794,7 +794,6 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(0.5)
         except KeyboardInterrupt:
             controller.stop_async()
-    app_mod.set_shutdown_callback(None)
     controller.stop()
     return 0
 
