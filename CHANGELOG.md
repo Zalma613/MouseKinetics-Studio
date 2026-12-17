@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.64
+## v1.10.66
 - **The application is built by a function (`app.py`, `launcher.py`)**: `create_app()` makes a complete, independent application and returns it (the shared objects are on `app.state.studio`); importing `mousekinetics.app` builds nothing any more. The launcher builds one application for the HTTP and the HTTPS server, and the restart hook for updates is passed in as an argument. The tests make a fresh application each, so they cannot leak state into one another, and the aliases that were kept only for the tests are gone. Nothing changes for the user
+
+## v1.10.63
+- **Short clips and non-animal files stay out of the analysis (`clipcheck.py`, `inventory.py`, Analysis page)**: a clip that is only a moment long (a failed start, a stopped transfer) used to be listed and analysed like a real recording, and calibration or test clips in the recordings folder were counted as recordings. Small video files are now opened and measured: one shorter than 3 s is marked *Faulty / short recording* and cannot be analysed (a file that cannot be read at all is left to the analysis and the phone check, which report it). The new button *Selected: not an animal recording* marks files as such (calibration clips, test shots): they get the status *Not an animal recording*, stay on disk, are skipped by the analysis and can be unmarked with the same button. The marks are kept in the project's `elemzes.json`
 
 ## v1.10.62
 - **Interface tidy-up (Analysis, Main menu, Journal, Settings; `analysis.js`, `nav.js`, `updater.js`, `journal.js`, `review.py`, `styles.css`, `pages/*.html`)**:
