@@ -211,11 +211,11 @@ function renderJrChart(d) {
   }
   const step = Math.max(1, Math.ceil(dates.length / 8));
   dates.forEach((dd, i) => {
-    if (i % step === 0) svg += `<text x="${x(dd)}" y="${H - 14}" text-anchor="middle" font-size="11" fill="var(--text-dim)">${dd.slice(5)}</text>`;
+    if (i % step === 0) svg += `<text x="${x(dd)}" y="${H - 14}" text-anchor="middle" font-size="11" fill="var(--text-dim)">${escHtml(dd.slice(5))}</text>`;
   });
   for (const a of ids) {
     const pts = d.series[a].map((p) => `${x(p[0])},${y(p[1])}`).join(" ");
-    svg += `<polyline points="${pts}" fill="none" stroke="${col(d.groups[a] || "–")}" stroke-opacity="0.35" stroke-width="1.2"><title>${a}</title></polyline>`;
+    svg += `<polyline points="${pts}" fill="none" stroke="${col(d.groups[a] || "–")}" stroke-opacity="0.35" stroke-width="1.2"><title>${escHtml(a)}</title></polyline>`;
   }
   for (const g of groups) {
     const mean = dates.map((dd) => {
@@ -223,9 +223,9 @@ function renderJrChart(d) {
       return v.length ? [dd, v.reduce((s, z) => s + z, 0) / v.length] : null;
     }).filter(Boolean);
     svg += `<polyline points="${mean.map((p) => `${x(p[0])},${y(p[1])}`).join(" ")}" fill="none" stroke="${col(g)}" stroke-width="3"/>`;
-    for (const p of mean) svg += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.5" fill="${col(g)}"><title>${g}: ${p[1].toFixed(2)}</title></circle>`;
+    for (const p of mean) svg += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.5" fill="${col(g)}"><title>${escHtml(g)}: ${p[1].toFixed(2)}</title></circle>`;
   }
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${d.quantity.name} idősora">${svg}</svg>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escHtml(d.quantity.name)} idősora">${svg}</svg>`;
   const leg = el("div", { className: "legend" });
   for (const g of groups) {
     const sp = el("span", { textContent: `${g} (csoportátlag)` });

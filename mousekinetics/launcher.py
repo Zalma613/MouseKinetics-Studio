@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Iterable
 
 from . import __version__
+from .core import netguard
 from .core import settings as user_settings
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -224,6 +225,10 @@ class _ServerController:
         with self._lock:
             if lan is not None:
                 self.lan = bool(lan)
+            if self.lan:
+                netguard.new_token()  # every time the Wi-Fi mode starts, old QR codes stop working
+            else:
+                netguard.clear_token()
             srv = uvicorn.Server(
                 uvicorn.Config(
                     "mousekinetics.app:app",
@@ -584,7 +589,7 @@ def _control_window(
             ip = detect_lan_ip()
             lan_state["ip"] = ip
             if ip:
-                lan_url = f"http://{ip}:{controller.port}/"
+                lan_url = f"http://{ip}:{controller.port}/telefon?pair={netguard.token()}"
                 lan_hint_var.set(tr("lan_hint"))
                 lan_url_var.set(lan_url)
                 lan_qr.pack(side="left", padx=(0, 10))

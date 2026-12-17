@@ -4,6 +4,10 @@
 
 
 const $ = (id) => document.getElementById(id);
+/** Text for HTML or SVG markup (innerHTML, template strings): names typed by the user must never become tags. */
+function escHtml(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
 const STEPS = ["projekt", "elokeszites", "felvetel", "kalibracio", "elemzes", "atnezes", "statisztika"];
 const COL_LABELS = { Egyed_ID: "Állat", Csoport: "Csoport", Bevon: "Bevonva", Megjegyzes: "Megjegyzés", Dozis: "Dózis",
   Bevetel_datum: "Bekerült" };

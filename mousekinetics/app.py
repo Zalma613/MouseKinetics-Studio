@@ -1,4 +1,4 @@
-"""MouseKinetics Studio – local FastAPI backend. Listens on 127.0.0.1 only.
+"""MouseKinetics Studio – local FastAPI backend. Listens on 127.0.0.1 only (Wi-Fi mode: see core/netguard.py).
 
 This module only puts the application together: every area of the HTTP API is a class in
 ``mousekinetics/api/`` (see ``api/base.py``); the names below that start with an underscore are
@@ -35,6 +35,7 @@ from .api.stats import StatsApi
 from .api.update import UpdateApi
 from .api.videos import VideosApi
 from .core import backup as bk
+from .core import netguard
 from .core import updater as upd_mod
 from .modules.analysis import (
     engine as ana_engine,  # noqa: F401 - the tests patch it through app.ana_engine
@@ -102,6 +103,9 @@ async def _revalidate_ui_files(request: Request, call_next):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
+
+# the outermost layer: Host/Origin checks and, for other computers, the pairing token and the phone-only paths
+app.add_middleware(netguard.NetGuard)
 
 # ------------------------------------------------------------------------ the API areas
 _ANALYSIS = AnalysisApi(_CTX, _BACKUP.touch, _setup, _CTX.project_json)

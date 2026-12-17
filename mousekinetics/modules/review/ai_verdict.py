@@ -208,7 +208,8 @@ def verify_events(
         return {"checked": 0, "local": n_local, "skipped": 0, "remaining": 0, "provider": "", "model": "helyi", "ai": data}
     if n_local:
         _save(folder, data)
-    key, _ = pose_ai.get_api_key(eff_provider)
+    pose_ai.check_base_url(eff_provider, eff_url)
+    key, _ = pose_ai.get_api_key(eff_provider, eff_url)
     key_opt = bool(eff_provider == "openai_compat" and pose_ai._is_local_url(eff_url))  # noqa: SLF001
     if not key and not key_opt and _client_override is None and _http_override is None:
         raise ValueError("Nincs beállítva AI API-kulcs ehhez a szolgáltatóhoz.")
