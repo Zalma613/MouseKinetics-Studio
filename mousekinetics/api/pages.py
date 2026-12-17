@@ -141,5 +141,5 @@ class PagesApi(ApiArea):
             )
             svg = buf.getvalue().decode("utf-8")
         except Exception:
-            log.debug("ignored error", exc_info=True)
+            log.debug("could not draw the pairing QR code as SVG", exc_info=True)
         return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})

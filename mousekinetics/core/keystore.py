@@ -62,7 +62,7 @@ def get(name: str) -> str:
         try:
             return str(kr.get_password(SERVICE, name) or "")
         except Exception:
-            log.warning("ignored error", exc_info=True)
+            log.warning("could not read secret %s from the system keyring", name, exc_info=True)
     return _read_file().get(name, "")
 
 
@@ -76,7 +76,7 @@ def set(name: str, value: str) -> None:
                 _write_file(data)
             return
         except Exception:
-            log.warning("ignored error", exc_info=True)
+            log.warning("could not store secret %s in the system keyring, using the key file", name, exc_info=True)
     data = _read_file()
     data[name] = value
     _write_file(data)
@@ -88,7 +88,7 @@ def delete(name: str) -> None:
         try:
             kr.delete_password(SERVICE, name)
         except Exception:
-            log.warning("ignored error", exc_info=True)
+            log.warning("could not delete secret %s from the system keyring", name, exc_info=True)
     data = _read_file()
     if data.pop(name, None) is not None:
         _write_file(data)
