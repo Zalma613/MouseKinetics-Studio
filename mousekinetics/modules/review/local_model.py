@@ -117,7 +117,7 @@ def _proba(x: np.ndarray, w: np.ndarray, b: float, mu: np.ndarray, sd: np.ndarra
 def training_set(p: Project) -> tuple[np.ndarray, np.ndarray]:
     xs: list[list[float]] = []
     ys: list[int] = []
-    for f in thresholds._subjects(p):  # noqa: SLF001
+    for f in thresholds._subjects(p):
         dec = review.load_decisions(f)["decisions"]
         if not dec:
             continue

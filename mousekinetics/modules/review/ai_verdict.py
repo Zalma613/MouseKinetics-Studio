@@ -89,7 +89,7 @@ def _frame_at(cap: cv2.VideoCapture, idx: int, deint: bool) -> Optional[np.ndarr
     ok, fr = cap.read()
     if not ok or fr is None:
         return None
-    return pose_ai._deinterlace_blend(fr) if deint else fr  # noqa: SLF001
+    return pose_ai._deinterlace_blend(fr) if deint else fr
 
 
 def contact_sheet(
@@ -106,7 +106,7 @@ def contact_sheet(
     mid = _frame_at(cap, int(round(t * fps)), deint)
     if mid is None:
         return None
-    _, (ox, oy, cw, ch) = pose_ai._crop_for_frame(mid, pose_frame, n_pts, roi_str)  # noqa: SLF001
+    _, (ox, oy, cw, ch) = pose_ai._crop_for_frame(mid, pose_frame, n_pts, roi_str)
     panels: list[np.ndarray] = []
     labels: list[str] = []
     for off in OFFSETS_S:
@@ -138,7 +138,7 @@ def contact_sheet(
 
 
 def _is_remote(provider: str, base_url: str) -> bool:
-    return not (provider == "openai_compat" and pose_ai._is_local_url(base_url))  # noqa: SLF001
+    return not (provider == "openai_compat" and pose_ai._is_local_url(base_url))
 
 
 def verdict_from(parsed: dict[str, Any]) -> dict[str, Any]:
@@ -210,7 +210,7 @@ def verify_events(
         _save(folder, data)
     pose_ai.check_base_url(eff_provider, eff_url)
     key, _ = pose_ai.get_api_key(eff_provider, eff_url)
-    key_opt = bool(eff_provider == "openai_compat" and pose_ai._is_local_url(eff_url))  # noqa: SLF001
+    key_opt = bool(eff_provider == "openai_compat" and pose_ai._is_local_url(eff_url))
     if not key and not key_opt and _client_override is None and _http_override is None:
         raise ValueError("Nincs beállítva AI API-kulcs ehhez a szolgáltatóhoz.")
     if _is_remote(eff_provider, eff_url) and not confirm_upload:
@@ -226,7 +226,7 @@ def verify_events(
     p_frames = (pose_data or {}).get("frames") or []
     roi_str = pose.engine_roi(folder) if mode == "static" else ""
     deint = video.suffix.lower() in (".mts", ".m2ts")
-    sender = _http_override or pose_ai._http_json  # noqa: SLF001
+    sender = _http_override or pose_ai._http_json
     schema = _schema()
 
     cap = cv2.VideoCapture(str(video))
@@ -251,11 +251,11 @@ def verify_events(
             b64 = base64.b64encode(buf.tobytes()).decode("ascii")
             prompt = _prompt(str(e.get("code") or ""), labels)
             if eff_provider == "gemini":
-                parsed = pose_ai._call_gemini(key, eff_model, prompt, b64, schema, _client_override, sender, _http_override)  # noqa: SLF001
+                parsed = pose_ai._call_gemini(key, eff_model, prompt, b64, schema, _client_override, sender, _http_override)
             elif eff_provider == "anthropic":
-                parsed = pose_ai._call_anthropic(eff_url, key, eff_model, prompt, b64, schema, sender)  # noqa: SLF001
+                parsed = pose_ai._call_anthropic(eff_url, key, eff_model, prompt, b64, schema, sender)
             else:
-                parsed = pose_ai._call_openai_chat(eff_url, key, eff_model, prompt, b64, schema, sender)  # noqa: SLF001
+                parsed = pose_ai._call_openai_chat(eff_url, key, eff_model, prompt, b64, schema, sender)
             v = verdict_from(parsed)
             v["model"] = f"{eff_provider}/{eff_model}"
             data["verdicts"][e["id"]] = v

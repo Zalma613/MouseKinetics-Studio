@@ -6,7 +6,8 @@
 async function loadHealth() {
   try {
     const h = await (await api("/api/health")).json();
-    $("footVersion").textContent = `v${h.version}`;
+    upd.version = `v${h.version}`;
+    renderFootVersion();
     $("footDevice").textContent = h.device.label;
     $("footDevice").title = h.device.label;
     window.mksDevice = h.device;
@@ -200,7 +201,9 @@ function bind() {
   $("btnHomeQuick").addEventListener("click", () => showPage("elemzes", { openFold: "foldVideoImport" }));
   $("btnHomeSwitch").addEventListener("click", () => $("btnSwitchProject").click());
   $("btnDiscoverRefresh").addEventListener("click", loadSuggestedProjects);
-  if ($("footUpdatePill")) $("footUpdatePill").addEventListener("click", () => showPage("beallitasok"));
+  const fv = $("footVersion");
+  fv.addEventListener("click", () => { if (fv.classList.contains("is-update")) showPage("beallitasok"); });
+  fv.addEventListener("keydown", (e) => { if (e.key === "Enter" && fv.classList.contains("is-update")) showPage("beallitasok"); });
   $("btnInstallUpdate").addEventListener("click", startUpdateInstall);
   if ($("btnSettingsCheckUpd")) $("btnSettingsCheckUpd").addEventListener("click", () => checkForUpdate(true));
   if ($("btnSettingsInstallUpd")) $("btnSettingsInstallUpd").addEventListener("click", startUpdateInstall);

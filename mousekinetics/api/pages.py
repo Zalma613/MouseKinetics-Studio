@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import datetime as dt
 import io
 import re
@@ -18,6 +20,23 @@ from ..core.device import detect_device
 from ..modules.prep.aruco_sheet import DICTIONARIES, PRESETS
 from .base import ApiArea
 from .context import AppContext
+
+log = logging.getLogger(__name__)
+
+_INCLUDE = re.compile(r"^([ \t]*)<!--@include (pages/[a-z0-9_-]+\.html)-->[ \t]*$", re.MULTILINE)
+
+
+def assemble_index(static_dir: Path) -> str:
+    """index.html with each ``<!--@include pages/x.html-->`` line replaced by that page's file (one file per page keeps them readable;
+    the browser still gets one complete document, so the order in which the page's scripts see the elements does not change)."""
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+
+    def part(m: re.Match[str]) -> str:
+        body = (static_dir / m.group(2)).read_text(encoding="utf-8").rstrip("\n")
+        return "\n".join(m.group(1) + ln if ln else ln for ln in body.split("\n"))
+
+    return _INCLUDE.sub(part, html)
+
 
 _ASSET_REF = re.compile(r'((?:href|src)="/static/[^"?]+\.(?:css|js))"')
 
@@ -49,7 +68,7 @@ class PagesApi(ApiArea):
         self.route("/api/network/qr.svg", self.network_qr, "GET")
 
     def index(self) -> Response:
-        html = (self.static_dir / "index.html").read_text(encoding="utf-8")
+        html = assemble_index(self.static_dir)
         html = _ASSET_REF.sub(lambda m: f'{m.group(1)}?v={__version__}"', html)  # a new version means new file URLs
         return Response(content=html, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
@@ -121,6 +140,6 @@ class PagesApi(ApiArea):
                 buf, kind="svg", scale=4, border=2, dark="#111111", light="#ffffff", omitsize=True,
             )
             svg = buf.getvalue().decode("utf-8")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            log.debug("ignored error", exc_info=True)
         return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})

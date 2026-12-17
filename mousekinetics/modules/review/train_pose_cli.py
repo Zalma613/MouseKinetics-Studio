@@ -8,10 +8,14 @@ the studio adopts the new model only if its score is not worse.
 
 from __future__ import annotations
 
+import logging
+
 import argparse
 import os
 import shutil
 import tempfile
+
+log = logging.getLogger(__name__)
 
 
 def _detect_device() -> str:
@@ -22,8 +26,8 @@ def _detect_device() -> str:
             return "mps"
         if torch.cuda.is_available():
             return "cuda:0"
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.debug("ignored error", exc_info=True)
     return "cpu"
 
 

@@ -13,8 +13,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mousekinetics.modules.analysis import inventory, jobs  # noqa: E402
-from mousekinetics.modules.record import recorder as rec  # noqa: E402
+from mousekinetics.modules.analysis import inventory, jobs
+from mousekinetics.modules.record import recorder as rec
 
 
 class TestVideoListing(unittest.TestCase):

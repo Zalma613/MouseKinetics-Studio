@@ -1,0 +1,162 @@
+<section class="page hidden" id="page-kalibracio" aria-labelledby="h-kalibracio">
+  <header class="page-head">
+    <div>
+      <h1 id="h-kalibracio">Kalibráció</h1>
+      <p>ArUco-markerek alapján milliméteres létra-lépték és kameramozgás-ellenőrzés (opcionális).</p>
+      <details class="note-fold">
+        <summary>Részletes útmutató</summary>
+        <p class="note">Bemért markerekkel az elemzés a videó saját markereiből számol; ha nem látszanak, az itt mentett kalibrációt használja.</p>
+      </details>
+    </div>
+    <div class="page-head-actions">
+      <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
+    </div>
+  </header>
+
+  <div class="section">
+    <div>
+      <h2>Létra és markerek</h2>
+      <p class="lead">Add meg a markerek közepét a létrán. Az x a start felől nő, az y lefelé; 0 a fokok vonala, a negatív érték fölötte van. A markerek bárhová kerülhetnek (csak a létra egyik oldalára, több sorban, elforgatva is), ha a helyük be van mérve: legalább 2, de 3 vagy több, szétszórtan jobb. Elforgatás: hány fokkal van a marker az álló helyzetéhez képest az óramutató járásával megegyezően (0, 90, 180 vagy 270); üresen 0.</p>
+      <p class="summary-line" id="modelSummary"></p>
+      <div class="table-wrap narrow">
+        <table class="grid-table sheet" id="tblMarkers">
+          <thead><tr><th scope="col">Marker ID</th><th scope="col">x (mm)</th><th scope="col">y (mm)</th><th scope="col">Elforgatás (°)</th><th scope="col"><span class="hidden">Törlés</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="fields mt-4">
+        <div class="field">
+          <label for="inpMarkerSize">Marker mérete (mm)</label>
+          <input type="number" id="inpMarkerSize" min="5" max="200" step="0.5">
+        </div>
+        <div class="field">
+          <label for="selCalDict">Szótár</label>
+          <select id="selCalDict"></select>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn" type="button" id="btnAddMarker">Marker hozzáadása</button>
+        <button class="btn btn-primary" type="button" id="btnSaveMarkers">Markerek mentése</button>
+        <button class="btn btn-quiet" type="button" id="btnLoadModel">Saját létramodell betöltése</button>
+      </div>
+      <p class="status" id="stMarkers" role="status"></p>
+    </div>
+    <div></div>
+  </div>
+
+  <details class="section wide fold-card" id="secLens">
+    <summary>
+      <div class="fold-head">
+        <h2>Lencsetorzítás</h2>
+        <p class="fold-sub">Nem kötelező, kameránként egyszer</p>
+      </div>
+    </summary>
+    <div class="fold-body">
+      <p class="lead">A lencse a kép szélén meghajlítja az egyenes vonalakat. Nyomtasd ki a táblát, ragaszd merev lapra, és filmezd fél percig ugyanazzal a kamerával és felbontással, lassan mozgatva és döntve, a kép széleire is. A profil az adott felbontásra érvényes.</p>
+      <div class="actions">
+        <button class="btn" type="button" id="btnLensBoard">Tábla letöltése (PDF)</button>
+      </div>
+      <p class="status" id="stLensBoard" role="status"></p>
+      <div class="fields">
+        <div class="field span-2">
+          <label for="inpLensVideo">A táblás videó</label>
+          <div class="path-row">
+            <input type="text" id="inpLensVideo" placeholder="a videófájl teljes útvonala" autocomplete="off">
+            <button class="btn" type="button" id="btnBrowseLens">Tallózás</button>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" type="button" id="btnLens">Lencse bemérése</button>
+      </div>
+      <p class="status" id="stLens" role="status"></p>
+      <div class="table-wrap narrow hidden" id="lensWrap">
+        <table class="grid-table" id="tblLens">
+          <thead><tr><th scope="col">Felbontás</th><th scope="col">Képkockák</th><th scope="col">Visszavetítési hiba</th><th scope="col">Legnagyobb korrekció a kép szélén</th><th scope="col">Mentve</th><th scope="col"><span class="hidden">Törlés</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+
+  <div class="section">
+    <div>
+      <h2>Felvétel</h2>
+      <p class="lead">Válassz egy videót ebből a kamerabeállításból; az ID-kártyát is keresi.</p>
+      <div class="fields">
+        <div class="field span-2">
+          <label for="inpVideo">Videó</label>
+          <div class="path-row">
+            <input type="text" id="inpVideo" placeholder="a videófájl teljes útvonala" autocomplete="off">
+            <button class="btn" type="button" id="btnBrowseVideo">Tallózás</button>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" type="button" id="btnLoadVideo">Videó betöltése</button>
+      </div>
+      <p class="status" id="stVideo" role="status"></p>
+      <dl class="facts hidden" id="videoFacts"></dl>
+    </div>
+    <div></div>
+  </div>
+
+  <div class="section wide hidden" id="secMeasure">
+    <div>
+      <h2>Bemérés</h2>
+      <p class="lead">Válassz egy képkockát, ahol minden marker látszik. Jó a kalibráció, ha a türkiz fokok a valódi fokokra esnek.</p>
+      <div class="scrub">
+        <label for="rngTime">Időpont</label>
+        <input type="range" id="rngTime" min="0" max="0" step="0.1" value="0">
+        <output id="outTime" for="rngTime">0,0 s</output>
+      </div>
+      <div class="layout-tool">
+        <button class="btn" type="button" id="btnLayout">Marker-helyek mérése a képen</button>
+        <p class="note">Nem kell a helyeket kiszámolnod: a program párokat kér a képen, te a köztük lévő távolságot írod be milliméterben, a helyeket ebből számolja.</p>
+        <div id="layoutPanel" class="hidden">
+          <p class="lead" id="layoutPrompt"></p>
+          <div class="fields" id="layoutAsk">
+            <div class="field">
+              <label for="inpLayoutMm">Távolság (mm)</label>
+              <input type="text" id="inpLayoutMm" inputmode="decimal" autocomplete="off">
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn" type="button" id="btnLayoutBack">Vissza</button>
+            <button class="btn btn-primary" type="button" id="btnLayoutNext">Tovább</button>
+            <button class="btn btn-quiet" type="button" id="btnLayoutCancel">Mégse</button>
+          </div>
+        </div>
+        <p class="status" id="stLayout" role="status"></p>
+      </div>
+      <figure class="frame-view">
+        <img id="imgFrame" alt="A kiválasztott képkocka a felismert markerekkel és a létra fokaival">
+        <canvas id="cvLayout" class="layout-canvas" aria-hidden="true"></canvas>
+      </figure>
+      <dl class="facts" id="fitFacts"></dl>
+      <p class="status" id="stFit" role="status"></p>
+      <div class="actions">
+        <button class="btn" type="button" id="btnDrift">Kamera-elmozdulás ellenőrzése</button>
+        <button class="btn btn-primary" type="button" id="btnSaveCalib">Kalibráció mentése</button>
+      </div>
+      <p class="status" id="stCalib" role="status"></p>
+    </div>
+  </div>
+
+  <div class="section wide hidden" id="secSaved">
+    <div>
+      <h2>Mentett kalibrációk</h2>
+      <div class="table-wrap">
+        <table class="grid-table" id="tblSaved">
+          <thead><tr><th scope="col">Videó</th><th scope="col">Pontosság</th><th scope="col">Kamera</th><th scope="col">Mentve</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <nav class="page-foot" aria-label="Lépések">
+    <button class="btn btn-quiet" type="button" data-goto="felvetel">Vissza: Felvétel</button>
+    <button class="btn btn-primary btn-next" type="button" data-goto="elemzes">Tovább: Elemzés</button>
+  </nav>
+</section>

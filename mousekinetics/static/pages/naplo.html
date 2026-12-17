@@ -1,0 +1,96 @@
+<section class="page hidden" id="page-naplo" aria-labelledby="h-naplo">
+  <header class="page-head">
+    <div>
+      <h1 id="h-naplo">Napló</h1>
+      <p>Rendszeres mérések állatonként (pl. testsúly), grafikonnal és kovariánsként használva a statisztikában.</p>
+    </div>
+    <div class="page-head-actions">
+      <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
+    </div>
+  </header>
+
+  <div class="section wide">
+    <div>
+      <h2>Mérési nap</h2>
+      <div class="fields day-fields">
+        <div class="field">
+          <label for="inpJrDate">Dátum</label>
+          <div class="path-row">
+            <input type="date" id="inpJrDate">
+            <button class="btn btn-quiet" type="button" id="btnJrToday">Ma</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="selJrDates">Korábbi mérési napok</label>
+          <select id="selJrDates"></select>
+        </div>
+        <input type="hidden" id="inpJrRecorder">
+      </div>
+      <div class="jr-quick" id="jrQuick">
+        <h3>Gyors bevitel</h3>
+        <p class="hint">Mondd vagy írd be egy sorban, pl. „13-as állat, 14,34 érték, 20 tömeg”. Telefonon diktálhatsz. Ellenőrizd, majd Mérés mentése.</p>
+        <div class="field">
+          <label for="inpJrSay">Diktálás vagy beírás</label>
+          <textarea id="inpJrSay" rows="2" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="13-as állat, 14,34 érték, 20 tömeg"></textarea>
+        </div>
+        <p class="status" id="stJrSay" role="status"></p>
+        <div class="jr-quick-form">
+          <div class="field">
+            <label for="selJrQAnimal">Állat</label>
+            <select id="selJrQAnimal"></select>
+          </div>
+          <div class="jr-quick-values" id="jrQValues"></div>
+        </div>
+        <p class="hint" id="jrQDate"></p>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" id="btnJrQSave">Mérés mentése</button>
+          <button class="btn btn-quiet" type="button" id="btnJrQClear">Törlés</button>
+        </div>
+        <ul class="jr-recent" id="jrQRecent" aria-label="Most mentve"></ul>
+      </div>
+      <div class="table-wrap">
+        <table class="grid-table sheet jr-sheet" id="tblJrDay">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty hidden" id="jrNoAnimals">Az állattábla üres. Írd be az állatokat a Projekt lépésben. <button class="btn btn-quiet empty-go" type="button" data-goto="projekt">Ugrás a Projekthez</button></p>
+      <p class="status" id="stJrDay" role="status"></p>
+    </div>
+  </div>
+
+  <div class="section wide">
+    <div>
+      <h2>Idősor</h2>
+      <div class="fields day-fields">
+        <div class="field">
+          <label for="selJrSeries">Mennyiség</label>
+          <select id="selJrSeries"></select>
+        </div>
+      </div>
+      <div class="jr-chart" id="jrChart"></div>
+      <div class="actions">
+        <a class="btn" id="lnkJrExport" href="/api/journal/export.csv" download>Napló letöltése (CSV)</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div>
+      <h2>Mennyiségek</h2>
+      <p class="lead">A napló oszlopai. A tartományon kívüli vagy túl nagy változást jelzi a program.</p>
+      <div class="table-wrap">
+        <table class="grid-table" id="tblJrQ">
+          <thead><tr><th scope="col">Név</th><th scope="col">Mértékegység</th><th scope="col">Normál: alsó</th><th scope="col">Normál: felső</th><th scope="col">Jelzés változásnál (%)</th><th scope="col" class="col-del"><span class="hidden">Törlés</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button class="btn btn-quiet" type="button" id="btnJrAddQ">Mennyiség hozzáadása</button>
+        <button class="btn" type="button" id="btnJrSaveQ">Mennyiségek mentése</button>
+      </div>
+      <p class="status" id="stJrQ" role="status"></p>
+    </div>
+    <div></div>
+  </div>
+</section>

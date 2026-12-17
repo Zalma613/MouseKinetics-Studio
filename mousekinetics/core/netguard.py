@@ -11,6 +11,8 @@ computer on the network could reach it. This module is an ASGI middleware that c
 
 from __future__ import annotations
 
+import logging
+
 import hmac
 import ipaddress
 import json
@@ -18,6 +20,8 @@ import secrets
 from http.cookies import SimpleCookie
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+
+log = logging.getLogger(__name__)
 
 COOKIE = "mk_pair"
 HEADER = "x-mk-token"
@@ -139,8 +143,8 @@ class NetGuard:
         jar: SimpleCookie = SimpleCookie()
         try:
             jar.load(headers.get("cookie", ""))
-        except Exception:  # noqa: BLE001 - a broken cookie header just means no cookie
-            pass
+        except Exception:
+            log.debug("ignored error", exc_info=True)
         cookie = jar[COOKIE].value if COOKIE in jar else ""
         header_token = headers.get(HEADER, "")
         if not (_valid(cookie) or _valid(header_token) or _valid(query)):

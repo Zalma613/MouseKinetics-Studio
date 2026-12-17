@@ -224,6 +224,11 @@ def summarize(ev: dict[str, Any], dec: dict[str, Any]) -> dict[str, Any]:
     return {"found": len(ids), "confirmed": ok, "rejected": no, "added": len(dec["added"]), "open": len(ids) - ok - no}
 
 
+def natural_key(name: str) -> list[Any]:
+    """Sort key that reads digit runs as numbers: Egyed_2 before Egyed_10 (plain text order puts 10 before 2)."""
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t.lower()) for t in re.split(r"(\d+)", name) if t]
+
+
 def subjects(p: Project) -> list[dict[str, Any]]:
     base = p.folder / RESULTS_DIR
     out = []
@@ -231,7 +236,7 @@ def subjects(p: Project) -> list[dict[str, Any]]:
         return out
     for test_dir in sorted(x for x in base.iterdir() if x.is_dir()):
         for sess_dir in sorted(x for x in test_dir.iterdir() if x.is_dir()):
-            for f in sorted(x for x in sess_dir.iterdir() if x.is_dir() and x.name.startswith("Egyed_")):
+            for f in sorted((x for x in sess_dir.iterdir() if x.is_dir() and x.name.startswith("Egyed_")), key=lambda x: natural_key(x.name)):
                 ev = load_events(f)
                 s = summarize(ev, load_decisions(f))
                 from . import quality  # noqa: PLC0415 - quality reads this module's helpers

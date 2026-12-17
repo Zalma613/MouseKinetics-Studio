@@ -82,3 +82,42 @@ class TestStaticGuards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVideoTableColumns(unittest.TestCase):
+    def test_extra_columns_are_opt_in(self) -> None:
+        js = (JS / "analysis.js").read_text(encoding="utf-8")
+        html = (ROOT / "mousekinetics" / "static" / "pages" / "elemzes.html").read_text(encoding="utf-8")
+        self.assertIn("an.extraOn.has(c)", js)  # animal-sheet columns only when picked
+        self.assertIn('id="vidColMenu"', html)
+        order = re.findall(r'\{ key: "(name|animal|test|session|trial|status|how|warning)"', js)
+        self.assertEqual(order, ["name", "animal", "test", "session", "trial", "status", "how", "warning"])
+
+
+class TestJournalDateAxis(unittest.TestCase):
+    def test_x_follows_days_not_index(self) -> None:
+        js = (JS / "journal.js").read_text(encoding="utf-8")
+        self.assertNotIn("dates.indexOf(dd)", js)
+        self.assertIn("Date.parse(", js)
+
+
+class TestReviewNaturalOrder(unittest.TestCase):
+    def test_animal_folders_sort_naturally(self) -> None:
+        from mousekinetics.modules.review.review import natural_key  # noqa: PLC0415
+
+        names = ["Egyed_10", "Egyed_1", "Egyed_19", "Egyed_2", "Egyed_1_p2"]
+        self.assertEqual(sorted(names, key=natural_key), ["Egyed_1", "Egyed_1_p2", "Egyed_2", "Egyed_10", "Egyed_19"])
+
+
+class TestPageFiles(unittest.TestCase):
+    def test_index_is_assembled_from_page_files(self) -> None:
+        from mousekinetics.api.pages import assemble_index  # noqa: PLC0415
+
+        static = ROOT / "mousekinetics" / "static"
+        html = assemble_index(static)
+        self.assertNotIn("<!--@include", html)
+        pages = sorted(p.stem for p in (static / "pages").glob("*.html"))
+        self.assertEqual(len(pages), 12)
+        for name in pages:
+            self.assertEqual(html.count(f'id="page-{name}"'), 1)
+        self.assertNotIn('style="', html)  # layout goes through classes, not inline attributes

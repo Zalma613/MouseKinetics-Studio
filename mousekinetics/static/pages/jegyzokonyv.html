@@ -1,0 +1,66 @@
+<section class="page hidden" id="page-jegyzokonyv" aria-labelledby="h-jegyzokonyv">
+  <header class="page-head">
+    <div>
+      <h1 id="h-jegyzokonyv">Jegyzőkönyv</h1>
+      <p>Naplózott műveletek, verziók, videó-ujjlenyomatok és módszertani bekezdés exportja.</p>
+    </div>
+    <div class="page-head-actions">
+      <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
+    </div>
+  </header>
+
+  <div class="section">
+    <div>
+      <h2>Ki dolgozik ezen a gépen</h2>
+      <p class="lead">A kiválasztott profil neve kerül a jegyzőkönyvbe, külön beírás nélkül. Jelszó nincs.</p>
+      <div class="actions">
+        <button class="btn" type="button" id="btnAuditUser">Profil váltása vagy új profil</button>
+      </div>
+      <p class="status" id="stAuditUser" role="status"></p>
+      <dl class="facts" id="auditEnv"></dl>
+    </div>
+    <div></div>
+  </div>
+
+  <div class="section wide">
+    <div>
+      <h2>Események</h2>
+      <div class="fields filters">
+        <div class="field">
+          <label for="selAuditAction">Művelet</label>
+          <select id="selAuditAction"></select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="grid-table clickable" id="tblAudit">
+          <thead><tr><th scope="col">Idő</th><th scope="col">Művelet</th><th scope="col">Ki</th><th scope="col">Összefoglaló</th><th scope="col">Verzió</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty hidden" id="auditEmpty">Még nincs bejegyzés.</p>
+      <details class="log-box hidden" id="auditDetail">
+        <summary id="auditDetailTitle">Részletek</summary>
+        <pre id="auditDetailText"></pre>
+      </details>
+      <div class="actions">
+        <a class="btn" href="/api/audit/export.csv" download>Jegyzőkönyv letöltése (CSV)</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="section wide">
+    <div>
+      <h2>Módszertani bekezdés</h2>
+      <p class="lead">A jegyzőkönyvből összeállított szöveg a módszertanhoz; átírható.</p>
+      <div class="speed" role="group" aria-label="Nyelv">
+        <button type="button" data-lang="en" aria-pressed="true" data-no-i18n>English</button>
+        <button type="button" data-lang="hu" aria-pressed="false" data-no-i18n>Magyar</button>
+      </div>
+      <textarea id="txtMethods" rows="7" class="methods"></textarea>
+      <div class="actions">
+        <button class="btn" type="button" id="btnCopyMethods">Másolás</button>
+      </div>
+      <p class="status" id="stMethods" role="status"></p>
+    </div>
+  </div>
+</section>
