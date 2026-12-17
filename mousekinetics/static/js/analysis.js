@@ -130,6 +130,17 @@ function renderSources() {
         setStatus("stVideos", err.message, "error");
       }
     });
+    const tpl = el("input", { type: "text", className: "src-template", placeholder: "{animal}_{trial}", value: (an.templates || {})[src] || "" });
+    tpl.title = "Fájlnév-sablon ehhez a mappához (pl. {animal}_{trial}); üresen hagyva a program magától keres";
+    tpl.setAttribute("aria-label", "Fájlnév-sablon");
+    tpl.addEventListener("change", async () => {
+      try {
+        renderVideos(await (await api("/api/analysis/template", { method: "POST", body: JSON.stringify({ folder: src, template: tpl.value }) })).json());
+      } catch (err) {
+        setStatus("stVideos", err.message, "error");
+      }
+    });
+    li.appendChild(tpl);
     li.appendChild(del);
     ul.appendChild(li);
   }
@@ -138,6 +149,7 @@ function renderSources() {
 function renderVideos(r) {
   an.items = r.items;
   an.sources = r.sources;
+  an.templates = r.templates || {};
   an.kinds = r.kinds;
   an.columns = r.animal_columns || [];
   if (an.sort.key.startsWith("f:") && !an.columns.includes(an.sort.key.slice(2))) an.sort = { key: "", dir: 1 };
