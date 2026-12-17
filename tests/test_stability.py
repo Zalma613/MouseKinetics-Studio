@@ -1,0 +1,84 @@
+"""Stability fixes: unreadable folders in project discovery, no-project start-up call, review drawing before the subject loads."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("MKS_BACKUP_OFF", "1")
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from mousekinetics.core import project as proj_mod  # noqa: E402
+
+JS = ROOT / "mousekinetics" / "static" / "js"
+
+
+class TestDiscoveryUnreadable(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_stab_"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_unreadable_folder_is_skipped(self) -> None:
+        (self.tmp / "ok").mkdir()
+        (self.tmp / "locked").mkdir()
+        real_is_file = Path.is_file
+
+        def is_file(self_: Path, *a, **k):
+            if "locked" in self_.parts:
+                raise PermissionError(13, "Operation not permitted")
+            return real_is_file(self_, *a, **k)
+
+        with mock.patch.object(Path, "is_file", is_file), mock.patch.object(proj_mod, "recent_projects", return_value=[]):
+            out = proj_mod.discover_projects(roots=[self.tmp])
+        self.assertIsInstance(out, list)
+
+    def test_is_code_repo_survives_permission_error(self) -> None:
+        with mock.patch.object(Path, "is_file", side_effect=PermissionError(13, "no")):
+            self.assertFalse(proj_mod._is_code_repo(self.tmp))
+
+
+class TestStartupWithoutProject(unittest.TestCase):
+    def test_current_project_endpoint_is_200_when_none_open(self) -> None:
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        from mousekinetics import app as app_mod  # noqa: PLC0415
+
+        app_mod._STATE["project"] = None
+        r = TestClient(app_mod.app).get("/api/project/current")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"open": False, "project": None})
+
+    def test_main_page_does_not_call_the_409_endpoint(self) -> None:
+        main = (JS / "main.js").read_text(encoding="utf-8")
+        self.assertNotIn('api("/api/project")', main)
+        self.assertIn("/api/project/current", main)
+
+
+class TestStaticGuards(unittest.TestCase):
+    def test_review_span_and_drawers_check_the_subject(self) -> None:
+        review = (JS / "review.js").read_text(encoding="utf-8")
+        pose = (JS / "pose.js").read_text(encoding="utf-8")
+        self.assertRegex(review, r"function reviewSpan\(\) \{\s*if \(!rv\.cur\) return")
+        for fn in ("drawDepthChart", "drawPose"):
+            self.assertRegex(pose, rf"function {fn}\(mediaTime\) \{{\s*if \(!rv\.cur\) return")
+
+    def test_service_worker_only_over_https(self) -> None:
+        main = (JS / "main.js").read_text(encoding="utf-8")
+        m = re.search(r'if \("serviceWorker" in navigator[^)]*\) \{', main)
+        self.assertIsNotNone(m)
+        self.assertIn('location.protocol === "https:"', m.group(0))
+
+
+if __name__ == "__main__":
+    unittest.main()
