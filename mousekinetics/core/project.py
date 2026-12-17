@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import time
 from collections import deque
@@ -23,6 +24,8 @@ from . import settings as user_settings
 from .animals import BASE_COLUMNS, read_animals, write_animals
 from .fsutil import atomic_write_text
 from .naming import clean_part, parse_filename
+
+log = logging.getLogger(__name__)
 
 PROJECT_FILE = "mousekinetics_project.json"
 ANIMALS_FILE = "allatok.csv"
@@ -220,16 +223,16 @@ def _count_animals(csv_path: Path) -> int:
 
 
 def _count_videos(folder: Path) -> int:
+    """Videos in the project folder and below ``felvetelek/`` (which keeps them per test and session)."""
     total = 0
-    for d in (folder, folder / "felvetelek"):
-        if not d.is_dir():
-            continue
-        try:
-            for p in d.iterdir():
-                if p.is_file() and not p.name.startswith("._") and p.suffix.lower() in _VIDEO_EXTS:
-                    total += 1
-        except OSError:
-            pass
+    for _root, dirs, files in os.walk(folder / "felvetelek"):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        total += sum(1 for f in files if not f.startswith("._") and Path(f).suffix.lower() in _VIDEO_EXTS)
+    try:
+        total += sum(1 for p in folder.iterdir()
+                     if p.is_file() and not p.name.startswith("._") and p.suffix.lower() in _VIDEO_EXTS)
+    except OSError:
+        log.debug("could not list %s to count its videos", folder.name, exc_info=True)
     return total
 
 

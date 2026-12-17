@@ -111,7 +111,7 @@ class CameraSource:
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(height if height is not None else self._req_h))
             cap.set(cv2.CAP_PROP_FPS, float(fps))
         except Exception:
-            log.debug("ignored error", exc_info=True)
+            log.debug("camera refused the requested size/fps setting", exc_info=True)
 
     @staticmethod
     def _warmup_read(cap: Any, attempts: int = 5) -> Optional[np.ndarray]:
@@ -121,7 +121,7 @@ class CameraSource:
                 if ok and frame is not None:
                     return frame
             except Exception:
-                log.debug("ignored error", exc_info=True)
+                log.debug("camera read failed during warm-up", exc_info=True)
             time.sleep(0.03)
         return None
 
@@ -131,7 +131,7 @@ class CameraSource:
             try:
                 cap.release()
             except Exception:
-                log.debug("ignored error", exc_info=True)
+                log.debug("could not release the camera that did not open", exc_info=True)
             self._open_error = (
                 f"a(z) {self._index + 1}. kamera nem nyitható meg; macOS-en engedélyezd a kamerát "
                 "a Rendszerbeállítások > Adatvédelem > Kamera alatt annak az alkalmazásnak, amelyből a programot indítottad"
@@ -148,7 +148,7 @@ class CameraSource:
                 try:
                     cap.release()
                 except Exception:
-                    log.debug("ignored error", exc_info=True)
+                    log.debug("could not release the camera before retrying at a lower size", exc_info=True)
                 cap, backend = _open_capture(self._index, prefer_dshow=True)
                 if cap.isOpened():
                     self._configure_cap(cap, backend, self.requested_fps, use_mjpg=tried_high, width=1280, height=720)
@@ -158,7 +158,7 @@ class CameraSource:
                 try:
                     cap.release()
                 except Exception:
-                    log.debug("ignored error", exc_info=True)
+                    log.debug("could not release the camera before retrying", exc_info=True)
                 cap, backend = _open_capture(self._index, prefer_dshow=True)
                 if not cap.isOpened():
                     self._open_error = f"a(z) {self._index + 1}. kamera nem adott képet"
@@ -197,7 +197,7 @@ class CameraSource:
             try:
                 cap.release()
             except Exception:
-                log.debug("ignored error", exc_info=True)
+                log.debug("could not release the camera after the first-frame check", exc_info=True)
 
     def read(self) -> tuple[bool, Optional[np.ndarray]]:
         if self._stop_evt.is_set():
@@ -361,7 +361,7 @@ def _probe_camera_index(i: int) -> Optional[dict[str, Any]]:
         try:
             cap.release()
         except Exception:
-            log.debug("ignored error", exc_info=True)
+            log.debug("could not release the camera after the probe", exc_info=True)
 
 
 def _list_cameras_in_process(max_index: int = 6, emit_jsonl: bool = False) -> list[dict[str, Any]]:

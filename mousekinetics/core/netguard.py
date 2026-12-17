@@ -144,7 +144,7 @@ class NetGuard:
         try:
             jar.load(headers.get("cookie", ""))
         except Exception:
-            log.debug("ignored error", exc_info=True)
+            log.debug("could not parse the Cookie header of a request", exc_info=True)
         cookie = jar[COOKIE].value if COOKIE in jar else ""
         header_token = headers.get(HEADER, "")
         if not (_valid(cookie) or _valid(header_token) or _valid(query)):

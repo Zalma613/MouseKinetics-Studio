@@ -114,7 +114,7 @@ def _enable_hidpi() -> None:
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # type: ignore[attr-defined]
     except Exception:
-        log.debug("ignored error", exc_info=True)
+        log.debug("could not set Windows DPI awareness (cosmetic only)", exc_info=True)
 
 
 def _choose_font_family(available: Iterable[str], preferred: Iterable[str], fallback: str) -> str:
@@ -143,7 +143,7 @@ def _setup_windowed_stdio() -> None:
         _CRASH_LOG_FH = fh
         faulthandler.enable(file=fh, all_threads=True)
     except Exception:
-        log.debug("ignored error", exc_info=True)
+        log.debug("could not open the crash log %s", crash_path, exc_info=True)
 
 
 def free_port(preferred: int = 8010, tries: int = 20) -> int:
@@ -719,7 +719,7 @@ def _control_window(
                 if label:
                     root.after(0, lambda: device_var.set(label))
         except Exception:
-            log.debug("ignored error", exc_info=True)
+            log.debug("could not read the phone device label for the window", exc_info=True)
 
     def poll() -> None:
         if shutdown_event is not None and shutdown_event.is_set():
