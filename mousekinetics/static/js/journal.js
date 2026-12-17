@@ -36,10 +36,19 @@ async function loadJrMigrate() {
   renderJrMigrate(cols);
 }
 
+const jrSlug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/* The project's own sessions that have a date: offered for every column; a column whose name ends with a session's
+ * name ("..._0nap" and "0. nap") gets that session's date suggested. The person still confirms the move. */
+function jrSessionDates() {
+  return ((state.project && state.project.sessions) || []).filter((x) => x.date).map((x) => ({ name: x.name, date: x.date, slug: jrSlug(x.name) }));
+}
+
 function renderJrMigrate(cols) {
   $("jrMigrate").classList.toggle("hidden", !cols.length);
   const body = $("tblJrMigrate").tBodies[0];
   body.textContent = "";
+  const sessions = jrSessionDates();
   for (const c of cols) {
     const tr = el("tr");
     const date = el("input", { type: "date" });
@@ -47,10 +56,17 @@ function renderJrMigrate(cols) {
     date.dataset.column = c.column;
     date.dataset.quantity = c.quantity;
     date.addEventListener("input", updateJrMigrateButton);
+    const pick = el("select");
+    pick.setAttribute("aria-label", `${c.column}: alkalom dátuma`);
+    pick.append(el("option", { value: "", textContent: "Alkalom…" }));
+    for (const x of sessions) pick.append(el("option", { value: x.date, textContent: `${x.name} · ${x.date}` }));
+    pick.addEventListener("change", () => { date.value = pick.value; updateJrMigrateButton(); });
+    const guess = sessions.find((x) => x.slug && jrSlug(c.column).endsWith(x.slug));
+    if (guess) { pick.value = guess.date; date.value = guess.date; }
     tr.append(el("td", { className: "mono", textContent: c.column }), el("td", { textContent: c.quantity_name }),
       el("td", { textContent: String(c.filled) }));
-    const td = el("td");
-    td.appendChild(date);
+    const td = el("td", { className: "jr-migrate-date" });
+    td.append(pick, date);
     tr.appendChild(td);
     body.appendChild(tr);
   }
@@ -65,7 +81,8 @@ function jrMigrateItems() {
 function updateJrMigrateButton() {
   const n = jrMigrateItems().length;
   $("btnJrMigrate").disabled = n === 0;
-  setStatus("stJrMigrate", n ? `${n} oszlop kerül át a megadott napokra.` : "Add meg legalább egy oszlop napját.", "");
+  const left = $("tblJrMigrate").querySelectorAll("input[type=date]").length - n;
+  setStatus("stJrMigrate", n ? `${n} oszlop kerül át a megadott napokra.${left ? ` ${left} dátum nélkül marad.` : ""}` : "Add meg legalább egy oszlop napját.", "");
 }
 
 async function runJrMigrate() {
@@ -317,7 +334,8 @@ function renderJrQuick() {
   for (const q of jr.q) {
     const f = el("div", { className: "field" });
     const id = `inpJrQ_${q.key}`;
-    const lab = el("label", { textContent: q.unit ? `${q.name} (${q.unit})` : q.name });
+    const lab = el("label", { textContent: q.name });
+    if (q.unit) lab.append(el("span", { textContent: ` (${q.unit})` }));  // separate node: the name is translated on its own
     lab.htmlFor = id;
     const inp = el("input", { type: "text", id, inputMode: "decimal", autocomplete: "off", value: kept[q.key] || "" });
     inp.dataset.q = q.key;
