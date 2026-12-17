@@ -13,6 +13,7 @@ from ..modules.analysis import engine as ana_engine
 from ..modules.journal import journal as jr
 from ..modules.analysis import inventory as ana_inv
 from ..modules.stats import explorer as st_exp
+from ..modules.stats import count_survival as st_cs
 from ..modules.stats import factorial as st_factorial
 from ..modules.stats import quality_check as st_qc
 from ..modules.stats import rung_profile as st_rung
@@ -50,6 +51,8 @@ class StatsApi(ApiArea):
         self.route("/api/stats/explore", self.stats_explore, "GET")
         self.route("/api/stats/explore.csv", self.stats_explore_csv, "GET")
         self.route("/api/stats/model", self.stats_model, "GET")
+        self.route("/api/stats/count-model", self.stats_count_model, "GET")
+        self.route("/api/stats/survival-model", self.stats_survival_model, "GET")
         self.route("/api/stats/settings", self.stats_settings, "PUT")
         self.route("/api/stats/plan/lock", self.stats_plan_lock, "POST")
         self.route("/api/stats/plan/unlock", self.stats_plan_unlock, "POST")
@@ -111,6 +114,16 @@ class StatsApi(ApiArea):
         """Primary mixed model per measure; ``factors`` is a comma-separated list of animal-table columns."""
         return st_factorial.fit(self.ctx.project(), [f.strip() for f in factors.split(",")],
                                 use_review=use_review, baseline=baseline, compare=compare)
+
+    def stats_count_model(self, factors: str = "Csoport", use_review: bool = True, outcome: str = "Mancs_Labhiba_Db",
+                          family: str = "negbin") -> dict[str, Any]:
+        """Foot-fault counts per run: GEE with a log-exposure offset (steps, else crossing time)."""
+        return st_cs.fit_counts(self.ctx.project(), [f.strip() for f in factors.split(",")], use_review=use_review,
+                                outcome=outcome, family="poisson" if family == "poisson" else "negbin")
+
+    def stats_survival_model(self, factors: str = "Csoport", use_review: bool = True) -> dict[str, Any]:
+        """Hot-plate latency as a time to an event (censored at the cap): Cox model, robust by animal."""
+        return st_cs.fit_survival(self.ctx.project(), [f.strip() for f in factors.split(",")], use_review=use_review)
 
     def stats_explore_csv(
         self,

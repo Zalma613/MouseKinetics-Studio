@@ -11346,9 +11346,9 @@ class PerVideoIDTrackerApp:
                     if fore_paw_faults + hind_paw_faults < paw_faults:
                         fore_paw_faults += (paw_faults - (fore_paw_faults + hind_paw_faults))
 
-                    def _depth_mm(d):
+                    def _depth_mm(d, ppc=px_per_cm):
                         return float(d["dip_depth_mm"]) if d.get("dip_depth_mm") is not None \
-                            else dip_depth_mm(d.get("dip_depth", 0.0), px_per_cm)
+                            else dip_depth_mm(d.get("dip_depth", 0.0), ppc)
 
                     minor_slips_cnt = sum(1 for d in valid_dips if d.get("dlc_code") == "PAW" and _depth_mm(d) < 20.0)
                     deep_falls_cnt = sum(1 for d in valid_dips if d.get("dlc_code") == "PAW" and _depth_mm(d) >= 20.0)
