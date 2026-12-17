@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.61
+- **Short clips and non-animal files stay out of the analysis (`clipcheck.py`, `inventory.py`, Analysis page)**: a clip that is only a moment long (a failed start, a stopped transfer) used to be listed and analysed like a real recording, and calibration or test clips in the recordings folder were counted as recordings. Small video files are now opened and measured: one shorter than 3 s is marked *Faulty / short recording* and cannot be analysed (a file that cannot be read at all is left to the analysis and the phone check, which report it). The new button *Selected: not an animal recording* marks files as such (calibration clips, test shots): they get the status *Not an animal recording*, stay on disk, are skipped by the analysis and can be unmarked with the same button. The marks are kept in the project's `elemzes.json`
+
 ## v1.10.60
 - **The hot plate score cap is the one the analysis ran with (`stats_engine.py`, `hotpad_beep.py`, `run_stats.py`, `jobs.py`)**: the cap (*upper limit of scoring*) can be set from 0 to 600 s, but the statistics always censored and cut at 20 s, and the audio-beep analysis ignored the setting, so Kaplan–Meier and log-rank results were silently wrong with any other cap. Now the audio-beep analysis applies the cap and writes `Cutoff_mp` and `Pontozasi_Plafon_mp` into its table; every finished hot plate run also records `cutoff_sec` and `score_cap_sec` in the animal's `forras.json`, and the statistics read the cap per animal (older results without a record keep 20 s). Manual endpoint and beep corrections in Review keep the cap the result was scored with. If one comparison mixes different caps, the table shows an error instead of a p-value, and the plots use the real cap
 

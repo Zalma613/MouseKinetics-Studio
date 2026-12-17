@@ -36,6 +36,9 @@ class ConfirmReq(BaseModel):
 def _summary(how_fields: dict[str, str]) -> str:
     vals = list(dict.fromkeys(how_fields.values()))
     return vals[0] if len(vals) == 1 else "megadva / javaslat"
+class NotAnimalReq(BaseModel):
+    paths: list[str] = Field(default_factory=list, max_length=500)
+    on: bool = True
 
 
 class VideosApi(ApiArea):
@@ -46,6 +49,7 @@ class VideosApi(ApiArea):
         self.route("/api/analysis/identify", self.analysis_identify, "POST")
         self.route("/api/analysis/confirm", self.analysis_confirm, "POST")
         self.route("/api/analysis/import-video", self.analysis_import_video, "POST")
+        self.route("/api/analysis/not-animal", self.analysis_not_animal, "POST")
 
     def videos_json(self, p: Project) -> dict[str, Any]:
         st = ana_inv.load_state(p)
@@ -113,6 +117,13 @@ class VideosApi(ApiArea):
             audit.log(p.folder, "azonositas_megerositve", {"file": Path(path).name, "animal": it["animal"]})
             confirmed += 1
         return {**self.videos_json(p), "confirmed": confirmed, "skipped": skipped}
+    def analysis_not_animal(self, req: NotAnimalReq) -> dict[str, Any]:
+        """Mark files (calibration clips, test shots) as "not an animal recording": they leave the analysis."""
+        p = self.ctx.project()
+        known = {i["path"] for i in ana_inv.scan(p)}
+        changed = ana_inv.mark_not_animal(p, [x for x in req.paths if x in known], req.on)
+        audit.log(p.folder, "nem_allat_felvetel", {"files": len(req.paths), "on": req.on})
+        return {**self.videos_json(p), "changed": changed}
 
     def _match_imported_video(
         self,

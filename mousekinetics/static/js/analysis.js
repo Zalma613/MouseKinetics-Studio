@@ -5,6 +5,7 @@
 /* ---------------------------------------------------------------- analysis */
 const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false, missing: [], engineTimer: null, columns: [], sort: { key: "", dir: 1 } };
 const STATUS_LABELS = {
+  "rövid": ["Hibás / rövid felvétel", "state-unknown"], "nem állat": ["Nem állat-felvétel", "state-unknown"],
   javasolt: ["Javasolt azonosítás", "state-unknown"], "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"],
   "eltérő forrás": ["Másik videó eredménye", "state-unknown"], "forrás ismeretlen": ["Elemezve, forrás ismeretlen", "state-unknown"] };
 
@@ -257,6 +258,7 @@ function updateVideoSummary() {
   }
   $("btnIdentify").disabled = unknown === 0;
   $("btnConfirmIds").disabled = suggested === 0;
+  $("btnNotAnimal").disabled = sel.length === 0;
   updateRunButton();
 }
 
@@ -264,11 +266,13 @@ function updateRunButton() {
   const sel = an.items.filter((i) => an.selected.has(i.path));
   const unknown = sel.filter((i) => i.status === "ismeretlen").length;
   const suggested = sel.filter((i) => i.status === "javasolt").length;
+  const unusable = sel.filter((i) => i.status === "rövid" || i.status === "nem állat").length;
   let why = "";
   if (!an.engine) why = "Nem található az elemző motor.";
   else if (an.missing && an.missing.length) why = "Előbb telepítsd az elemzéshez szükséges csomagokat (fent).";
   else if (!sel.length) why = "Jelöld ki az elemzendő videókat.";
   else if (suggested) why = `${suggested} kijelölt videó azonosítása csak javaslat: erősítsd meg („Javaslatok megerősítése”), vagy vedd ki a kijelölésből.`;
+  else if (unusable) why = `${unusable} kijelölt videó nem elemezhető (rövid vagy nem állat-felvétel): vedd ki a kijelölésből.`;
   else if (unknown) why = `${unknown} kijelölt videóról nem tudni, kié: azonosítsd az ID-kártyáról, vagy vedd ki a kijelölésből.`;
   $("btnRun").disabled = Boolean(why);
   if (why || $("stRun").dataset.kind !== "job") {
@@ -587,6 +591,18 @@ function bindAnalysis() {
       const r = await (await api("/api/analysis/confirm", { method: "POST", body: JSON.stringify(body) })).json();
       renderVideos(r);
       setStatus("stVideos", r.skipped ? `${r.confirmed} azonosítás megerősítve; ${r.skipped} videónál hiányzik a teszt vagy az alkalom.` : `${r.confirmed} azonosítás megerősítve.`, r.skipped ? "error" : "ok");
+    } catch (err) {
+      setStatus("stVideos", err.message, "error");
+      updateVideoSummary();
+    }
+  });
+  $("btnNotAnimal").addEventListener("click", async () => {
+    const sel = an.items.filter((i) => an.selected.has(i.path));
+    const on = !sel.every((i) => i.status === "nem állat"); // all marked already: the button takes the mark off
+    try {
+      const r = await (await api("/api/analysis/not-animal", { method: "POST", body: JSON.stringify({ paths: sel.map((i) => i.path), on }) })).json();
+      renderVideos(r);
+      setStatus("stVideos", on ? `${r.changed} videó megjelölve: nem állat-felvétel.` : `${r.changed} videó jelölése levéve.`, "ok");
     } catch (err) {
       setStatus("stVideos", err.message, "error");
       updateVideoSummary();
