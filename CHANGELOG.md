@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.53
+- **Stability fixes (`core/project.py`, `api/project.py`, `review.js`, `pose.js`, `main.js`)**: the project search skips folders the system will not let it read (macOS privacy-protected folders) instead of failing; the Review page no longer throws a script error when the pose or the depth chart is drawn before the subject has loaded; the start-up check for an open project no longer ends in a 409 error in the console when none is open (new `/api/project/current`); and the service worker is registered only over HTTPS (the phone page registers its own) and a failure to load it is no longer an uncaught error
+
 ## v1.10.51
 - **Marker places measured on the picture (`layout.py`, `api/calib.py`, Calibration page)**: no need to type the (x, y) of every marker. The new button *Measure the marker places on the picture* shows the frame, asks for two clicks (the start and the end of the rung line), then goes through pairs of points (marker to marker, marker to the start or end), draws a yellow line between each pair and asks for its length in millimetres. From the answers the program works out the places by least squares (it asks only for short pairs, enough for a rigid layout and at least three per point, so a wrong number shows as a misfit) and fills the table, including how each marker is turned (from the picture). The rung line and the ladder length from the ladder model fix the frame. The accuracy shown in the fitting after saving tells whether the numbers were right
 

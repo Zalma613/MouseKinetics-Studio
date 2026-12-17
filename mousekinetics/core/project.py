@@ -205,7 +205,10 @@ def update_settings(proj: Project, name: str, code: str, tests: list[str], sessi
 
 
 def _is_code_repo(folder: Path) -> bool:
-    return (folder / "pyproject.toml").is_file() or (folder / "mousekinetics" / "__init__.py").is_file()
+    try:
+        return (folder / "pyproject.toml").is_file() or (folder / "mousekinetics" / "__init__.py").is_file()
+    except OSError:  # unreadable folder (e.g. macOS privacy-protected): not a code repo, and skipped by the caller
+        return False
 
 
 def _count_animals(csv_path: Path) -> int:
@@ -380,17 +383,20 @@ def discover_projects(
         visited.add(key)
         if cur.name.startswith(".") or cur.name in _SKIP_DIRS or _is_code_repo(cur):
             continue
-        if (cur / _BACKUP_INFO_FILE).is_file():
-            continue  # a backup copy (backup.INFO_FILE): opening it would make the backup the working project
-        if is_quick_folder(cur):
-            continue
+        try:
+            if (cur / _BACKUP_INFO_FILE).is_file():
+                continue  # a backup copy (backup.INFO_FILE): opening it would make the backup the working project
+            if is_quick_folder(cur):
+                continue
 
-        if key not in found:
-            info = detect_project_folder(cur)
-            if info is not None:
-                info["source"] = "discovered"
-                found[key] = info
-                continue  # projects are not nested inside projects
+            if key not in found:
+                info = detect_project_folder(cur)
+                if info is not None:
+                    info["source"] = "discovered"
+                    found[key] = info
+                    continue  # projects are not nested inside projects
+        except OSError:
+            continue  # an unreadable folder is left out of the scan, never an error
 
         if depth >= max_depth:
             continue

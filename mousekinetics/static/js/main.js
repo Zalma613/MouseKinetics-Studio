@@ -360,7 +360,7 @@ document.addEventListener("DOMContentLoaded", () => {
   updatePrepAvailability();
   updateGates();
   pollRec(); // a camera may still be running from before a page reload
-  api("/api/project").then((r) => r.json()).then((p) => applyProject(p)).catch(() => {}); // the open project survives a reload
+  api("/api/project/current").then((r) => r.json()).then((p) => { if (p.open) applyProject(p.project); }).catch(() => {}); // the open project survives a reload
   loadHealth(); // device detection can take a few seconds (PyTorch import); never blocks the controls
   initPwa();
   setTimeout(() => checkForUpdate(false), 1500);
@@ -381,8 +381,9 @@ function detectMobileInfo() {
 }
 
 function initPwa() {
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // the worker is for installing the app: only over HTTPS (the phone page registers its own), and a failure is not an error
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("/sw.js").catch((e) => console.debug("service worker not registered", e));
   }
   let deferredPrompt = null;
   const DISMISS_KEY = "mks-pwa-dismissed";
