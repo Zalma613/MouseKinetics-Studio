@@ -9,7 +9,7 @@
 </div>
 
 The program runs on your own computer: a Python backend listens on `127.0.0.1` only (unless you switch on
-the phone access over Wi-Fi; then a phone that scanned the QR code, which carries a random pairing token, can reach
+the phone access over Wi-Fi; then a phone that scanned the QR code, which carries a random pairing token and opens an HTTPS address, can reach
 the phone camera page and the recording and Journal quick-entry functions, and nothing else), and the user
 interface opens in the browser. Analyses use the local GPU when there is one (Apple Metal / NVIDIA
 CUDA). Experimental data stays in your own project folders and is never part of this repository.
