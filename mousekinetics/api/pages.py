@@ -12,6 +12,7 @@ from fastapi import Request
 from fastapi.responses import FileResponse, Response
 
 from .. import __version__
+from ..core import netguard
 from ..core import settings as ana_settings
 from ..core.device import detect_device
 from ..modules.prep.aruco_sheet import DICTIONARIES, PRESETS
@@ -94,13 +95,14 @@ class PagesApi(ApiArea):
             https_url = f"https://{ip}:{tls_port}/" if ip else ""
         elif lan_enabled and ip and _tls_listening(tls_port):
             https_url = f"https://{ip}:{tls_port}/"
+        pair = f"?pair={netguard.token()}" if lan_enabled else ""  # only a computer on this machine can read this
         return {
             "lan_enabled": lan_enabled,
             "lan_ip": ip,
             "port": port,
             "https_url": https_url,
-            "phone_url": f"{https_url}telefon" if https_url else "",
-            "lan_url": f"http://{ip}:{port}/" if ip else "",
+            "phone_url": f"{https_url}telefon{pair}" if https_url else "",
+            "lan_url": f"http://{ip}:{port}/telefon{pair}" if ip else "",
             "local_url": f"http://127.0.0.1:{port}/",
         }
 

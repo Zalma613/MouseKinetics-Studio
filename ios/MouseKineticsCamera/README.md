@@ -14,4 +14,4 @@ A small native iPhone app that makes the phone the camera of MouseKinetics Studi
 
 The phone and the computer must reach each other: the same Wi-Fi, or a VPN on both where the Wi-Fi keeps devices apart (many university networks do). Then type the computer's VPN address with the HTTPS port of the QR code. *Kapcsolat tesztelése* in the settings says what is wrong if it fails.
 
-Open *Recording* in the program, turn on the phone access (Wi-Fi), open the app and tap the gear, then the QR icon and scan the code of the *Phone camera* section (or type the address). Then use *Use phone as camera* in the program as with the browser page. Videos are filmed in the phone's landscape orientation.
+Open *Recording* in the program, turn on the phone access (Wi-Fi), open the app and tap the gear, then the QR icon and scan the code of the *Phone camera* section (or paste the whole link of the QR code, which carries the pairing token; an address typed without it is refused by the computer). Then use *Use phone as camera* in the program as with the browser page. Videos are filmed in the phone's landscape orientation.

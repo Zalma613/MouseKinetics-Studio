@@ -20,7 +20,7 @@ from typing import Any, Callable, Optional
 import cv2
 import numpy as np
 
-from ...core import settings
+from ...core import keystore, settings
 from . import kinematics, pose, review
 
 PROVIDERS: dict[str, dict[str, Any]] = {
@@ -95,24 +95,56 @@ def current_provider() -> str:
     p = str(s.get("ai_provider") or "").strip()
     if p in PROVIDERS:
         return p
-    if str(s.get("gemini_api_key") or "").strip() or str(os.environ.get("GEMINI_API_KEY") or "").strip():
+    if str(s.get("gemini_api_key") or "").strip() or keystore.get(_key_name("gemini")) \
+            or str(os.environ.get("GEMINI_API_KEY") or "").strip():
         return "gemini"
     return DEFAULT_PROVIDER
 
 
-def get_api_key(provider: Optional[str] = None) -> tuple[str, str]:
-    p = provider if provider in PROVIDERS else current_provider()
+def _norm_url(url: str) -> str:
+    return str(url or "").strip().rstrip("/")
+
+
+def _key_name(p: str) -> str:
+    return f"ai:{p}"
+
+
+def _migrate_legacy_keys() -> None:
+    """Keys that older versions kept in settings.json move to the secret store (and leave the file)."""
     s = settings.load()
     keys = _dict_field(s, "ai_keys")
-    k = keys.get(p, "").strip()
-    if not k and p == "gemini":
-        k = str(s.get("gemini_api_key") or "").strip()
+    old_gem = str(s.get("gemini_api_key") or "").strip()
+    if not keys and not old_gem and "ai_keys" not in s and "gemini_api_key" not in s:
+        return
+    for p, k in keys.items():
+        if k.strip() and p in PROVIDERS and not keystore.get(_key_name(p)):
+            keystore.set(_key_name(p), k.strip())
+    if old_gem and not keystore.get(_key_name("gemini")):
+        keystore.set(_key_name("gemini"), old_gem)
+    settings.save({"ai_keys": {}, "gemini_api_key": ""})
+
+
+def check_base_url(provider: str, base_url: str) -> None:
+    """Only the OpenAI-compatible provider may point somewhere else (and only that one may send a key there)."""
+    meta = PROVIDERS[provider]
+    if provider in ("anthropic", "gemini") and _norm_url(base_url) not in ("", _norm_url(meta["default_base_url"])):
+        raise ValueError("Ennél a szolgáltatónál nem adható meg egyedi cím; csak az OpenAI-kompatibilisnél.")
+
+
+def get_api_key(provider: Optional[str] = None, base_url: Optional[str] = None) -> tuple[str, str]:
+    """The key of a provider; it is given out only for the address it was saved for (the one in the settings)."""
+    p = provider if provider in PROVIDERS else current_provider()
+    configured_url = _norm_url(current_base_url(p))
+    if base_url is not None and _norm_url(base_url or PROVIDERS[p]["default_base_url"]) != configured_url:
+        return "", ""  # a request-time address override never receives the stored key
+    _migrate_legacy_keys()
+    k = keystore.get(_key_name(p)).strip()
     if k:
         return k, "settings"
     env_var = PROVIDERS[p]["env_var"]
     ek = str(os.environ.get(env_var) or "").strip()
-    if ek:
-        return ek, "env"
+    if ek and configured_url == _norm_url(PROVIDERS[p]["default_base_url"]):
+        return ek, "env"  # an environment key is never sent to an address somebody typed in
     return "", ""
 
 
@@ -192,27 +224,28 @@ def save_ai_settings(
     if eff_p not in PROVIDERS:
         raise ValueError(f"Ismeretlen AI szolgáltató: {eff_p}")
 
-    keys = _dict_field(s, "ai_keys")
+    _migrate_legacy_keys()
+    s = settings.load()
     models = _dict_field(s, "ai_models")
     urls = _dict_field(s, "ai_base_urls")
 
     upd: dict[str, Any] = {"ai_provider": eff_p}
+    if base_url is not None:
+        check_base_url(eff_p, base_url)
+        new_eff = _norm_url(base_url or PROVIDERS[eff_p]["default_base_url"])
+        if new_eff != _norm_url(current_base_url(eff_p)):
+            keystore.delete(_key_name(eff_p))  # a key never travels to an address it was not saved for
+        urls[eff_p] = base_url.strip()
+        upd["ai_base_urls"] = urls
+
     if clear:
-        keys.pop(eff_p, None)
-        upd["ai_keys"] = keys
-        if eff_p == "gemini":
-            upd["gemini_api_key"] = ""
+        keystore.delete(_key_name(eff_p))
     elif api_key is not None and api_key.strip():
-        keys[eff_p] = api_key.strip()
-        upd["ai_keys"] = keys
+        keystore.set(_key_name(eff_p), api_key.strip())
 
     if model is not None and model.strip():
         models[eff_p] = model.strip()
         upd["ai_models"] = models
-
-    if base_url is not None:
-        urls[eff_p] = base_url.strip()
-        upd["ai_base_urls"] = urls
 
     settings.save(upd)
     return ai_settings_public()
@@ -537,7 +570,8 @@ def review_frames(
     if eff_provider in ("openai", "anthropic", "openai_compat") and not eff_url:
         eff_url = PROVIDERS[eff_provider]["default_base_url"]
 
-    key, _ = get_api_key(eff_provider)
+    check_base_url(eff_provider, eff_url)
+    key, _ = get_api_key(eff_provider, eff_url)
     key_opt = bool(eff_provider == "openai_compat" and _is_local_url(eff_url))
     if not key and not key_opt and _client_override is None:
         raise ValueError("Nincs beállítva AI API-kulcs ehhez a szolgáltatóhoz.")
