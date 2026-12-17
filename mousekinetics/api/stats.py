@@ -30,6 +30,10 @@ class StatsSettings(BaseModel):
     comparisons: list[dict[str, str]] = Field(default_factory=list)
 
 
+class UnlockReq(BaseModel):
+    reason: str = ""
+
+
 class StatsApi(ApiArea):
     def __init__(self, ctx: AppContext, missing: Callable[..., list[str]],
                  progress_matrix: Callable[[Project], dict[str, Any]]) -> None:
@@ -47,6 +51,8 @@ class StatsApi(ApiArea):
         self.route("/api/stats/explore.csv", self.stats_explore_csv, "GET")
         self.route("/api/stats/model", self.stats_model, "GET")
         self.route("/api/stats/settings", self.stats_settings, "PUT")
+        self.route("/api/stats/plan/lock", self.stats_plan_lock, "POST")
+        self.route("/api/stats/plan/unlock", self.stats_plan_unlock, "POST")
         self.route("/api/stats/run", self.stats_run, "POST")
         self.route("/api/stats/status", self.stats_status, "GET")
         self.route("/api/stats/file", self.stats_file, "GET")
@@ -130,11 +136,34 @@ class StatsApi(ApiArea):
         )
 
     def stats_settings(self, req: StatsSettings) -> dict[str, Any]:
-        return {"settings": st_mod.save_settings(self.ctx.project(), req.model_dump())}
+        try:
+            return {"settings": st_mod.save_settings(self.ctx.project(), req.model_dump())}
+        except st_mod.PlanLocked as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    def stats_plan_lock(self, req: StatsSettings) -> dict[str, Any]:
+        p = self.ctx.project()
+        try:
+            st_mod.save_settings(p, req.model_dump())
+        except st_mod.PlanLocked:
+            pass  # already locked: the lock stays as it is
+        st_mod.lock_plan(p)
+        return {"settings": st_mod.load_settings(p)}
+
+    def stats_plan_unlock(self, req: UnlockReq) -> dict[str, Any]:
+        p = self.ctx.project()
+        try:
+            st_mod.unlock_plan(p, req.reason)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"settings": st_mod.load_settings(p)}
 
     def stats_run(self, req: StatsSettings) -> dict[str, Any]:
         p = self.ctx.project()
-        s = st_mod.save_settings(p, req.model_dump())
+        try:
+            s = st_mod.save_settings(p, req.model_dump())
+        except st_mod.PlanLocked:
+            s = st_mod.load_settings(p)  # a locked plan runs as locked, whatever the form shows
         e = ana_engine.find_engine()
         if e is None:
             raise HTTPException(status_code=409, detail="Nem található a beépített statisztikai modul")

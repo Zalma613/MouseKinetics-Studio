@@ -1072,6 +1072,11 @@ function effectNote(t) {
 function renderStats() {
   const d = sx.data;
   const s = d.settings;
+  const locked = s.locked || null;
+  setLabel($("btnStatLock"), locked ? "Zárolás feloldása" : "Elemzési terv zárolása");
+  $("statPlanState").textContent = locked
+    ? `Az elemzési terv zárolva: ${locked.at.replace("T", " ")}. A beállítások nem módosíthatók, a futtatás a zárolt tervet használja.`
+    : "Nincs zárolt elemzési terv: az eredmények felderítő jellegűek. A zárolás rögzíti a beállításokat (dátummal, auditnaplóval).";
   showSourceIssues("statSourceIssues", "statSourceIssuesText", d.source_issues);
   $("statMissing").classList.toggle("hidden", !d.missing.length);
   $("statMissingText").textContent = `A statisztikához hiányzik néhány Python-csomag (${d.missing.join(", ")}). Egy kattintással telepíthetők.`;
@@ -1176,6 +1181,7 @@ function renderStatResults(res) {
     box.appendChild(sp);
   }
   box.appendChild(el("span", { textContent: `számítva: ${res.updated}` }));
+  if (res.plan && res.plan.text) box.appendChild(el("span", { className: res.plan.state === "locked" ? "" : "warn", textContent: res.plan.text }));
   $("lnkStatReport").classList.toggle("hidden", !res.report);
   if (res.report) $("lnkStatReport").href = `/api/stats/file?name=${encodeURIComponent(res.report)}`;
   sx.folder = res.folder;
@@ -1257,6 +1263,19 @@ function bindStats() {
       const r = await (await api("/api/stats/run", { method: "POST", body: JSON.stringify(statSettings()) })).json();
       renderStatRunner(r.runner);
       pollStats();
+    } catch (err) {
+      setStatus("stStat", err.message, "error");
+    }
+  });
+  $("btnStatLock").addEventListener("click", async () => {
+    try {
+      if (sx.data.settings.locked) {
+        if (!(await confirmDialog("Feloldod az elemzési tervet? A feloldás az auditnaplóba kerül, és az ezután futtatott eredmények nem a zárolt tervből készülnek.", { ok: "Feloldás" }))) return;
+        await api("/api/stats/plan/unlock", { method: "POST", body: JSON.stringify({ reason: "Feloldva a felhasználó kérésére" }) });
+      } else {
+        await api("/api/stats/plan/lock", { method: "POST", body: JSON.stringify(statSettings()) });
+      }
+      await loadStats();
     } catch (err) {
       setStatus("stStat", err.message, "error");
     }

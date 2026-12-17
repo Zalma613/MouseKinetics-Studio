@@ -809,7 +809,10 @@ def run_round(cfg: RoundConfig, out_dir: Path, metrics: Optional[list[dict[str, 
     n_h = hp.groupby("Ido")["Egyed_ID"].nunique().reindex(cfg.times).fillna(0).astype(int) if not hp.empty else pd.Series(dtype=int)
     sig = res[(res["q"] < 0.05)] if not res.empty else res
     nom = res[(res["p"] < 0.05) & ~(res["q"] < 0.05)] if not res.empty else res
+    note_file = out_dir / "_terv_jegyzet.txt"  # written by the studio: how the settings relate to the locked analysis plan
+    plan_note = note_file.read_text(encoding="utf-8").strip().splitlines() if note_file.is_file() else []
     lines = [f"Kör: {cfg.name}   ·   statisztikai modul v{STATS_ENGINE_VERSION}", "",
+             *(plan_note + [""] if plan_note else []),
              "## Adatok",
              "Létra (állatok száma időpontonként): " + ", ".join(f"{t}: {n}" for t, n in n_l.items()),
              "Hotpad (állatok száma időpontonként): " + ", ".join(f"{t}: {n}" for t, n in n_h.items()),
