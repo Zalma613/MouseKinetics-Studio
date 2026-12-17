@@ -10,7 +10,7 @@ from typing import Any, Optional
 from ...core.animals import included
 from ...core.project import CALIB_DIR, Project
 from ..journal import journal as jr
-from ..review import review
+from ..review import review, validation
 
 MAX_ITEMS = 12
 MAX_RMS_MM = 2.5
@@ -349,6 +349,40 @@ def _check_journal(p: Project) -> dict[str, Any]:
     )
 
 
+MIN_SENSITIVITY = 0.80
+MAX_SESSION_GAP = 0.15
+
+
+def _check_validation(p: Project) -> dict[str, Any]:
+    """Has the ladder detector been checked against manual scoring, session by session?"""
+    title = "Létra-detektor validálása"
+    rep = validation.compute(p)
+    if not rep["by_session"]:
+        return _pack("validation", "ok", title, "Nincs létra-eredmény.")
+    if not rep["scored_recordings"]:
+        return _pack("validation", "warn", title,
+                     "Nincs kézzel pontozott felvétel: az automatikus hibaszám még nincs validálva. "
+                     "Pontozz alkalmanként a felvételek legalább 10%-át (az Átnézés vak módjában).",
+                     goto="atnezes")
+    items: list[str] = []
+    sens: dict[str, float] = {}
+    for r in rep["by_session"]:
+        m = r["blind"] if r["blind"]["recordings"] else r["all"]
+        name = r["session"]
+        if not r["enough"]:
+            share = 0 if r["scored_share"] is None else round(100 * r["scored_share"])
+            items.append(f"{name}: csak {share}% van kézzel pontozva (cél: 10%)")
+        if m["sensitivity"] is not None:
+            sens[name] = m["sensitivity"]
+            if m["sensitivity"] < MIN_SENSITIVITY:
+                items.append(f"{name}: a detektor az események {round(100 * m['sensitivity'])}%-át találta meg")
+    if len(sens) >= 2 and max(sens.values()) - min(sens.values()) > MAX_SESSION_GAP:
+        items.append("A pontosság alkalmanként nagyon eltér, az alkalmak hibaszámai nem hasonlíthatók össze")
+    if items:
+        return _pack("validation", "warn", title, f"{len(items)} figyelmeztetés a validációs riportban.", items=items, goto="atnezes")
+    return _pack("validation", "ok", title, f"{rep['scored_recordings']} kézzel pontozott felvétel, alkalmanként elegendő egyezés.")
+
+
 def run_quality_check(p: Project, matrix: Optional[dict[str, Any]]) -> dict[str, Any]:
     """Run all pre-statistics checks on the open project and summarize severities."""
     subs = review.subjects(p)
@@ -359,6 +393,7 @@ def run_quality_check(p: Project, matrix: Optional[dict[str, Any]]) -> dict[str,
         _check_calibration(p),
         _check_outliers(p, subs),
         _check_journal(p),
+        _check_validation(p),
     ]
     counts = {"error": 0, "warn": 0, "ok": 0}
     for c in checks:
