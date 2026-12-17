@@ -1651,6 +1651,12 @@ h1[tabindex="-1"]:focus {
   font-size: var(--fs-sm);
 }
 
+.source-list .src-template {
+  width: 9.5em;
+  padding: 1px 6px;
+  font-size: var(--fs-sm);
+}
+
 .source-list li.fixed {
   padding-right: 10px;
 }

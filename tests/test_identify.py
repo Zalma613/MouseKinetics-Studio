@@ -30,16 +30,42 @@ class TestSuggest(unittest.TestCase):
 
     def test_unmatched_name_gives_nothing(self) -> None:
         s = identify.suggest(self.p, "abc123.mov", ["A1", "A2"])
-        self.assertEqual({k: v for k, v in s.items() if k != "ambiguous"}, {})
+        self.assertEqual({k: v for k, v in s.items() if k not in ("ambiguous", "from")}, {})
 
     def test_only_matching_fields_are_filled(self) -> None:
         s = identify.suggest(self.p, "A2_letra.mov", ["A1", "A2"])
         self.assertEqual((s["animal"], s["test"], "session" in s), ("A2", "letra", False))
 
-    def test_token_that_fits_two_animals_is_ambiguous(self) -> None:
+    def test_id_followed_by_a_number_is_animal_and_trial(self) -> None:
         s = identify.suggest(self.p, "D9_1.mov", ["D9", "1"])
+        self.assertEqual((s["animal"], s["trial"]), ("D9", 1))
+        s = identify.suggest(self.p, "12_2.mov", ["2", "12"])
+        self.assertEqual((s["animal"], s["trial"]), ("12", 2))
+        self.assertEqual(s["ambiguous"], {})
+
+    def test_token_that_fits_two_animals_without_a_pattern_is_ambiguous(self) -> None:
+        s = identify.suggest(self.p, "D9_x_1.mov", ["D9", "1"])
         self.assertNotIn("animal", s)
         self.assertEqual(sorted(s["ambiguous"]["animal"]), ["1", "D9"])
+
+    def test_folder_pattern_decides_the_animal_and_the_trial(self) -> None:
+        s = identify.suggest(self.p, "5_3.mov", ["3", "5"], template="{animal}_{trial}")
+        self.assertEqual((s["animal"], s["trial"], s["from"]["animal"]), ("5", 3, "sablon"))
+        s = identify.suggest(self.p, "clip_7.mov", ["7"], template="{animal}_{trial}")  # does not fit the pattern
+        self.assertEqual(s["animal"], "7")  # the loose search still finds the ID, as a plain suggestion
+        self.assertEqual(s["from"]["animal"], "fájlnév")
+
+    def test_test_comes_from_the_folder_name(self) -> None:
+        s = identify.suggest(self.p, "D11.mov", ["D11"], folder="2026 letra batch")
+        self.assertEqual((s["animal"], s["test"], s["from"]["test"]), ("D11", "letra", "mappanév"))
+
+    def test_session_comes_from_the_nearest_date(self) -> None:
+        import datetime as dt  # noqa: PLC0415
+
+        s = identify.suggest(self.p, "A1.mov", ["A1"], file_date=dt.date(2026, 1, 2))
+        self.assertEqual((s["session"], s["from"]["session"]), ("t0", "dátum"))
+        self.assertNotIn("session", identify.suggest(self.p, "A1.mov", ["A1"], file_date=dt.date(2026, 6, 1)))
+        self.assertNotIn("session", identify.suggest(self.p, "unknown.mov", ["A1"], file_date=dt.date(2026, 1, 2)))
 
     def test_short_id_does_not_win_over_longer(self) -> None:
         self.assertEqual(identify.suggest(self.p, "B14_x.mov", ["B1", "B14"])["animal"], "B14")

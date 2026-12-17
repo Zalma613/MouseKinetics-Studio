@@ -64,5 +64,33 @@ class TestOldIdentifications(unittest.TestCase):
         self.assertTrue(all(v.startswith("javaslat") for v in saved[str(self.old.resolve())]["how_fields"].values()))
 
 
+class TestFolderTemplate(unittest.TestCase):
+    def setUp(self) -> None:
+        old, clipcheck.LENIENT_UNREADABLE = clipcheck.LENIENT_UNREADABLE, True
+        self.addCleanup(setattr, clipcheck, "LENIENT_UNREADABLE", old)
+        self.tmp = Path(tempfile.mkdtemp(prefix="mks_tpl_"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.p = create_project(self.tmp / "p", "T", code="EXP1", tests=["letra"],
+                                sessions=[{"name": "t0", "date": "2026-01-01"}])
+        (self.p.folder / "animals.csv").exists()
+        rows = ["Egyed_ID", "D9", "1"]
+        (self.p.folder / "allatok.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        self.src = self.tmp / "letra_felvetelek"
+        self.src.mkdir()
+        (self.src / "D9_2.mov").write_bytes(b"x" * 100)
+        inv.add_source(self.p, str(self.src))
+
+    def test_the_trial_number_is_not_taken_for_an_animal(self) -> None:
+        it = next(i for i in inv.scan(self.p) if i["name"] == "D9_2.mov")
+        self.assertEqual((it["animal"], it["trial"], it["test"]), ("D9", 2, "letra"))
+        self.assertEqual(it["status"], "javasolt")  # still only a suggestion
+
+    def test_template_needs_the_animal_marker(self) -> None:
+        with self.assertRaises(ValueError):
+            inv.set_template(self.p, str(self.src), "{trial}")
+        inv.set_template(self.p, str(self.src), "{animal}_{trial}")
+        self.assertEqual(inv.load_state(self.p)["templates"][str(self.src.resolve())], "{animal}_{trial}")
+
+
 if __name__ == "__main__":
     unittest.main()
