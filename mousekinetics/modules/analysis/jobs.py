@@ -22,7 +22,7 @@ from typing import Any, Callable, Optional
 from ...core import hardware
 from . import frame_timing, rerun_diff, resume
 from .engine import Engine
-from .inventory import STAGING_DIR, staged_stem
+from .inventory import STAGING_DIR, staged_stem, write_sources
 
 CALIBRATED_SCRIPT = Path(__file__).resolve().with_name("ladder_calibrated.py")
 HOTPAD_BEEP_SCRIPT = Path(__file__).resolve().with_name("hotpad_beep.py")
@@ -381,6 +381,7 @@ class JobRunner:
             if changes:
                 extra += f". Az előző futáshoz képest {len(changes)} állatnál változtak az események (lásd a naplót)"
             resume.clear_marker(job.out_dir)
+            write_sources(job.out_dir, job.videos)
             self._end(job, "kész", f"Kész: {len(names)} videó{extra}. Eredmények: {job.out_dir.name}")
         else:
             self._end(job, "hiba", f"Az elemző hibával állt le (kód {rc}). A részletek a naplóban: {log_path.name}")
