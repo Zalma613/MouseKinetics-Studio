@@ -204,7 +204,9 @@ class TestRungProfileApi(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
-        from mousekinetics import app as app_mod  # noqa: PLC0415
+        from tests.appfixture import make_app_module  # noqa: PLC0415
+
+        app_mod = make_app_module()
 
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_rungapi_"))
         self.env = mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "cfg")})
@@ -564,6 +566,26 @@ class TestChartBuilderExplore(unittest.TestCase):
         ov = [r for r in d["overview_rows"] if r["measure_id"] == "Mancs_Labhiba_Db"]
         self.assertEqual([r["group"] for r in ov], ["Ctrl", "Treat"])
         self.assertEqual((ov[1]["baseline_n"], ov[1]["compare_n"]), (4, 4))
+
+    def test_change_pct_matches_delta_on_same_animals(self) -> None:
+        d = exp.explore(self.p, stat_test="parametric")
+        for m in d["measures"]:
+            for g, ds in m["delta_summary"].items():
+                if ds.get("mean") is None or ds.get("pct_mean") is None:
+                    continue
+                self.assertEqual(ds["mean"] > 0, ds["pct_mean"] > 0, (m["id"], g))
+        m = self._faults_measure(d)
+        rows = [r for r in m["animals"] if r["group"] == "Treat" and r["delta"] is not None]
+        mb = sum(r["values"]["t0"] for r in rows) / len(rows)
+        md = sum(r["delta"] for r in rows) / len(rows)
+        self.assertAlmostEqual(m["delta_summary"]["Treat"]["pct_mean"], 100 * md / mb, places=1)
+        self.assertEqual(m["delta_summary"]["Treat"]["pct_individual_n"], len(rows))
+
+    def test_group_change_pct_edge_cases(self) -> None:
+        # per-animal percentages can disagree in sign with the mean difference
+        self.assertEqual(exp.group_change_pct([4.0, -1.0], [1.0, 10.0]), round(100 * 1.5 / 5.5, 2))
+        self.assertIsNone(exp.group_change_pct([0.5, 0.0], [0.0, 0.0]))  # zero baseline -> blank
+        self.assertIsNone(exp.group_change_pct([], []))
 
     def test_custom_baseline_and_compare(self) -> None:
         d = exp.explore(self.p, baseline="t1", compare="t2")
