@@ -7,11 +7,13 @@ name says nothing, by the ID card the assistant showed at its start (read from t
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 from pathlib import Path
 from typing import Any, Optional
 
+from ...core import audit
 from ...core.animals import active_on, status_text
 from ...core.fsutil import atomic_write_text
 from ...core.naming import clean_part, parse_filename
@@ -21,6 +23,7 @@ ANALYSIS_FILE = "elemzes.json"
 RESULTS_DIR = "eredmenyek"
 RECORDINGS_DIR = "felvetelek"
 STAGING_DIR = "_bemenet"
+SOURCE_FILE = "forras.json"  # in each Egyed_* result folder: which video the results were made from
 VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".mts", ".m2ts", ".webm"}
 
 # test -> analysis kinds the engine has for it
@@ -99,8 +102,88 @@ def _subject_dirs(d: Path) -> set[str]:
         return set()
 
 
+def write_sources(out: Path, videos: list[dict[str, Any]]) -> None:
+    """Write ``forras.json`` into the result folder of each analysed video (path, size, mtime, fingerprint)."""
+    for v in videos:
+        try:
+            src = Path(v["path"])
+            st = src.stat()
+            info = {"file": src.name, "path": str(src.resolve()), "size": st.st_size, "mtime_ns": st.st_mtime_ns,
+                    "fingerprint": audit.fingerprint(src)}
+        except (OSError, KeyError):
+            continue
+        stem = staged_stem(v["animal"], int(v.get("trial", 1)))
+        for suf in SUBJECT_SUFFIXES:
+            d = out / f"Egyed_{stem}{suf}"
+            if d.is_dir():
+                try:
+                    atomic_write_text(d / SOURCE_FILE, json.dumps(info, ensure_ascii=False, indent=2))
+                except OSError:
+                    pass  # the status falls back to "source unknown"
+
+
+_FP_CACHE: dict[tuple[str, int, int], str] = {}
+
+
+def _fingerprint_of(path: Path) -> Optional[str]:
+    try:
+        st = path.stat()
+        key = (str(path), st.st_size, st.st_mtime_ns)
+        if key not in _FP_CACHE:
+            if len(_FP_CACHE) > 5000:
+                _FP_CACHE.clear()
+            _FP_CACHE[key] = audit.fingerprint(path)
+        return _FP_CACHE[key]
+    except OSError:
+        return None
+
+
+def _recorded_fingerprints(d: Path) -> dict[str, str]:
+    """Older runs kept no ``forras.json``, but their job record lists each video's fingerprint: stem -> fingerprint."""
+    out: dict[str, str] = {}
+    for f in sorted(glob.glob(str(d / "_jegyzokonyv_*.json"))):  # oldest first, so the latest run wins
+        try:
+            rec = json.loads(Path(f).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or rec.get("state") != "kész":
+            continue
+        for v in rec.get("files") or []:
+            if isinstance(v, dict) and v.get("fingerprint"):
+                try:
+                    out[staged_stem(str(v.get("animal", "")), int(v.get("trial", 1)))] = str(v["fingerprint"])
+                except (TypeError, ValueError):
+                    continue
+    return out
+
+
+def source_state(d: Path, stem: str, video: Path, names: set[str]) -> str:
+    """``"match"`` / ``"other"`` (results come from a different video) / ``"unknown"`` (no record of the source)."""
+    want: Optional[str] = None
+    for suf in SUBJECT_SUFFIXES:
+        if f"Egyed_{stem}{suf}" not in names:
+            continue
+        try:
+            want = str(json.loads((d / f"Egyed_{stem}{suf}" / SOURCE_FILE).read_text(encoding="utf-8")).get("fingerprint") or "") or None
+        except (OSError, ValueError, AttributeError):
+            want = None
+        if want:
+            break
+    if not want:
+        want = _recorded_fingerprints(d).get(stem)
+    if not want:
+        return "unknown"
+    try:
+        if str(video.stat().st_size) != want.split(":")[0]:
+            return "other"  # the size is part of the fingerprint: no need to read the file
+    except OSError:
+        return "unknown"
+    return "match" if _fingerprint_of(video) == want else "other"
+
+
 def _analysed(p: Project, test: str, session: str, animal: str, trial: int,
-              cache: Optional[dict[Path, set[str]]] = None) -> bool:
+              cache: Optional[dict[Path, set[str]]] = None, video: Optional[Path] = None) -> str:
+    """``""`` (no results yet), ``"match"``, ``"other"`` or ``"unknown"`` for this slot (and, given, this very video)."""
     d = out_dir(p, test, session)
     if cache is not None:
         if d not in cache:
@@ -110,7 +193,9 @@ def _analysed(p: Project, test: str, session: str, animal: str, trial: int,
         names = _subject_dirs(d)
     stem = staged_stem(animal, trial)
     # exact names: "Egyed_A1_" as a prefix would also match trial 2's "Egyed_A1_p2_eredmenyek"
-    return any(f"Egyed_{stem}{suf}" in names for suf in SUBJECT_SUFFIXES)
+    if not any(f"Egyed_{stem}{suf}" in names for suf in SUBJECT_SUFFIXES):
+        return ""
+    return source_state(d, stem, video, names) if video is not None else "match"
 
 
 def describe(p: Project, path: Path, state: dict[str, Any], source: str,
@@ -148,7 +233,12 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str,
         item["warning"] = item["warning"] or "nincs az állattáblában"
     elif row is not None and sess is not None and sess.date and not active_on(row, sess.date):
         item["warning"] = item["warning"] or f"az alkalom napján nem volt a kísérletben ({status_text(row) or 'később került be'})"
-    item["status"] = "elemezve" if _analysed(p, item["test"], item["session"], item["animal"], int(item["trial"]), _dirs) else "új"
+    found = _analysed(p, item["test"], item["session"], item["animal"], int(item["trial"]), _dirs, path)
+    item["status"] = {"": "új", "match": "elemezve", "other": "eltérő forrás", "unknown": "forrás ismeretlen"}[found]
+    if found == "other":
+        item["warning"] = item["warning"] or "az eredmény másik videóból készült"
+    elif found == "unknown":
+        item["warning"] = item["warning"] or "nem tudni, melyik videóból készült az eredmény (importált)"
     return item
 
 

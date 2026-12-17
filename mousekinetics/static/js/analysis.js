@@ -4,7 +4,8 @@
 
 /* ---------------------------------------------------------------- analysis */
 const an = { items: [], sources: [], kinds: {}, selected: new Set(), timer: null, jobs: [], loaded: false, missing: [], engineTimer: null, columns: [], sort: { key: "", dir: 1 } };
-const STATUS_LABELS = { "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"] };
+const STATUS_LABELS = { "új": ["Még nem elemzett", "state-new"], elemezve: ["Elemezve", "state-done"], ismeretlen: ["Ismeretlen állat", "state-unknown"],
+  "eltérő forrás": ["Másik videó eredménye", "state-unknown"], "forrás ismeretlen": ["Elemezve, forrás ismeretlen", "state-unknown"] };
 
 /* Quick analysis (one video, no project): a short note on the page, and, once the videos are of several
  * animals, a gentle offer to keep them as a project. */
