@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.68
+- **Phone uploads are bounded (`api/record.py`)**: one piece may be at most 64 MB and one video at most 4 GB; an upload that got no new piece for an hour is abandoned (its half-written file is deleted and the entry forgotten).
+- **Swallowed errors say what failed**: the debug/warning lines of ignored errors now name the operation and the file or device (never a secret value).
+- **Project cards (`core/project.py`, `nav.js`)**: the video count includes the per-test and per-session subfolders of `felvetelek/`; every part of the card meta line is translated in the English UI, as are "filename" values in the video table; a project opened while the project search still runs no longer shows the "found projects" list above "Next step".
+- **Video table**: status is a short coloured chip (full text in the tooltip) and the warning is cut to one line with the full text in the tooltip, so rows stay one line high.
+- **Skin check (`tools/skin_screens.js`, `tests/test_skin_screens.py`)**: opens the main pages in every skin, theme and three accents and checks for script errors, sideways scrolling and heading contrast (skipped when node/playwright are missing).
+
 ## v1.10.67
 - **The application is built by a function (`app.py`, `launcher.py`)**: `create_app()` makes a complete, independent application and returns it (the shared objects are on `app.state.studio`); importing `mousekinetics.app` builds nothing any more. The launcher builds one application for the HTTP and the HTTPS server, and the restart hook for updates is passed in as an argument. The tests make a fresh application each, so they cannot leak state into one another, and the aliases that were kept only for the tests are gone. Nothing changes for the user
 
