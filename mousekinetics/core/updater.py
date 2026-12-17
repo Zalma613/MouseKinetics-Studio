@@ -153,11 +153,22 @@ def pick_asset(assets: list[dict[str, Any]], platform_name: Optional[str] = None
     return None
 
 
-def verify_digest(path: Path, digest: str) -> None:
-    """Check the download against the release asset's ``sha256:<hex>`` digest (GitHub lists one per asset)."""
+def has_sha256(digest: str) -> bool:
     algo, _, want = str(digest or "").partition(":")
-    if algo.lower() != "sha256" or not want:
-        return  # older releases have no digest: the size check is all there is
+    return algo.lower() == "sha256" and bool(want.strip())
+
+
+def verify_digest(path: Path, digest: str, required: bool = False) -> None:
+    """Check the download against the release asset's ``sha256:<hex>`` digest (GitHub lists one per asset).
+
+    With ``required`` a missing digest is an error: the file is deleted and nothing is installed.
+    """
+    algo, _, want = str(digest or "").partition(":")
+    if not has_sha256(digest):
+        if required:
+            Path(path).unlink(missing_ok=True)
+            raise RuntimeError("A kiadáshoz nincs ellenőrző összeg (SHA-256), ezért nem telepíthető automatikusan. Töltsd le kézzel a kiadás oldaláról")
+        return
     h = hashlib.sha256()
     with Path(path).open("rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
@@ -282,7 +293,7 @@ class UpdateManager:
                 "asset_bytes": asset_bytes,
                 "asset_digest": asset_digest,
                 "install_mode": mode,
-                "can_auto_install": bool(asset_url) and mode != "manual",
+                "can_auto_install": bool(asset_url) and mode != "manual" and has_sha256(asset_digest),
                 "message": f"Új verzió érhető el: {tag}" if newer else "A legfrissebb verziót használod.",
                 "error": "",
                 "checked_at": dt.datetime.now().isoformat(timespec="seconds"),
@@ -316,7 +327,7 @@ class UpdateManager:
     def _run_install(self, url: str, name: str, expected_bytes: int, digest: str = "") -> None:
         try:
             path = self._download_fn(url, name, expected_bytes) if self._download_fn else self._download_asset(url, name, expected_bytes)
-            verify_digest(path, digest)
+            verify_digest(path, digest, required=True)
             with self._lock:
                 self._state.update({"state": "installing", "progress_pct": 100, "message": "Telepítés előkészítése…"})
             res = self._install_fn(path) if self._install_fn else self._install_downloaded(path)

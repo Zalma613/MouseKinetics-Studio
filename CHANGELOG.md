@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.61
+- **Updates need a checksum; project data ignored by git (`core/updater.py`, `.gitignore`)**: a release asset without a SHA-256 checksum is no longer installed automatically (the install button is hidden and the release page is the way to get it; a download that reaches the installer step without one is deleted and refused). A download whose checksum does not match was already refused. The data folders and files of a project (`felvetelek/`, `eredmenyek/`, the log and the analysis record) and test project folders are now in `.gitignore`, so they cannot be added by accident
+
 ## v1.10.60
 - **The hot plate score cap is the one the analysis ran with (`stats_engine.py`, `hotpad_beep.py`, `run_stats.py`, `jobs.py`)**: the cap (*upper limit of scoring*) can be set from 0 to 600 s, but the statistics always censored and cut at 20 s, and the audio-beep analysis ignored the setting, so Kaplan–Meier and log-rank results were silently wrong with any other cap. Now the audio-beep analysis applies the cap and writes `Cutoff_mp` and `Pontozasi_Plafon_mp` into its table; every finished hot plate run also records `cutoff_sec` and `score_cap_sec` in the animal's `forras.json`, and the statistics read the cap per animal (older results without a record keep 20 s). Manual endpoint and beep corrections in Review keep the cap the result was scored with. If one comparison mixes different caps, the table shows an error instead of a p-value, and the plots use the real cap
 
