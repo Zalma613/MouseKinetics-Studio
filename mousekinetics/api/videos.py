@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import os
-import re
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +15,7 @@ from ..core import audit
 from ..core.animals import BASE_COLUMNS, STATUS_COLUMNS, write_animals
 from ..core.naming import clean_part, parse_filename
 from ..core.project import ANIMALS_FILE, Project
+from ..modules.analysis import identify
 from ..modules.analysis import inventory as ana_inv
 from ..modules.calib import calibrate as calib
 from .analysis import FolderReq
@@ -27,12 +27,24 @@ class PathsReq(BaseModel):
     paths: list[str] = Field(default_factory=list, max_length=500)
 
 
+class ConfirmReq(BaseModel):
+    paths: list[str] = Field(default_factory=list, max_length=500)
+    test: str = ""  # explicit choice for what the file name does not say
+    session: str = ""
+
+
+def _summary(how_fields: dict[str, str]) -> str:
+    vals = list(dict.fromkeys(how_fields.values()))
+    return vals[0] if len(vals) == 1 else "megadva / javaslat"
+
+
 class VideosApi(ApiArea):
     def register(self) -> None:
         self.route("/api/analysis/videos", self.analysis_videos, "GET")
         self.route("/api/analysis/sources", self.analysis_source_add, "POST")
         self.route("/api/analysis/sources/remove", self.analysis_source_remove, "POST")
         self.route("/api/analysis/identify", self.analysis_identify, "POST")
+        self.route("/api/analysis/confirm", self.analysis_confirm, "POST")
         self.route("/api/analysis/import-video", self.analysis_import_video, "POST")
 
     def videos_json(self, p: Project) -> dict[str, Any]:
@@ -74,11 +86,39 @@ class VideosApi(ApiArea):
                 found += 1
         return {**self.videos_json(p), "found": found, "checked": len(req.paths)}
 
+    def analysis_confirm(self, req: ConfirmReq) -> dict[str, Any]:
+        """Accept the suggested identification of videos (animal etc. found in the file name), one click for many."""
+        p = self.ctx.project()
+        known = {i["path"]: i for i in ana_inv.scan(p)}
+        ds = p.session(req.session) if req.session else None
+        test = clean_part(req.test) if clean_part(req.test) in p.tests else ""
+        confirmed, skipped = 0, 0
+        for path in req.paths:
+            it = known.get(path)
+            if it is None or it["status"] not in ("javasolt", "ismeretlen") or not it["animal"]:
+                skipped += 1
+                continue
+            hf = dict(it.get("how_fields") or {})
+            t, s = it["test"], it["session"]
+            if not t and test:
+                t, hf["test"] = test, "megadva"
+            if not s and ds is not None:
+                s, hf["session"] = ds.key, "megadva"
+            if not (t and s):
+                skipped += 1
+                continue
+            hf["animal"] = "megerősítve" if hf.get("animal", "").startswith("javaslat") else hf.get("animal", "megerősítve")
+            ana_inv.remember_card(p, str(Path(path).resolve()), {"animal": it["animal"], "test": t, "time": s, "round": p.code,
+                                                                  "how_fields": hf}, how="megerősítve")
+            audit.log(p.folder, "azonositas_megerositve", {"file": Path(path).name, "animal": it["animal"]})
+            confirmed += 1
+        return {**self.videos_json(p), "confirmed": confirmed, "skipped": skipped}
+
     def _match_imported_video(
         self,
         p: Project, dest: Path, default_test: str, default_session: str, default_animal: str
     ) -> tuple[str, dict[str, Any]]:
-        """Try strict filename -> QR ID card -> loose filename token matching."""
+        """Strict filename -> QR ID card -> what the user gave -> a suggestion from the name. Never a silent default."""
         parsed = parse_filename(dest.name)
         if parsed is not None:
             return "fájlnév", {"animal": parsed.animal, "test": parsed.test, "session": parsed.time}
@@ -92,50 +132,46 @@ class VideosApi(ApiArea):
             ana_inv.remember_card(p, str(dest.resolve()), card, how="QR-kártya")
             return "QR-kártya", {"animal": card.get("animal", ""), "test": card.get("test", ""), "session": card.get("time", "")}
 
-        tokens = [tok for tok in re.split(r"[^A-Za-z0-9]+", dest.stem) if tok]
-        low_tokens = [t.lower() for t in tokens]
-
-        matched_animal = ""
-        _, rows = p.animals()
-        # Match longest animal IDs first so e.g. 'B14' does not lose to 'B1'
-        ids = sorted([str(r.get("Egyed_ID", "")).strip() for r in rows if r.get("Egyed_ID")], key=len, reverse=True)
-        for aid in ids:
-            if aid.lower() in low_tokens or clean_part(aid).lower() in low_tokens:
-                matched_animal = aid
-                break
-        if not matched_animal and default_animal.strip():
-            matched_animal = clean_part(default_animal)
-
-        matched_test = ""
-        if any(t in ("letra", "ladder") for t in low_tokens):
-            matched_test = "letra"
-        elif any(t in ("hotpad", "hotplate") for t in low_tokens):
-            matched_test = "hotpad"
-        else:
-            for t in p.tests:
-                if t.lower() in low_tokens:
-                    matched_test = t
-                    break
-        if not matched_test:
-            dt_clean = clean_part(default_test)
-            matched_test = dt_clean if dt_clean in p.tests else (p.tests[0] if p.tests else "")
-
-        matched_session = ""
-        for s in p.sessions:
-            cand = {s.key.lower(), clean_part(s.name).lower()}
-            if any(tok in cand for tok in low_tokens):
-                matched_session = s.key
-                break
-        if not matched_session:
-            ds = p.session(default_session) if default_session else None
-            matched_session = ds.key if ds is not None else (p.sessions[0].key if p.sessions else "")
-
-        if p.quick and not matched_animal:
-            matched_animal = clean_part(dest.stem)[:24] or "Video"  # the video's own name stands for the animal
-        if matched_animal and matched_test and matched_session:
-            card_meta = {"animal": matched_animal, "test": matched_test, "time": matched_session, "round": p.code}
-            ana_inv.remember_card(p, str(dest.resolve()), card_meta, how="fájlnév (felismerve)")
-            return "fájlnév (felismerve)", {"animal": matched_animal, "test": matched_test, "session": matched_session}
+        # nothing certain: only what the user gave explicitly is kept, a name match is a suggestion (see identify.py)
+        explicit_animal = clean_part(default_animal) if default_animal.strip() else ""
+        explicit_test = clean_part(default_test) if clean_part(default_test) in p.tests else ""
+        ds = p.session(default_session) if default_session else None
+        explicit_session = ds.key if ds is not None else ""
+        fields: dict[str, str] = {}
+        how_fields: dict[str, str] = {}
+        if explicit_animal:
+            fields["animal"], how_fields["animal"] = explicit_animal, "megadva"
+        elif p.quick:
+            fields["animal"], how_fields["animal"] = clean_part(dest.stem)[:24] or "Video", "videó neve (gyors elemzés)"
+        sug: dict[str, Any] = {"ambiguous": {}}
+        if not fields.get("animal"):
+            sug = identify.suggest(p, dest.name, [str(r.get("Egyed_ID", "")) for r in p.animals()[1]])
+        for key, given in (("test", explicit_test), ("session", explicit_session)):
+            if given:
+                fields[key], how_fields[key] = given, "megadva"
+            elif p.quick:  # a quick analysis has one test and one session: nothing else to choose from
+                fields[key] = (p.tests[0] if key == "test" else p.sessions[0].key) if (p.tests if key == "test" else p.sessions) else ""
+                if fields[key]:
+                    how_fields[key] = "gyors elemzés"
+        if not fields.get("animal"):
+            for key in ("test", "session"):
+                if not fields.get(key) and sug.get(key):
+                    how_fields[key] = "javaslat (fájlnév)"
+        if not fields.get("animal") and (explicit_test or explicit_session):  # keep what the user chose for the file
+            kept = {k: v for k, v in how_fields.items() if k in ("test", "session")}
+            ana_inv.remember_card(p, str(dest.resolve()), {"animal": "", "test": fields.get("test", ""),
+                                                           "time": fields.get("session", ""), "round": p.code, "how_fields": kept},
+                                  how="megadva")
+        if fields.get("animal"):
+            card_meta = {"animal": fields["animal"], "test": fields.get("test", ""), "time": fields.get("session", ""),
+                         "round": p.code, "how_fields": how_fields}
+            ana_inv.remember_card(p, str(dest.resolve()), card_meta, how=_summary(how_fields))
+            if all(fields.get(k) for k in ("animal", "test", "session")):
+                return _summary(how_fields), {"animal": fields["animal"], "test": fields["test"], "session": fields["session"]}
+            return "ismeretlen", {}
+        if sug.get("animal"):
+            return "javasolt", {"animal": sug["animal"], "test": sug.get("test") or fields.get("test", ""),
+                                "session": sug.get("session") or fields.get("session", "")}
         return "ismeretlen", {}
 
     async def analysis_import_video(

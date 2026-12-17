@@ -223,6 +223,12 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
                 if animal not in ids or animal in seen:
                     continue
                 seen.add(animal)
+                if not str(r.get("Pontozasi_Plafon_mp") or "").strip():  # older table: the run's own record has the cap
+                    cap = _recorded_cap(hp.parent, str(r.get("Egyed_ID", "")).strip())
+                    if cap:
+                        r["Pontozasi_Plafon_mp"] = _fmt(cap)
+                        if "Pontozasi_Plafon_mp" not in cols:
+                            cols = cols + ["Pontozasi_Plafon_mp"]
                 r["Egyed_ID"] = ids[animal]
                 rows_out.append(r)
         if rows_out:
@@ -230,6 +236,18 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
             info["hotpad_animals"] += len(rows_out)
     info["pose_cols"] = [c for c in pose_col_names if c in pose_seen]
     return info
+
+
+def _recorded_cap(session_dir: Path, raw_id: str) -> float:
+    """Score cap (s) the hot plate analysis of this animal was run with (``forras.json``), 0 if unknown."""
+    for suf in ("_hotpad", "_eredmenyek"):
+        try:
+            v = json.loads((session_dir / f"Egyed_{raw_id}{suf}" / "forras.json").read_text(encoding="utf-8")).get("score_cap_sec")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+    return 0.0
 
 
 def map_back(out_dir: Path, back: dict[str, str]) -> None:

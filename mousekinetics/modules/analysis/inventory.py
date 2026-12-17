@@ -18,6 +18,7 @@ from ...core.animals import active_on, status_text
 from ...core.fsutil import atomic_write_text
 from ...core.naming import clean_part, parse_filename
 from ...core.project import Project
+from . import identify
 
 ANALYSIS_FILE = "elemzes.json"
 RESULTS_DIR = "eredmenyek"
@@ -102,14 +103,17 @@ def _subject_dirs(d: Path) -> set[str]:
         return set()
 
 
-def write_sources(out: Path, videos: list[dict[str, Any]]) -> None:
-    """Write ``forras.json`` into the result folder of each analysed video (path, size, mtime, fingerprint)."""
+def write_sources(out: Path, videos: list[dict[str, Any]], scoring: Optional[dict[str, float]] = None) -> None:
+    """Write ``forras.json`` into the result folder of each analysed video (path, size, mtime, fingerprint).
+
+    ``scoring`` (hot plate runs) adds the ``cutoff_sec`` and ``score_cap_sec`` the run was scored with.
+    """
     for v in videos:
         try:
             src = Path(v["path"])
             st = src.stat()
             info = {"file": src.name, "path": str(src.resolve()), "size": st.st_size, "mtime_ns": st.st_mtime_ns,
-                    "fingerprint": audit.fingerprint(src)}
+                    "fingerprint": audit.fingerprint(src), **(scoring or {})}
         except (OSError, KeyError):
             continue
         stem = staged_stem(v["animal"], int(v.get("trial", 1)))
@@ -198,12 +202,23 @@ def _analysed(p: Project, test: str, session: str, animal: str, trial: int,
     return source_state(d, stem, video, names) if video is not None else "match"
 
 
+HOW_NAMES = {"animal": "állat", "test": "teszt", "session": "alkalom"}
+
+
+def _how_text(how: str, fields: dict[str, str]) -> str:
+    """``how`` says how the whole item was identified; per-field sources (when they differ) are listed by field."""
+    if fields and len(set(fields.values())) > 1:
+        return ", ".join(f"{HOW_NAMES[k]}: {v}" for k, v in fields.items() if k in HOW_NAMES)
+    return how
+
+
 def describe(p: Project, path: Path, state: dict[str, Any], source: str,
              animal_rows: Optional[dict[str, dict[str, str]]] = None,
              _dirs: Optional[dict[Path, set[str]]] = None) -> dict[str, Any]:
     item: dict[str, Any] = {"path": str(path), "name": path.name, "source": source, "size_mb": round(path.stat().st_size / 1e6, 1),
                             "animal": "", "test": "", "session": "", "trial": 1, "how": "", "warning": ""}
-    meta: Optional[dict[str, Any]] = None
+    meta: dict[str, Any] = {}
+    how_fields: dict[str, str] = {}
     parsed = parse_filename(path.name)
     if parsed is not None:
         meta = {"animal": parsed.animal, "test": parsed.test, "session": parsed.time, "trial": parsed.trial, "code": parsed.round}
@@ -211,16 +226,44 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str,
     else:
         ident = state["identified"]
         # an imported video is remembered by its resolved path, the scan finds it by the folder's own spelling
-        meta = ident.get(str(path)) or (ident.get(str(path.resolve())) if ident else None)
-        if meta is not None:
+        meta = dict(ident.get(str(path)) or (ident.get(str(path.resolve())) if ident else None) or {})
+        if meta:
             item["how"] = str(meta.get("how") or "QR-kártya")
-    if meta is None:
-        item["status"] = "ismeretlen"
-        return item
+            how_fields = dict(meta.get("how_fields") or {})
+    suggested = False
+    if not meta.get("animal") and parsed is None:
+        ids = [r.get("Egyed_ID", "") for r in (animal_rows or {}).values()]
+        sug = identify.suggest(p, path.name, ids)
+        if sug.get("animal"):
+            suggested = True
+            meta["animal"] = sug["animal"]
+            how_fields["animal"] = "javaslat (fájlnév)"
+            for k in ("test", "session"):
+                if not meta.get(k) and sug.get(k):
+                    meta[k] = sug[k]
+                    how_fields[k] = "javaslat (fájlnév)"
+            item["how"] = "javaslat (fájlnév)"
+        elif sug["ambiguous"].get("animal"):
+            item["warning"] = "több állat is illeszkedik a fájlnévhez: " + ", ".join(sug["ambiguous"]["animal"])
+    if how_fields:
+        item["how"] = _how_text(item["how"], how_fields)
+        item["how_fields"] = how_fields
     item.update({k: meta.get(k, item[k]) for k in ("animal", "test", "session", "trial")})
+    missing = [HOW_NAMES[k] for k in ("animal", "test", "session") if not item[k]]
+    if missing and suggested:  # the animal fits, the rest the user must say when confirming
+        item.update({"status": "javasolt", "suggested": True,
+                     "warning": item["warning"] or "javasolt azonosítás, hiányzik: " + ", ".join(missing)})
+        return item
+    if missing:
+        item["status"] = "ismeretlen"
+        item["warning"] = item["warning"] or ("hiányzik: " + ", ".join(missing) if len(missing) < 3 else "")
+        return item
+    if suggested:
+        item["suggested"] = True
+        item["warning"] = item["warning"] or "javasolt azonosítás: erősítsd meg, mielőtt elemzed"
     code = meta.get("code", "")
     if code and code.upper() != p.code.upper():
-        item["warning"] = f"másik projekt ({code})"
+        item["warning"] = item["warning"] or f"másik projekt ({code})"
     if p.session(item["session"]) is None:
         item["warning"] = item["warning"] or "ismeretlen mérési alkalom"
     if item["test"] not in KINDS:
@@ -233,6 +276,9 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str,
         item["warning"] = item["warning"] or "nincs az állattáblában"
     elif row is not None and sess is not None and sess.date and not active_on(row, sess.date):
         item["warning"] = item["warning"] or f"az alkalom napján nem volt a kísérletben ({status_text(row) or 'később került be'})"
+    if suggested:
+        item["status"] = "javasolt"
+        return item
     found = _analysed(p, item["test"], item["session"], item["animal"], int(item["trial"]), _dirs, path)
     item["status"] = {"": "új", "match": "elemezve", "other": "eltérő forrás", "unknown": "forrás ismeretlen"}[found]
     if found == "other":
@@ -273,6 +319,8 @@ def remember_card(p: Project, path: str, card: dict[str, Any], how: str = "QR-k�
     }
     if how and how != "QR-kártya":
         entry["how"] = how
+    if card.get("how_fields"):
+        entry["how_fields"] = dict(card["how_fields"])
     data["identified"][path] = entry
     save_state(p, data)
 

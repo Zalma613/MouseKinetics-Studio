@@ -2384,7 +2384,7 @@ class TestDiscoveryMatrixImport(unittest.TestCase):
             content=b"fake-mp4-data-3",
         )
         self.assertEqual(r2.status_code, 200, r2.text)
-        self.assertEqual(r2.json()["matched_by"], "fájlnév (felismerve)")
+        self.assertEqual(r2.json()["matched_by"], "javasolt")
         self.assertEqual(r2.json()["animal"], "B14")
         self.assertEqual(r2.json()["test"], "hotpad")
 
