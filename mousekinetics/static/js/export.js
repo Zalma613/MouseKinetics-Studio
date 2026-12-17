@@ -127,6 +127,7 @@ async function loadExport() {
   updateOriginSummary();
   try {
     const r = await (await api("/api/export")).json();
+    showSourceIssues("exSourceIssues", "exSourceIssuesText", r.source_issues);
     $("exMissing").classList.toggle("hidden", !r.missing.length);
     $("exMissingText").textContent = `Az Excelhez és az ábrákhoz hiányzik néhány Python-csomag (${r.missing.join(", ")}). A telepítés egyszer kell.`;
     renderExRunner(r.runner);

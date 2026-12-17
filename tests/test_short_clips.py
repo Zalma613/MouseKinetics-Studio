@@ -83,15 +83,28 @@ class TestListAndRun(unittest.TestCase):
         r = self.client.post("/api/analysis/run", json={"paths": [it["EXP1_letra_t0_A1_p1.avi"]["path"]]})
         self.assertEqual(r.status_code, 400)
 
-    def test_marking_a_file_as_not_an_animal_recording(self) -> None:
+    def test_calibration_clip_in_the_recordings_folder_is_moved_away(self) -> None:
         path = self._items()["calib_clip.avi"]["path"]
         r = self.client.post("/api/analysis/not-animal", json={"paths": [path]}).json()
-        self.assertEqual(r["changed"], 1)
-        it = {i["name"]: i for i in r["items"]}["calib_clip.avi"]
+        self.assertEqual((r["changed"], r["moved"]), (1, 1))
+        self.assertNotIn("calib_clip.avi", {i["name"] for i in r["items"]})
+        self.assertFalse(Path(path).exists())
+        self.assertTrue((self.tmp / "p" / "kalibracio" / "felvetelek" / "calib_clip.avi").is_file())
+
+    def test_marking_an_outside_file_as_not_an_animal_recording(self) -> None:
+        outside = self.tmp / "extern"
+        outside.mkdir()
+        _video(outside / "test_shot.avi", 5.0)
+        self.client.post("/api/analysis/sources", json={"folder": str(outside)})
+        path = self._items()["test_shot.avi"]["path"]
+        r = self.client.post("/api/analysis/not-animal", json={"paths": [path]}).json()
+        self.assertEqual((r["changed"], r["moved"]), (1, 0))
+        it = {i["name"]: i for i in r["items"]}["test_shot.avi"]
         self.assertEqual(it["status"], "nem állat")
+        self.assertTrue(Path(path).exists())  # an outside file stays where it is
         self.assertEqual(self.client.post("/api/analysis/run", json={"paths": [path]}).status_code, 400)
         r = self.client.post("/api/analysis/not-animal", json={"paths": [path], "on": False}).json()
-        self.assertNotEqual({i["name"]: i for i in r["items"]}["calib_clip.avi"]["status"], "nem állat")
+        self.assertNotEqual({i["name"]: i for i in r["items"]}["test_shot.avi"]["status"], "nem állat")
 
 
 if __name__ == "__main__":
