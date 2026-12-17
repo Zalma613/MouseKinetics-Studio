@@ -21,6 +21,10 @@ from mousekinetics.modules.analysis import inventory as inv  # noqa: E402
 
 class TestSourceMatch(unittest.TestCase):
     def setUp(self) -> None:
+        from mousekinetics.modules.analysis import clipcheck as _cc  # noqa: PLC0415
+
+        self._cc_old, _cc.LENIENT_UNREADABLE = _cc.LENIENT_UNREADABLE, True  # placeholder bytes stand in for videos
+        self.addCleanup(setattr, _cc, "LENIENT_UNREADABLE", self._cc_old)
         self.tmp = Path(tempfile.mkdtemp(prefix="mks_src_"))
         self.p = create_project(self.tmp / "p", "T", code="EXP1", tests=["letra"],
                                 sessions=[{"name": "t0", "date": "2026-01-01"}])

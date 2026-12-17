@@ -54,6 +54,13 @@ class TestAnimalTable(unittest.TestCase):
 
 
 class TestAnalysedPerTrial(_Tmp):
+    def setUp(self) -> None:
+        super().setUp()
+        from mousekinetics.modules.analysis import clipcheck as _cc  # noqa: PLC0415
+
+        self._cc_old, _cc.LENIENT_UNREADABLE = _cc.LENIENT_UNREADABLE, True  # placeholder bytes stand in for videos
+        self.addCleanup(setattr, _cc, "LENIENT_UNREADABLE", self._cc_old)
+
     def test_second_trial_does_not_mark_the_first(self) -> None:
         p = create_project(self.tmp / "p", "P", "EXP1", ["letra"], [{"name": "t0"}])
         rec = p.folder / "felvetelek" / "t0"

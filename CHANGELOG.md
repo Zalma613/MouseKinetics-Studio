@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.76
+- **Small unreadable video files are broken recordings (`modules/analysis/clipcheck.py`)**: a file under 30 MB that cannot be opened, or has no frames (a cut-off transfer, a stub), used to pass the short-clip check and could be analysed. It now shows as *Faulty / short recording* with the reason, and stays out of the analysis; files of 30 MB and above are still not opened, to keep long lists quick
+
 ## v1.10.75
 - **Primary analysis: mixed model per measure (`stats/factorial.py`, `/api/stats/model`, Statistics page)**: a new *Primary analysis: mixed model* block under the changes table fits, for every measure, `value ~ time × grouping (× a second factor)` with the animal as a random effect, and lists a Wald test for every term (time, factors, their interactions) with p and the q corrected over all measures (Benjamini-Hochberg). The grouping and an optional second factor are chosen from the animal table's columns (for example a treatment and a dose), so a factorial design is no longer read as many independent groups; the per-group paired tests above stay as exploratory. It needs the optional `statsmodels` package; without it the block says so
 - **Validation report without the meaningless kappa (`review/validation.py`, quality check)**: kappa needs true negatives, and the report has none (only detected, rejected and added events), so even a very good detector came out near 0 or negative ("poor"). It is removed. Sensitivity and precision now come with a Wilson 95 % confidence interval, there is a mean over recordings next to the pooled event-level figures (so animals with many events do not dominate), and the quality check warns about low sensitivity only when even the upper end of the interval is below 80 %

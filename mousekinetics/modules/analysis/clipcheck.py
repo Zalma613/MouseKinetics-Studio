@@ -10,6 +10,8 @@ from typing import Optional
 MIN_CLIP_S = 3.0
 # A real recording of this length is far bigger; only small files are opened, which keeps a long list quick to scan.
 PROBE_BELOW_BYTES = 30 * 1024 * 1024
+# Tests that use placeholder bytes as a "video" switch this on; the real app never does.
+LENIENT_UNREADABLE = False
 
 
 @lru_cache(maxsize=2048)
@@ -32,7 +34,7 @@ def _duration(path: str, size: int, mtime_ns: int) -> Optional[float]:
 
 
 def problem(path: Path, min_s: float = MIN_CLIP_S) -> str:
-    """Why the file is not a usable recording (``""`` when it is, or when it is too big to be a stub or not readable)."""
+    """Why the file is not a usable recording (``""`` when it is, or when it is too big to be a stub)."""
     try:
         st = path.stat()
     except OSError:
@@ -40,8 +42,10 @@ def problem(path: Path, min_s: float = MIN_CLIP_S) -> str:
     if st.st_size >= PROBE_BELOW_BYTES:
         return ""
     d = _duration(str(path), st.st_size, st.st_mtime_ns)
-    if d is None:  # not readable here: the analysis and the phone check report that on their own
+    if d is None and LENIENT_UNREADABLE:
         return ""
+    if d is None:  # a small file that cannot be opened is a stub or a broken transfer, not a recording
+        return "a videó nem olvasható vagy üres"
     if d < min_s:
         return f"csak {d:.1f} s hosszú (legalább {min_s:g} s kell)"
     return ""
