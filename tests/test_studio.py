@@ -931,6 +931,10 @@ sys.exit(int(os.environ.get("FAKE_RC", "0")))
 
 class TestAnalysis(unittest.TestCase):
     def setUp(self) -> None:
+        from mousekinetics.modules.analysis import clipcheck as _cc  # noqa: PLC0415
+
+        self._cc_old, _cc.LENIENT_UNREADABLE = _cc.LENIENT_UNREADABLE, True  # placeholder bytes stand in for videos
+        self.addCleanup(setattr, _cc, "LENIENT_UNREADABLE", self._cc_old)
         from fastapi.testclient import TestClient  # noqa: PLC0415
 
         from tests.appfixture import make_app_module  # noqa: PLC0415
