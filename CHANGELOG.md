@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.74
+- **No plain-HTTP exception on the phone cable network (`core/netguard.py`)**: the 172.20.10.x hotspot network is shared with whoever joins it, so the pairing token is accepted over HTTPS only there as well (the phone app already tries the HTTPS ports first).
+- **Project search (`core/project.py`)**: the program's working directory and its parent are no longer searched, and the file-system root and system/temporary folders are never default search roots.
+- **Natural order in the Analysis table (`core.js`, `inventory.py`)**: `…_2` comes before `…_10` in the video list, using one shared natural sort for the page and the scan.
+- **Journal quick entry**: a short example ("13: 24,5 g"), the button that only empties the fields is called "Clear fields", the unit label and the "Body weight (g)" list entry are translated, and the card uses the full width on a wide screen.
+- **Animal table to Journal**: the project's sessions with a date are offered for each column (a matching session name is suggested); columns left without a date are not moved and the page says how many.
+
 ## v1.10.73
 - **A failed video no longer inherits the source record of an older result (`inventory.py`, `jobs.py`)**: the engine goes on when one video of a batch fails, so the batch still ends well. The source record (`forras.json`) was written for every video of the batch, so an older result left in the same slot got the new video's fingerprint and showed as *Analysed*, the very mistake v1.10.54 was made to catch. Now a record is written only into result folders the run wrote into; the others keep their old record and show *Result of another video*
 

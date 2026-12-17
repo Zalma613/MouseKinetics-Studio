@@ -39,7 +39,7 @@ async function loadJrMigrate() {
 const jrSlug = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /* The project's own sessions that have a date: offered for every column; a column whose name ends with a session's
- * name ("..._0nap" and "0. nap") gets that session's date suggested. The person still confirms the move. */
+ * name ("..._t0" and "t0") gets that session's date suggested. The person still confirms the move. */
 function jrSessionDates() {
   return ((state.project && state.project.sessions) || []).filter((x) => x.date).map((x) => ({ name: x.name, date: x.date, slug: jrSlug(x.name) }));
 }

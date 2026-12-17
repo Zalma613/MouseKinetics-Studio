@@ -156,9 +156,9 @@ class TestScanRoots(unittest.TestCase):
                 os.chdir(old)
             self.assertEqual(roots, [home / "Documents"])
         self.assertTrue(proj_mod._is_system_path(Path("/"), Path("/home/u")))
-        self.assertTrue(proj_mod._is_system_path(Path("/private/tmp/x"), Path("/Users/u")))
-        self.assertTrue(proj_mod._is_system_path(Path("/Volumes/Disk"), Path("/Users/u")))
-        self.assertFalse(proj_mod._is_system_path(Path("/Users/u/Documents"), Path("/Users/u")))
+        self.assertTrue(proj_mod._is_system_path(Path("/private/tmp/x"), Path("/home/u")))
+        self.assertTrue(proj_mod._is_system_path(Path("/Volumes/Disk"), Path("/home/u")))
+        self.assertFalse(proj_mod._is_system_path(Path("/home/u/Documents"), Path("/home/u")))
 
 
 class TestVideoListOrder(unittest.TestCase):
