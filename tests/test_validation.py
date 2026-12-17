@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -11,6 +12,8 @@ def _key(folder):
 
 
 class FakeProject:
+    folder = Path("/nonexistent-validation-project")
+
     def animals(self):
         return [], [{"Egyed_ID": "A1", "Csoport": "Ctrl", "Bevon": "igen"},
                     {"Egyed_ID": "A2", "Csoport": "Treat", "Bevon": "igen"}]
@@ -71,6 +74,22 @@ class ValidationReportTests(unittest.TestCase):
         self.assertAlmostEqual(m["sensitivity_macro"], (0.9 + 0.5) / 2, places=3)
         self.assertGreater(m["sensitivity"], m["sensitivity_macro"])
 
+    def test_sample_is_reported_apart_and_not_mixed_with_other_review(self):
+        subs = [_subject("A1", "S0", 2), _subject("A2", "S0", 2)]
+        events = {_key(s["folder"]): ["e1", "e2"] for s in subs}
+        dec = {_key(s["folder"]): {"decisions": {"e1": "ok", "e2": "ok"}, "added": [], "blind": False} for s in subs}
+        sample = {"seed": 7, "share": 0.1, "items": [{"folder": subs[0]["folder"], "animal": "A1", "session": "S0", "group": "Ctrl"}]}
+        rows = [{"animal": "A1", "session": "S0", "group": "Ctrl", "blind": True, "tp": 1, "fp": 0, "fn": 1}]
+        with mock.patch.object(validation.validation_sample, "load", return_value=sample), \
+                mock.patch.object(validation.validation_sample, "scored_rows", return_value=(rows, {"S0": 1})):
+            rep = self._run(subs, events, dec)
+        # the sampled recording is left out of the ordinary review figures, which keep only A2
+        self.assertEqual(rep["overall"]["all"]["recordings"], 1)
+        self.assertEqual(rep["sample"]["scored_recordings"], 1)
+        self.assertEqual(rep["sample"]["overall"]["all"]["fn"], 1)
+        self.assertEqual(rep["sample"]["seed"], 7)
+        self.assertAlmostEqual(rep["sample"]["by_session"][0]["scored_share"], 0.5)
+
     def test_unfinished_recordings_are_left_out(self):
         subs = [_subject("A1", "S0", 2, open_=1)]
         rep = self._run(subs, {_key(subs[0]["folder"]): ["e1", "e2"]},
@@ -92,6 +111,78 @@ class ValidationReportTests(unittest.TestCase):
             c = quality_check._check_validation(FakeProject())
         self.assertEqual(c["severity"], "warn")
         self.assertTrue(any("S1" in i for i in c["items"]))
+
+
+class SampleTests(unittest.TestCase):
+    def _project(self, tmp):
+        class P(FakeProject):
+            folder = Path(tmp)
+
+            def animals(self):
+                rows = [{"Egyed_ID": f"A{i}", "Csoport": "Ctrl" if i % 2 else "Treat", "Bevon": "igen"} for i in range(1, 21)]
+                return [], rows
+        return P()
+
+    def _subjects(self):
+        return [{"folder": f"/r/{ss}/Egyed_A{i}", "animal": f"A{i}", "test": "letra", "session": ss, "kind": "letra",
+                 "found": 0, "open": 0, "added": 0} for ss in ("S0", "S1") for i in range(1, 21)]
+
+    def test_draw_is_reproducible_and_covers_every_session_and_group(self):
+        import tempfile
+        from unittest import mock
+
+        from mousekinetics.modules.review import validation_sample as vs
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(vs, "subjects", return_value=self._subjects()):
+            p = self._project(tmp)
+            a = vs.draw(p, share=0.10, seed=42)
+            b = vs.draw(p, share=0.10, seed=42)
+            c = vs.draw(p, share=0.10, seed=43)
+            self.assertEqual(a["items"], b["items"])  # fixed seed, same draw
+            self.assertNotEqual(a["items"], c["items"])
+            cells = {(i["session"], i["group"]) for i in a["items"]}
+            self.assertEqual(len(cells), 4)  # 2 sessions x 2 groups
+            self.assertEqual(len(a["items"]), 4 * 1)  # 10 per cell, 10 % = 1 each
+            log = (Path(tmp) / "jegyzokonyv.jsonl").read_text(encoding="utf-8")
+            self.assertIn("validacio_minta", log)
+
+    def test_matching_window_and_limb(self):
+        from mousekinetics.modules.review import validation_sample as vs
+        ev = [{"t": 1.0, "code": "FOREPAW"}, {"t": 2.0, "code": "HINDPAW"}, {"t": 5.0, "code": "PAW"}]
+        marks = [{"t": 1.2, "code": "FOREPAW"}, {"t": 2.1, "code": "FOREPAW"}, {"t": 9.0, "code": "PAW"}]
+        m = vs.match(ev, marks)
+        # the first pair matches; the second is the wrong limb; the last events are too far apart
+        self.assertEqual(m, {"tp": 1, "fp": 2, "fn": 2})
+        self.assertEqual(vs.match([], []), {"tp": 0, "fp": 0, "fn": 0})
+        self.assertEqual(vs.match([{"t": 1.0, "code": "PAW"}], [{"t": 1.25, "code": "KÉZI"}]), {"tp": 1, "fp": 0, "fn": 0})
+        self.assertEqual(vs.match([{"t": 1.0, "code": "PAW"}], [{"t": 1.5, "code": "PAW"}]), {"tp": 0, "fp": 1, "fn": 1})
+
+    def test_blind_scoring_hides_the_detector_and_counts_empty_recordings(self):
+        import tempfile
+        from unittest import mock
+
+        from mousekinetics.modules.review import validation_sample as vs
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._project(tmp)
+            folder = Path(tmp) / "r" / "S0" / "Egyed_A1"
+            folder.mkdir(parents=True)
+            sample = {"seed": 1, "share": 0.1, "items": [{"folder": str(folder), "animal": "A1", "session": "S0", "group": "Ctrl"}]}
+            (Path(tmp) / "statisztika").mkdir()
+            (Path(tmp) / "statisztika" / "validacio_minta.json").write_text(json.dumps(sample), encoding="utf-8")
+            full = {"folder": str(folder), "events": [{"id": "e1", "t": 1.0, "code": "PAW"}], "decisions": {"e1": "ok"},
+                    "types": {}, "ai_verdicts": {"e1": {}}, "added": [], "runs": [], "summary": {}}
+            with mock.patch.object(vs, "subject_detail", return_value=dict(full)):
+                d = vs.detail(p, str(folder))
+            self.assertEqual((d["events"], d["decisions"], d["ai_verdicts"]), ([], {}, {}))
+            # "watched, no fault": complete with no marks, while the detector flagged one event -> a false positive
+            with mock.patch.object(vs, "subject_detail", return_value=dict(full)):
+                vs.save_score(p, str(folder), [], True, "T")
+            with mock.patch.object(vs, "load_events", return_value={"events": full["events"]}):
+                rows, drawn = vs.scored_rows(p)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual((rows[0]["tp"], rows[0]["fp"], rows[0]["fn"]), (0, 1, 0))
+            self.assertEqual(drawn, {"S0": 1})
+            with self.assertRaises(ValueError):
+                vs.save_score(p, str(folder) + "x", [], True, "T")
 
 
 if __name__ == "__main__":
