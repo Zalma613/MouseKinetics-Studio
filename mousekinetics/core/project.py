@@ -225,7 +225,7 @@ def _count_animals(csv_path: Path) -> int:
 def _count_videos(folder: Path) -> int:
     """Videos in the project folder and below ``felvetelek/`` (which keeps them per test and session)."""
     total = 0
-    for root, dirs, files in os.walk(folder / "felvetelek"):
+    for _root, dirs, files in os.walk(folder / "felvetelek"):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         total += sum(1 for f in files if not f.startswith("._") and Path(f).suffix.lower() in _VIDEO_EXTS)
     try:
