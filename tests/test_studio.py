@@ -1417,9 +1417,7 @@ print("progress 20/20", flush=True)
     def test_kinematics_batch_ai_and_training(self) -> None:
         import json as _json  # noqa: PLC0415
 
-        from tests.appfixture import make_app_module  # noqa: PLC0415
-
-        app_mod = make_app_module()
+        app_mod = self.app_mod
         from mousekinetics.modules.export import run_export  # noqa: PLC0415
         from mousekinetics.modules.review import kinematics, pose, pose_ai, pose_track, pose_train  # noqa: PLC0415
         from mousekinetics.modules.stats import run_stats  # noqa: PLC0415
