@@ -127,7 +127,7 @@ function renderReviewSubjects() {
       tdQ.appendChild(el("span", { className: `q-badge q-${level}`, textContent: String(x.quality) }));
     } else tdQ.textContent = "–";
     const why = (x.quality_reasons || []).join("; ");
-    tdQ.title = why || "Nincs ismert gond.";
+    tdQ.title = x.quality === null || x.quality === undefined ? (why || "Nincs adat") : (why || "Nincs ismert gond.");
     tr.appendChild(tdQ);
     const open = () => openReview(x.folder);
     tr.addEventListener("click", open);

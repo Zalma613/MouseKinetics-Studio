@@ -3722,8 +3722,9 @@ class TestQualityAndThreshold(unittest.TestCase):
         from mousekinetics.modules.review import quality  # noqa: PLC0415
 
         q = quality.compute(self.subj)
-        self.assertEqual(q["score"], 85)  # no marker calibration; no pose yet costs nothing
+        self.assertIsNone(q["score"])  # without the body position there is no number, not an invented 85
         self.assertIn("még nincs testhelyzet-számítás", q["reasons"])
+        self.assertIn("nincs markeres kalibráció (becsült kapuk és lépték)", q["reasons"])
         self._write_pose(missing_every=2)  # the mouse is missing in half of the run frames
         q = quality.subject_quality(self.subj)
         self.assertEqual(q["score"], 45)
