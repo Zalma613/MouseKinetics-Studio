@@ -192,8 +192,14 @@ function _qStars(q) {
   return qv < 0.001 ? "***" : qv < 0.01 ? "**" : qv < 0.05 ? "*" : "";
 }
 
-function _sigBadge(p, q, method) {
-  if (p === null || p === undefined || !Number.isFinite(Number(p))) return el("span", { className: "dim", textContent: "–" });
+function _hasP(t) {
+  return t && t.p_value !== null && t.p_value !== undefined && Number.isFinite(Number(t.p_value));
+}
+
+function _sigBadge(p, q, method, reason = "") {
+  if (p === null || p === undefined || !Number.isFinite(Number(p))) {
+    return el("span", { className: "dim", textContent: reason ? "kevés adat" : "–", title: reason });
+  }
   const hasQ = q !== null && q !== undefined && q !== "" && Number.isFinite(Number(q));
   const star = _qStars(q);
   const main = hasQ ? `q=${fmtP(q)}${star ? " " + star : ""}` : `p=${fmtP(p)}`;
@@ -328,7 +334,8 @@ async function loadStatExplorer() {
   const stest = ($("selExpStatTest") && $("selExpStatTest").value) || "auto";
   const base = ($("selExpBase") && $("selExpBase").value) || "";
   const comp = ($("selExpComp") && $("selExpComp").value) || "";
-  const qs = `use_review=${useRev ? 1 : 0}&group_col=${encodeURIComponent(gcol)}&stat_test=${encodeURIComponent(stest)}&baseline=${encodeURIComponent(base)}&compare=${encodeURIComponent(comp)}`;
+  const minN = ($("selExpMinN") && $("selExpMinN").value) || "3";
+  const qs = `min_group_n=${encodeURIComponent(minN)}&use_review=${useRev ? 1 : 0}&group_col=${encodeURIComponent(gcol)}&stat_test=${encodeURIComponent(stest)}&baseline=${encodeURIComponent(base)}&compare=${encodeURIComponent(comp)}`;
   if ($("lnkExpCsv")) $("lnkExpCsv").href = `/api/stats/explore.csv?${qs}`;
   showSkeleton($("tblExpAll"), 4, 5);
   try {
@@ -471,7 +478,7 @@ function renderStatExplorer() {
           tr.appendChild(el("td", { className: "mono", textContent: txt }));
         }
         const tdP = el("td");
-        if (gi === 0) tdP.appendChild(_sigBadge(bLast.p_value, bLast.q_FDR, bLast.method));
+        if (gi === 0) tdP.appendChild(_sigBadge(bLast.p_value, bLast.q_FDR, bLast.method, bLast.reason));
         tr.appendChild(tdP);
         tr.addEventListener("click", () => selectExplorerMeasure(m.id));
         tbody.appendChild(tr);
@@ -485,6 +492,11 @@ function renderStatExplorer() {
     thead.appendChild(hr);
     const seenRow = new Set();
     const allRows = d.overview_rows || [];
+    const bn = $("expBaselineNote");
+    if (bn) {
+      bn.classList.toggle("hidden", !d.baseline_missing);
+      bn.textContent = d.baseline_missing ? `Az „Előtte” alkalomhoz (${d.baseline}) még nincs elemzett adat, ezért a változás nem számolható.` : "";
+    }
     const onlyChanged = !$("chkExpOnlyChanged") || $("chkExpOnlyChanged").checked;
     const changedIds = new Set(allRows.filter(_rowChanged).map((r) => r.measure_id));
     const rows = onlyChanged && changedIds.size ? allRows.filter((r) => changedIds.has(r.measure_id)) : allRows;
@@ -508,13 +520,13 @@ function renderStatExplorer() {
       const tdD = el("td", { className: `mono ${r.delta_mean > 0 ? "delta-up" : r.delta_mean < 0 ? "delta-down" : ""}`, textContent: _fmtDelta(r.delta_mean, r.delta_pct) });
       tr.appendChild(tdD);
       const tdCp = el("td");
-      tdCp.appendChild(_sigBadge(r.change_p, r.change_q, r.change_method));
+      tdCp.appendChild(_sigBadge(r.change_p, r.change_q, r.change_method, r.change_reason));
       tr.appendChild(tdCp);
       const tdBp = el("td");
-      if (firstOfM) tdBp.appendChild(_sigBadge(r.between_p, r.between_q, r.between_method));
+      if (firstOfM) tdBp.appendChild(_sigBadge(r.between_p, r.between_q, r.between_method, r.between_reason));
       tr.appendChild(tdBp);
       const tdDp = el("td");
-      if (firstOfM) tdDp.appendChild(_sigBadge(r.delta_between_p, r.delta_between_q, r.delta_between_method));
+      if (firstOfM) tdDp.appendChild(_sigBadge(r.delta_between_p, r.delta_between_q, r.delta_between_method, r.delta_between_reason));
       tr.appendChild(tdDp);
       const methods = [r.change_method, firstOfM ? r.between_method : ""].filter(Boolean).join(" / ");
       tr.appendChild(el("td", { className: "dim", textContent: methods || "–" }));
@@ -739,7 +751,7 @@ function _buildChartSvg(forExport = false) {
         }
       });
       const bt = (m.between_tests || {})[sn];
-      if (showSig && bt && xCenters.length >= 2) {
+      if (showSig && bt && _hasP(bt) && xCenters.length >= 2) {
         const yB = Math.max(pad.t + 12, topMost - 16);
         const pTxt = `p=${bt.p_value < 0.001 ? "<0.001" : bt.p_value.toFixed(3)} ${bt.sig}`;
         drawBracket(xCenters[0], xCenters[xCenters.length - 1], yB, pTxt);
@@ -779,7 +791,7 @@ function _buildChartSvg(forExport = false) {
     if (showSig) {
       activeS.forEach((sn, si) => {
         const bt = (m.between_tests || {})[sn];
-        if (!bt) return;
+        if (!bt || !_hasP(bt)) return;
         const pTxt = bt.sig !== "ns" ? bt.sig : `p=${bt.p_value.toFixed(2)}`;
         out.push(`<text x="${xAt(si).toFixed(1)}" y="${pad.t + 14}" fill="${fg}" font-size="11" font-weight="600" text-anchor="middle">${_escSvg(pTxt)}</text>`);
         note += `${sn}: ${bt.method} p=${bt.p_value.toFixed(4)} (${bt.sig})${effectNote(bt)} · `;
@@ -812,7 +824,7 @@ function _buildChartSvg(forExport = false) {
         out.push(`<circle cx="${xR.toFixed(1)}" cy="${ym1.toFixed(1)}" r="4.8" fill="${col}" stroke="${fg}" stroke-width="1.5"/>`);
       }
       const ct = (m.change_tests || {})[g];
-      if (showSig && ct) {
+      if (showSig && ct && _hasP(ct)) {
         const pTxt = `${ct.p_value < 0.001 ? "p<0.001" : `p=${ct.p_value.toFixed(3)}`} ${ct.sig}`;
         out.push(`<text x="${((xL + xR) / 2).toFixed(1)}" y="${pad.t + 14}" fill="${fg}" font-size="11" font-weight="600" text-anchor="middle">${_escSvg(pTxt)}</text>`);
         note += `${g}: ${ct.method} ${pTxt}${effectNote(ct)} · `;
@@ -851,7 +863,7 @@ function _buildChartSvg(forExport = false) {
       }
     });
     const dbt = m.delta_between_test;
-    if (showSig && dbt && xCenters.length >= 2) {
+    if (showSig && dbt && _hasP(dbt) && xCenters.length >= 2) {
       const yB = Math.max(pad.t + 12, topMost - 16);
       const pTxt = `Δ ${dbt.p_value < 0.001 ? "p<0.001" : `p=${dbt.p_value.toFixed(3)}`} ${dbt.sig}`;
       drawBracket(xCenters[0], xCenters[xCenters.length - 1], yB, pTxt);
@@ -1224,7 +1236,7 @@ function bindStats() {
   if ($("chkStatReview")) $("chkStatReview").addEventListener("change", () => { loadRungProfile(); loadStatExplorer(); });
   if ($("selRungMetric")) $("selRungMetric").addEventListener("change", () => sx.rungProfile && renderRungProfile(sx.rungProfile));
   if ($("btnRungRefresh")) $("btnRungRefresh").addEventListener("click", loadRungProfile);
-  for (const id of ["selExpGroupCol", "selExpBase", "selExpComp", "selExpStatTest"]) {
+  for (const id of ["selExpGroupCol", "selExpBase", "selExpComp", "selExpStatTest", "selExpMinN"]) {
     if ($(id)) $(id).addEventListener("change", loadStatExplorer);
   }
   if ($("selExpView")) $("selExpView").addEventListener("change", renderStatExplorer);

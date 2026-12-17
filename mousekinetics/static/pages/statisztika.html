@@ -74,6 +74,14 @@
             <option value="nonparametric">Nem-paraméteres (MW / Wilcoxon / KW)</option>
           </select>
         </label>
+        <label>Legkisebb csoport a próbákhoz (n)
+          <select id="selExpMinN">
+            <option value="2">2</option>
+            <option value="3" selected>3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+        </label>
         <label>Nézet
           <select id="selExpView">
             <option value="change" selected>Változás és p-értékek</option>
@@ -84,6 +92,7 @@
         <button class="btn btn-quiet" type="button" id="btnExpRefresh">Frissítés</button>
         <a class="btn" id="lnkExpCsv" href="/api/stats/explore.csv" download>Összesítő CSV</a>
       </div>
+      <p class="hint-line hidden" id="expBaselineNote"></p>
       <p class="hint-line hidden" id="expHiddenNote"></p>
       <p class="empty hidden" id="expEmpty">Még nincs összehasonlítható mérési adat ebben a projektben.</p>
       <div class="table-wrap mt-3">

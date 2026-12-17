@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.76
+- **Small groups stay out of the tests, and the page says so (`stats/explorer.py`, `stats.js`, Statistics page)**: a group needs at least 3 animals (settable, 2 to 5, under *More options*) to take part in a between-group, change or Δ test; before, groups of 2 were tested and a group of 1 silently dropped out while its row stayed in the table. Now the cell shows *too little data* with the reason in the tooltip, the result lists which groups were left out, and a test with fewer than two usable groups gives no p at all. When the chosen *Before* session has no analysed data the page says so instead of calculating
+
 ## v1.10.75
 - **Validation report without the meaningless kappa (`review/validation.py`, quality check)**: kappa needs true negatives, and the report has none (only detected, rejected and added events), so even a very good detector came out near 0 or negative ("poor"). It is removed. Sensitivity and precision now come with a Wilson 95 % confidence interval, there is a mean over recordings next to the pooled event-level figures (so animals with many events do not dominate), and the quality check warns about low sensitivity only when even the upper end of the interval is below 80 %
 

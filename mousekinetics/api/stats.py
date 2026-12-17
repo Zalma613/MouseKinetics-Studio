@@ -88,6 +88,7 @@ class StatsApi(ApiArea):
         stat_test: str = "auto",
         baseline: str = "",
         compare: str = "",
+        min_group_n: int = 3,
     ) -> dict[str, Any]:
         return st_exp.explore(
             self.ctx.project(),
@@ -96,6 +97,7 @@ class StatsApi(ApiArea):
             stat_test=stat_test if stat_test in ("auto", "parametric", "nonparametric") else "auto",
             baseline=baseline,
             compare=compare,
+            min_group_n=min_group_n,
         )
 
     def stats_model(self, factors: str = "Csoport", use_review: bool = True,
