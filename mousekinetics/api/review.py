@@ -19,6 +19,7 @@ from ..modules.analysis import hotpad_beep
 from ..modules.review import (
     agreement,
     validation,
+    validation_sample,
     ai_verdict,
     local_model,
     pose_ai,
@@ -51,6 +52,19 @@ class ThresholdReq(BaseModel):
     depth_mm: Optional[float] = None
     depth_px: Optional[float] = None
     who: str = ""
+
+
+class SampleReq(BaseModel):
+    share: float = Field(default=0.10, ge=0.01, le=1.0)
+    seed: Optional[int] = None
+    who: str = ""
+
+
+class ValidationScore(BaseModel):
+    folder: str
+    marks: list[AddedEvent] = Field(default_factory=list, max_length=500)
+    complete: bool = False  # watched to the end (also when no fault was marked)
+    reviewer: str = ""
 
 
 class FolderOnly(BaseModel):
@@ -165,6 +179,10 @@ class ReviewApi(ApiArea):
         self.route("/api/review/agreement", self.review_agreement, "GET")
         self.route("/api/review/validation", self.review_validation, "GET")
         self.route("/api/review/validation.csv", self.review_validation_csv, "GET")
+        self.route("/api/review/validation/sample", self.validation_sample_get, "GET")
+        self.route("/api/review/validation/sample", self.validation_sample_draw, "POST")
+        self.route("/api/review/validation/subject", self.validation_subject, "GET")
+        self.route("/api/review/validation/subject", self.validation_score, "PUT")
         self.route("/api/review/subject", self.review_subject, "GET")
         self.route("/api/review/subject", self.review_save, "PUT")
         self.route("/api/review/threshold", self.review_threshold, "GET")
@@ -219,6 +237,34 @@ class ReviewApi(ApiArea):
 
     def review_validation_csv(self) -> PlainTextResponse:
         return PlainTextResponse(validation.to_csv(validation.compute(self.ctx.project())), media_type="text/csv")
+
+    def validation_sample_get(self) -> dict[str, Any]:
+        p = self.ctx.project()
+        smp = validation_sample.load(p)
+        items = []
+        for it in (smp or {}).get("items", []):
+            sc = validation_sample.load_score(Path(it["folder"]))
+            items.append({**it, "marks": len(sc["marks"]), "complete": bool(sc["complete"])})
+        return {"drawn": bool(smp), "seed": (smp or {}).get("seed"), "share": (smp or {}).get("share"),
+                "when": (smp or {}).get("drawn"), "items": items}
+
+    def validation_sample_draw(self, req: SampleReq) -> dict[str, Any]:
+        p = self.ctx.project()
+        validation_sample.draw(p, req.share, req.seed, audit.who(req.who))
+        return self.validation_sample_get()
+
+    def validation_subject(self, folder: str) -> dict[str, Any]:
+        try:
+            return validation_sample.detail(self.ctx.project(), folder)
+        except ValueError as exc:
+            raise self.ctx.bad(exc) from exc
+
+    def validation_score(self, req: ValidationScore) -> dict[str, Any]:
+        try:
+            return validation_sample.save_score(self.ctx.project(), req.folder, [m.model_dump() for m in req.marks],
+                                                req.complete, audit.who(req.reviewer))
+        except ValueError as exc:
+            raise self.ctx.bad(exc) from exc
 
     def review_subject(self, folder: str) -> dict[str, Any]:
         return self._review_detail(self.ctx.project(), folder)

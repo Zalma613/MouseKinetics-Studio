@@ -152,6 +152,7 @@
     <div>
       <h2 id="hRevSubject">Ellenőrzés</h2>
       <p class="summary-line" id="revSummary"></p>
+      <label class="inline-check hidden" id="lblValComplete"><input type="checkbox" id="chkValComplete"> Végignéztem (akkor is, ha nem találtam hibát)</label>
       <div class="ai-verdict-bar hidden" id="revAiBar">
         <button class="btn btn-quiet" type="button" id="btnAiVerdict" title="Az AI vision minden nyitott lenyúlásnál megnézi az esemény körüli képkockákat, és javaslatot ad. A döntésedet nem írja felül.">AI-ellenőrzés a nyitott eseményekre</button>
         <button class="btn btn-quiet" type="button" id="btnAiAccept" title="A biztos (75 % feletti) AI-javaslatokat döntésként rögzíti a nyitott eseményeknél; a Visszavonás (Z) visszaveszi.">Biztos javaslatok elfogadása</button>
@@ -328,6 +329,40 @@
       </div>
     </div>
   </div>
+
+  <details class="section wide fold-card" id="secValSample">
+    <summary>
+      <div class="fold-head">
+        <h2>Validációs minta (vak pontozás)</h2>
+        <p class="fold-sub">Véletlen felvételek, a detektor jelölései nélkül</p>
+      </div>
+      <div class="fold-right"><span class="summary-line" id="valSummary"></span></div>
+    </summary>
+    <div class="fold-body">
+      <p class="lead">A program alkalmanként és csoportonként véletlenszerűen kijelöli a felvételek legalább 10%-át (a magot a Jegyzőkönyv rögzíti). Ezeket a detektor eseményei nélkül kell pontozni: csak azt jelöld, amit te látsz hibának. A pontozás végén pipáld ki a „Végignéztem” jelölőt, akkor is, ha nem volt hiba. Utána az összevetés ±0,3 s időablakkal, azonos végtaggal történik.</p>
+      <div class="explorer-bar">
+        <label>Arány
+          <select id="selValShare">
+            <option value="0.1" selected>10%</option>
+            <option value="0.15">15%</option>
+            <option value="0.2">20%</option>
+          </select>
+        </label>
+        <label>Mag (üres: véletlen)
+          <input type="number" id="inpValSeed" min="1" step="1">
+        </label>
+        <button class="btn" type="button" id="btnValDraw">Minta kisorsolása</button>
+        <span class="status" id="stValSample" role="status"></span>
+      </div>
+      <p class="hint-line" id="valReport"></p>
+      <div class="table-wrap">
+        <table class="grid-table" id="tblValSample">
+          <thead><tr><th scope="col">Állat</th><th scope="col">Alkalom</th><th scope="col">Csoport</th><th scope="col">Jelölés</th><th scope="col">Állapot</th><th scope="col"></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </details>
 
   <details class="section wide fold-card hidden" id="secAgree">
     <summary>
