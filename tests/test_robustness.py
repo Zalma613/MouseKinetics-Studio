@@ -62,11 +62,13 @@ class TestAnalysedPerTrial(_Tmp):
             (rec / n).write_bytes(b"x")
         out = inv.out_dir(p, "letra", "t0")
         (out / "Egyed_A1_p2_eredmenyek").mkdir(parents=True)
+        inv.write_sources(out, [{"path": str(rec / "EXP1_letra_t0_A1_p2.mp4"), "animal": "A1", "trial": 2}])
         status = {i["name"]: i["status"] for i in inv.scan(p)}
         self.assertEqual(status["EXP1_letra_t0_A1_p2.mp4"], "elemezve")
         self.assertEqual(status["EXP1_letra_t0_A1_p1.mp4"], "új")
         self.assertEqual(status["EXP1_letra_t0_A10_p1.mp4"], "új")
         (out / "Egyed_A1_eredmenyek").mkdir()
+        inv.write_sources(out, [{"path": str(rec / "EXP1_letra_t0_A1_p1.mp4"), "animal": "A1", "trial": 1}])
         status = {i["name"]: i["status"] for i in inv.scan(p)}
         self.assertEqual(status["EXP1_letra_t0_A1_p1.mp4"], "elemezve")
 
