@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from ..core import audit
@@ -18,6 +18,7 @@ from ..modules.analysis import engine as ana_engine
 from ..modules.analysis import hotpad_beep
 from ..modules.review import (
     agreement,
+    validation,
     ai_verdict,
     local_model,
     pose_ai,
@@ -162,6 +163,8 @@ class ReviewApi(ApiArea):
     def register(self) -> None:
         self.route("/api/review/subjects", self.review_subjects, "GET")
         self.route("/api/review/agreement", self.review_agreement, "GET")
+        self.route("/api/review/validation", self.review_validation, "GET")
+        self.route("/api/review/validation.csv", self.review_validation_csv, "GET")
         self.route("/api/review/subject", self.review_subject, "GET")
         self.route("/api/review/subject", self.review_save, "PUT")
         self.route("/api/review/threshold", self.review_threshold, "GET")
@@ -210,6 +213,12 @@ class ReviewApi(ApiArea):
 
     def review_agreement(self) -> dict[str, Any]:
         return agreement.compute(self.ctx.project())
+
+    def review_validation(self) -> dict[str, Any]:
+        return validation.compute(self.ctx.project())
+
+    def review_validation_csv(self) -> PlainTextResponse:
+        return PlainTextResponse(validation.to_csv(validation.compute(self.ctx.project())), media_type="text/csv")
 
     def review_subject(self, folder: str) -> dict[str, Any]:
         return self._review_detail(self.ctx.project(), folder)
