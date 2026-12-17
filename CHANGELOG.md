@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.70
+- **Animal-table measures can be moved to the Journal (`modules/journal`, `api/journal.py`, `journal.js`)**: the Journal page lists animal-table columns that measure the same quantity as a Journal quantity, asks for the day each belongs to and, after a preview and an explicit confirmation, copies the numbers into the Journal. The Journal stays the single source: existing Journal values are never overwritten and the animal table is left untouched. Nothing happens automatically.
+
 ## v1.10.68
 - **Phone uploads are bounded (`api/record.py`)**: one piece may be at most 64 MB and one video at most 4 GB; an upload that got no new piece for an hour is abandoned (its half-written file is deleted and the entry forgotten).
 - **Swallowed errors say what failed**: the debug/warning lines of ignored errors now name the operation and the file or device (never a secret value).
