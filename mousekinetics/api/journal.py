@@ -33,6 +33,17 @@ class DayReq(BaseModel):
     recorder: str = ""
 
 
+class MigrateItem(BaseModel):
+    column: str = Field(max_length=80)
+    quantity: str = Field(max_length=80)
+    date: str = Field(max_length=10)
+
+
+class MigrateReq(BaseModel):
+    items: list[MigrateItem] = Field(max_length=40)
+    recorder: str = ""
+
+
 class ParseReq(BaseModel):
     text: str = Field(max_length=500)
 
@@ -44,6 +55,8 @@ class JournalApi(ApiArea):
         self.route("/api/journal/day", self.day, "GET")
         self.route("/api/journal/day", self.save_day, "PUT")
         self.route("/api/journal/parse", self.parse, "POST")
+        self.route("/api/journal/migrate-preview", self.migrate_preview, "GET")
+        self.route("/api/journal/migrate", self.migrate, "POST")
         self.route("/api/journal/series", self.series, "GET")
         self.route("/api/journal/export.csv", self.export_csv, "GET")
 
@@ -67,6 +80,18 @@ class JournalApi(ApiArea):
             return jr.day(self.ctx.project(), date)
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
+
+    def migrate_preview(self) -> dict[str, Any]:
+        return {"columns": jr.migratable_columns(self.ctx.project())}
+
+    def migrate(self, req: MigrateReq) -> dict[str, Any]:
+        p = self.ctx.project()
+        try:
+            res = jr.migrate_columns(p, [i.model_dump() for i in req.items], audit.who(req.recorder))
+        except (ValueError, OSError) as exc:
+            raise self.ctx.bad(exc) from exc
+        audit.log(p.folder, "naplo", {"migrated_columns": len(req.items), **res}, who=audit.who(req.recorder), key="migrate")
+        return {**res, "columns": jr.migratable_columns(p)}
 
     def save_day(self, req: DayReq) -> dict[str, Any]:
         p = self.ctx.project()

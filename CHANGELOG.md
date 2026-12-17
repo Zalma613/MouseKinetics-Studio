@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.71
+## v1.10.72
 - **A failed video no longer inherits the source record of an older result (`inventory.py`, `jobs.py`)**: the engine goes on when one video of a batch fails, so the batch still ends well. The source record (`forras.json`) was written for every video of the batch, so an older result left in the same slot got the new video's fingerprint and showed as *Analysed*, the very mistake v1.10.54 was made to catch. Now a record is written only into result folders the run wrote into; the others keep their old record and show *Result of another video*
+
+## v1.10.70
+- **Animal-table measures can be moved to the Journal (`modules/journal`, `api/journal.py`, `journal.js`)**: the Journal page lists animal-table columns that measure the same quantity as a Journal quantity, asks for the day each belongs to and, after a preview and an explicit confirmation, copies the numbers into the Journal. The Journal stays the single source: existing Journal values are never overwritten and the animal table is left untouched. Nothing happens automatically.
 
 ## v1.10.69
 - **The pairing token no longer travels over plain HTTP (`core/netguard.py`, `api/pages.py`, `launcher.py`)**: the phone QR code and `lan_url` use the HTTPS address only; a non-loopback client on plain HTTP is refused (the phone's USB/hotspot cable network is the one exception). The window QR is shown only while HTTPS is running.
