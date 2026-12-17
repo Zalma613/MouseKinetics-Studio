@@ -183,15 +183,28 @@ function markFirstRun(first) {
 
 async function loadSuggestedProjects() {
   if (state.project) return;
+  // the search can take a second: grey bars hold the place so the list does not pop in from nothing
+  const boxes = [["homeSuggested", "homeSuggestedList"], ["projSuggested", "projSuggestedList"]];
+  for (const [wrap, list] of boxes) {
+    if ($(list).childElementCount) continue;
+    $(wrap).classList.remove("hidden");
+    showBlockSkeleton($(list), 3);
+  }
   try {
     const { projects } = await (await api("/api/projects/discover")).json();
     const list = projects || [];
+    for (const [, l] of boxes) clearBlockSkeleton($(l));
     $("homeSuggested").classList.toggle("hidden", !list.length);
     $("projSuggested").classList.toggle("hidden", !list.length);
     markFirstRun(!list.length);
     renderSuggestedList($("homeSuggestedList"), list);
     renderSuggestedList($("projSuggestedList"), list);
-  } catch (_) { /* ignore discovery failures */ }
+  } catch (_) {
+    for (const [wrap, l] of boxes) {
+      clearBlockSkeleton($(l));
+      if (!$(l).childElementCount) $(wrap).classList.add("hidden");
+    }
+  }
 }
 
 const MATRIX_STATE_LABELS = {
@@ -239,20 +252,44 @@ function renderHomeMatrix() {
     thead.appendChild(el("th", { scope: "col", textContent: s.name, title: s.date || "" }));
   }
 
+  // a compact grid: one small coloured square per animal and session (hover or focus names the state), the animals grouped
+  // by their group and each group foldable
+  const collapsed = state.matrixCollapsed || (state.matrixCollapsed = new Set());
+  const groupOf = (a) => a.group || "";
+  const hasGroups = m.animals.some((a) => groupOf(a));
+  const animals = hasGroups ? [...m.animals].sort((x, y) => collator.compare(groupOf(x) || "￿", groupOf(y) || "￿")) : m.animals;
+  const ncol = m.sessions.length + 1;
   const tbody = tbl.createTBody();
-  for (const a of m.animals) {
+  let lastGroup = null;
+  for (const a of animals) {
+    const g = groupOf(a);
+    if (hasGroups && g !== lastGroup) {
+      lastGroup = g;
+      const n = animals.filter((x) => groupOf(x) === g).length;
+      const open = !collapsed.has(g);
+      const gr = el("tr", { className: "matrix-group-row" });
+      const th = el("th", { scope: "rowgroup", colSpan: ncol });
+      const gb = el("button", { type: "button", className: "matrix-group-btn", textContent: `${open ? "▾" : "▸"} ${g || "Csoport nélkül"} (${n})` });
+      gb.setAttribute("aria-expanded", String(open));
+      gb.addEventListener("click", () => {
+        if (collapsed.has(g)) collapsed.delete(g);
+        else collapsed.add(g);
+        renderHomeMatrix();
+      });
+      th.appendChild(gb);
+      gr.appendChild(th);
+      tbody.appendChild(gr);
+    }
+    if (hasGroups && collapsed.has(g)) continue;
     const tr = el("tr");
-    const label = a.group ? `${a.id} (${a.group})` : a.id;
-    tr.appendChild(el("th", { scope: "row", textContent: label }));
+    tr.appendChild(el("th", { scope: "row", textContent: a.id }));
     const tCells = (a.cells && a.cells[test]) || {};
     for (const s of m.sessions) {
       const td = el("td");
       const info = tCells[s.key] || { state: "missing", folder: "" };
-      const btn = el("button", {
-        type: "button",
-        className: "matrix-cell-btn",
-        textContent: MATRIX_STATE_LABELS[info.state] || "–",
-      });
+      const word = MATRIX_STATE_LABELS[info.state] || "–";
+      const btn = el("button", { type: "button", className: "matrix-cell-btn", title: `${a.id} · ${s.name}: ${word}` });
+      btn.setAttribute("aria-label", `${a.id}, ${s.name}: ${word}`);
       btn.dataset.state = info.state;
       if (info.state === "inactive") {
         btn.disabled = true;

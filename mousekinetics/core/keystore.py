@@ -6,11 +6,15 @@ set) the keys go to ``ai_keys.json`` next to the settings, readable by the owner
 
 from __future__ import annotations
 
+import logging
+
 import json
 import os
 from pathlib import Path
 
 from . import settings as user_settings
+
+log = logging.getLogger(__name__)
 
 SERVICE = "MouseKinetics Studio"
 
@@ -19,7 +23,7 @@ def _file() -> Path:
     return user_settings.settings_file().parent / "ai_keys.json"
 
 
-def _backend():  # noqa: ANN202
+def _backend():
     """The keyring module when it has a real backend, else ``None`` (use the owner-only file)."""
     if os.environ.get("MKS_SETTINGS_DIR") or os.environ.get("MKS_KEYSTORE") == "file":
         return None
@@ -57,12 +61,12 @@ def get(name: str) -> str:
     if kr is not None:
         try:
             return str(kr.get_password(SERVICE, name) or "")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            log.warning("ignored error", exc_info=True)
     return _read_file().get(name, "")
 
 
-def set(name: str, value: str) -> None:  # noqa: A001
+def set(name: str, value: str) -> None:
     kr = _backend()
     if kr is not None:
         try:
@@ -71,8 +75,8 @@ def set(name: str, value: str) -> None:  # noqa: A001
             if data.pop(name, None) is not None:
                 _write_file(data)
             return
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            log.warning("ignored error", exc_info=True)
     data = _read_file()
     data[name] = value
     _write_file(data)
@@ -83,8 +87,8 @@ def delete(name: str) -> None:
     if kr is not None:
         try:
             kr.delete_password(SERVICE, name)
-        except Exception:  # noqa: BLE001 - nothing stored under that name
-            pass
+        except Exception:
+            log.warning("ignored error", exc_info=True)
     data = _read_file()
     if data.pop(name, None) is not None:
         _write_file(data)

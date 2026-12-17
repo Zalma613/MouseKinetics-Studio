@@ -1,0 +1,162 @@
+<section class="page hidden" id="page-projekt" aria-labelledby="h-projekt">
+  <header class="page-head">
+    <div>
+      <h1 id="h-projekt">Projekt</h1>
+      <p>Egy projekt egy kísérlet: egy mappa a gépeden, benne a beállításokkal és az állattáblával.</p>
+    </div>
+    <div class="page-head-actions">
+      <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
+      <button class="btn btn-quiet hidden" type="button" id="btnSwitchProject">Másik projekt</button>
+    </div>
+  </header>
+
+  <div id="noProject">
+    <div class="section wide">
+      <div>
+        <h2>Meglévő projekt megnyitása</h2>
+        <p class="lead">Válaszd ki a projekt mappáját.</p>
+        <div class="fields">
+          <div class="field span-2">
+            <label for="inpOpenFolder">Projektmappa</label>
+            <div class="path-row">
+              <input type="text" id="inpOpenFolder" placeholder="a mappa teljes útvonala" autocomplete="off">
+              <button class="btn" type="button" data-browse="folder" data-target="inpOpenFolder" data-title="Válaszd ki a projekt mappáját">Tallózás</button>
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" id="btnOpen">Projekt megnyitása</button>
+        </div>
+        <p class="status" id="stOpen" role="status"></p>
+      </div>
+      <div class="proj-suggested hidden" id="projSuggested">
+        <h3 class="side-h">Ajánlott projektek a gépen</h3>
+        <div class="suggested-list" id="projSuggestedList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div>
+      <h2 id="hSettings">Új projekt</h2>
+      <p class="lead" id="leadSettings">A mappába egy beállításfájl és egy üres állattábla kerül.</p>
+      <div class="fields">
+        <div class="field span-2" id="fieldFolder">
+          <label for="inpFolder">Mappa</label>
+          <div class="path-row">
+            <input type="text" id="inpFolder" placeholder="új vagy üres mappa útvonala" autocomplete="off">
+            <button class="btn" type="button" data-browse="folder" data-target="inpFolder" data-title="Válaszd ki az új projekt mappáját">Tallózás</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="inpName">Projekt neve</label>
+          <input type="text" id="inpName" placeholder="pl. Létra és hotpad, 2027 tavasz">
+        </div>
+        <div class="field">
+          <label for="inpCode">Projektazonosító</label>
+          <input type="text" id="inpCode" placeholder="pl. EXP3" maxlength="24">
+          <span class="hint">Rövid kód a fájlnevek és kártyák elejére.</span>
+        </div>
+        <fieldset class="field span-2 checks">
+          <legend>Tesztek</legend>
+          <label><input type="checkbox" class="chkTest" value="letra" checked> Létra</label>
+          <label><input type="checkbox" class="chkTest" value="hotpad" checked> Hotpad</label>
+          <input type="text" id="inpOtherTests" placeholder="egyéb teszt (vesszővel elválasztva)" aria-label="Egyéb tesztek">
+        </fieldset>
+      </div>
+
+      <h3 class="sub">Mérési alkalmak</h3>
+      <p class="hint-line">Pl. Kiindulás, 2. hét, Záró mérés. A dátum a kártyára kerül.</p>
+      <div class="table-wrap narrow">
+        <table class="grid-table" id="tblSessions">
+          <thead><tr><th scope="col">Név</th><th scope="col">Dátum</th><th scope="col"><span class="hidden">Törlés</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button class="btn" type="button" id="btnAddSession">Alkalom hozzáadása</button>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" type="button" id="btnSaveSettings">Projekt létrehozása</button>
+      </div>
+      <p class="status" id="stSettings" role="status"></p>
+    </div>
+    <div></div>
+  </div>
+
+  <div class="section wide hidden" id="secAnimals">
+    <div>
+      <h2>Állattábla</h2>
+      <p class="lead">Egy sor egy állat, a módosítások maguktól mentődnek. A kivett pipájú állat kimarad.</p>
+      <p class="summary-line" id="animalSummary"></p>
+      <div class="table-wrap">
+        <table class="grid-table sheet" id="tblAnimals" aria-describedby="animalSummary"></table>
+      </div>
+      <div class="actions">
+        <label for="inpNewCol" class="hidden">Új oszlop neve</label>
+        <input type="text" id="inpNewCol" class="inline-input" placeholder="új oszlop, pl. Dózis">
+        <button class="btn" type="button" id="btnAddCol">Oszlop hozzáadása</button>
+        <a class="btn btn-quiet" href="/api/templates/animals.csv" download>Minta letöltése</a>
+      </div>
+      <p class="status" id="stAnimals" role="status"></p>
+      <details class="paste">
+        <summary>Beillesztés táblázatkezelőből</summary>
+        <label for="txtPaste" class="hidden">Beillesztett táblázat</label>
+        <textarea id="txtPaste" spellcheck="false" placeholder="Egyed_ID;Csoport;Bevon&#10;A1;Kontroll;igen"></textarea>
+        <div class="actions">
+          <button class="btn" type="button" id="btnPaste">Beillesztett adatok betöltése</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <details class="section wide fold-card hidden" id="secBackup">
+    <summary>
+      <div class="fold-head">
+        <h2>Biztonsági mentés</h2>
+        <p class="fold-sub">Másolat és visszaállítás · nem kötelező</p>
+      </div>
+    </summary>
+    <div class="fold-body">
+      <p class="lead" id="bkLead">Másolat egy másik mappába minden változás után. Nem kötelező.</p>
+      <p class="hint-line" id="bkWhere"></p>
+      <p class="summary-line" id="bkLast"></p>
+      <div class="fields">
+        <div class="field span-2">
+          <label for="inpBackupDir">Mentési mappa</label>
+          <div class="path-row">
+            <input type="text" id="inpBackupDir" placeholder="alapból a Dokumentumok mappába" autocomplete="off">
+            <button class="btn" type="button" id="btnBackupBrowse">Tallózás</button>
+            <button class="btn btn-quiet" type="button" id="btnBackupDefault">Alapértelmezett</button>
+          </div>
+          <span class="hint">Jobb másik meghajtón vagy felhőmappában; a projektmappán belül nem.</span>
+        </div>
+        <fieldset class="field span-2 checks">
+          <legend>Mit mentsen</legend>
+          <label><input type="checkbox" id="chkBackupOn" checked> Automatikus mentés</label>
+          <label><input type="checkbox" id="chkBackupVideos"> A nyers felvételeket is (sok hely)</label>
+        </fieldset>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" type="button" id="btnBackupNow">Mentés most</button>
+      </div>
+      <p class="status" id="stBackup" role="status"></p>
+      <details class="paste" id="bkRestoreBox">
+        <summary>Visszaállítás mentésből</summary>
+        <p class="hint-line">A mentett projekt egy új, üres mappába kerül, és ott nyílik meg. Az eredeti mappához nem nyúl. A korábbi fájlváltozatok a mentés <span class="mono">_korabbi</span> mappájában vannak, dátum szerint.</p>
+        <div class="table-wrap">
+          <table class="grid-table" id="tblBackups">
+            <thead><tr><th scope="col">Mentett projekt</th><th scope="col">Utolsó mentés</th><th scope="col">Korábbi változatok</th><th scope="col"><span class="hidden">Visszaállítás</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="hint-line hidden" id="bkNone">Ebben a mentési mappában még nincs mentett projekt.</p>
+      </details>
+    </div>
+  </details>
+
+  <nav class="page-foot" aria-label="Következő lépés">
+    <button class="btn btn-primary btn-next" type="button" data-goto="elokeszites">Tovább: Előkészítés</button>
+  </nav>
+</section>

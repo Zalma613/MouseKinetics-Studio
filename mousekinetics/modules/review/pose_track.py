@@ -17,6 +17,8 @@ unless disabled; both are set in time, so recordings of any frame rate are treat
 
 from __future__ import annotations
 
+import logging
+
 import argparse
 import csv
 import json
@@ -27,6 +29,8 @@ from typing import Any, Optional
 
 import cv2
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 LADDER_POINTS = ["orr", "fej", "vall", "mellso_mancs", "gerinc", "csipo", "hatso_mancs", "farokto", "farokvég"]
 LADDER_ENGINE_KEYS = [
@@ -56,8 +60,8 @@ def _detect_device() -> str:
             return "mps"
         if torch.cuda.is_available():
             return "cuda:0"
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.debug("ignored error", exc_info=True)
     return "cpu"
 
 
@@ -635,8 +639,8 @@ def _make_headless_tracker(
             try:
                 dummy = np.zeros((128, 128, 3), dtype=np.uint8)
                 self.yolo_model.predict(dummy, device=self.device, verbose=False, imgsz=128)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception:
+                log.debug("ignored error", exc_info=True)
 
         def _predict_yolo_direct(self, crop_bgr, rw, rh, previous_bbox=None):
             box, bconf, kpts = None, 0.0, None

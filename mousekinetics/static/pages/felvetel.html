@@ -1,0 +1,228 @@
+<section class="page hidden" id="page-felvetel" aria-labelledby="h-felvetel">
+  <header class="page-head">
+    <div>
+      <h1 id="h-felvetel">Felvétel</h1>
+      <p>Nagy képsebességű rögzítés (alapértelmezetten 60 fps, választható 120 fps), QR-kártyás indítással és opcionális élő AI előnézettel.</p>
+    </div>
+    <div class="page-head-actions">
+      <button class="btn" type="button" id="btnRecRemote" aria-pressed="false">Távirányító mód</button>
+      <button class="btn btn-quiet" type="button" data-goto="home">← Főmenü</button>
+    </div>
+  </header>
+
+  <section class="remote-deck hidden" id="recRemoteDeck" aria-label="Távirányító nézet">
+    <div class="rem-head">
+      <div class="rem-status">
+        <span class="rec-dot" id="remDot" aria-hidden="true"></span>
+        <span id="remStateText">Készenlétben</span>
+      </div>
+      <div class="rem-head-right">
+        <output class="rem-timer mono" id="remTimer">0:00</output>
+        <button class="btn btn-quiet btn-xs" type="button" id="btnRemExit">Kilépés</button>
+      </div>
+    </div>
+
+    <figure class="frame-view remote-view">
+      <img id="imgRemoteLive" alt="Kamera élőkép">
+      <div class="rem-cam-off" id="remCamOff">
+        <p>A kamera jelenleg nincs elindítva ezen a gépen.</p>
+        <button class="btn btn-primary" type="button" id="btnRemStartCam">Kamera indítása</button>
+      </div>
+    </figure>
+    <ul class="quality" id="remQuality" aria-label="Képellenőrzés"></ul>
+    <ul class="quality live-ai-bar hidden" id="remLiveAi" aria-label="Élő AI állapot"></ul>
+
+    <div class="rem-controls">
+      <div class="rem-sel-pair">
+        <label>Teszt <select id="selRemTest"></select></label>
+        <label>Alkalom <select id="selRemSession"></select></label>
+      </div>
+      <div class="rem-animal-row">
+        <button class="btn" type="button" id="btnRemPrevAnimal">‹ Előző</button>
+        <select id="selRemAnimal" aria-label="Állat"></select>
+        <button class="btn" type="button" id="btnRemNextAnimal">Következő ›</button>
+      </div>
+      <button class="btn rem-rec-btn" type="button" id="btnRemRecord">● Felvétel indítása</button>
+      <div class="rem-toggles" role="group" aria-label="Gyors kapcsolók">
+        <button class="btn btn-quiet" type="button" id="btnRemWatch" aria-pressed="false">QR-figyelés</button>
+        <button class="btn btn-quiet" type="button" id="btnRemLiveAi" aria-pressed="false">Élő AI</button>
+        <button class="btn btn-quiet" type="button" id="btnRemAutoAna" aria-pressed="false">Auto-elemzés</button>
+      </div>
+      <div class="rem-phone">
+        <button class="btn" type="button" id="btnRemPhoneCam">Felvétel a telefon kamerájával (60 fps)</button>
+        <input type="file" id="inpRemPhoneVideo" accept="video/*" capture="environment" hidden>
+        <p class="hint">A kész videó az állathoz kerül. 60 fps-hez iPhone-on: Beállítások › Kamera › Videófelvétel › 1080p HD, 60 fps.</p>
+                    <p class="hint" id="remLiveInfo"></p>
+        <video id="vidRemLive" class="rem-live hidden" playsinline muted></video>
+        <button class="btn" type="button" id="btnRemLiveCam">Élő kamera a böngészőből (kísérleti)</button>
+        <label class="hidden" id="lblRemLiveSend"><input type="checkbox" id="chkRemLiveSend" checked> Kép küldése a gépre (QR-indításhoz, élő elemzéshez)</label>
+        <label class="hidden" id="lblRemLiveW">Küldött kép szélessége
+          <select id="selRemLiveW"><option value="640">640 px (leggyorsabb)</option><option value="960" selected>960 px (gyors)</option><option value="1280">1280 px (részletes)</option><option value="1920">1920 px (lassú)</option></select>
+        </label>
+        <p class="hint" id="remLiveStat"></p>
+        <button class="btn btn-primary hidden" type="button" id="btnRemLiveRec">● Felvétel indítása</button>
+</div>
+      <p class="status" id="stRem" role="status"></p>
+    </div>
+  </section>
+
+  <div class="section" id="secPhoneCam">
+    <div>
+      <h2>Telefonkamera</h2>
+      <p class="lead">Olvasd be a QR-kódot ugyanazon a Wi-Fi-n (telefon-hozzáférés bekapcsolva). A telefon lesz a kamera.</p>
+      <div class="phone-qr">
+        <img id="imgPhoneQr" alt="QR-kód a telefonkamera oldalához" width="140" height="140">
+        <div>
+          <p class="hint" id="phoneUrl"></p>
+          <p class="status" id="phoneState" role="status"></p>
+          <ul class="hint phone-uploads hidden" id="lstPhoneUploads" aria-label="A telefonról most feltöltött felvételek"></ul>
+          <ul class="hint phone-checks hidden" id="lstPhoneChecks" aria-label="A telefonról érkezett felvételek ellenőrzése"></ul>
+          <div class="actions"><button class="btn btn-primary" type="button" id="btnUsePhoneCam" disabled>Telefon használata kameraként</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="secCamSetup">
+    <div>
+      <h2>Kamera</h2>
+      <p class="lead">Keresd meg a kamerákat, és válassz egyet. 120 fps-hez 720p vagy 480p ajánlott.</p>
+      <div class="actions m-0 mb-4">
+        <button class="btn" type="button" id="btnFindCameras">Kamerák keresése</button>
+      </div>
+      <div class="cam-grid" id="camGrid" role="radiogroup" aria-label="Kamera"></div>
+      <div class="fields">
+        <div class="field">
+          <label for="selCamSize">Felbontás</label>
+          <select id="selCamSize">
+            <option value="1920x1080">1920 × 1080</option>
+            <option value="1280x720">1280 × 720 (gyors)</option>
+            <option value="640x480">640 × 480 (120 fps-hez)</option>
+            <option value="3840x2160">3840 × 2160</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="selCamFps">Képkocka/s</label>
+          <select id="selCamFps">
+            <option value="60" selected>60 (alapértelmezett)</option>
+            <option value="120">120 (nagy sebesség · alacsonyabb felbontás)</option>
+            <option value="30">30</option>
+            <option value="25">25</option>
+          </select>
+        </div>
+      </div>
+      <span class="hint" id="camFpsHint"></span>
+      <div class="actions">
+        <button class="btn btn-quiet hidden" type="button" id="btnCamStop">Kamera kikapcsolása</button>
+      </div>
+      <p class="status" id="stCamera" role="status"></p>
+    </div>
+    <div>
+      <h2>Élő elemzés és felvétel</h2>
+      <fieldset class="checks">
+        <legend>Elemzés</legend>
+        <label><input type="checkbox" id="chkRecLiveAi"> Élő AI pózelemzés az előnézeten (kísérleti)</label>
+        <div class="live-mode-row" id="rowRecLiveMode">
+          <label for="selRecLiveMode">Élő modell</label>
+          <select id="selRecLiveMode">
+            <option value="ladder">Létra (9 testpont)</option>
+            <option value="hotpad">Hotpad (8 testpont)</option>
+          </select>
+        </div>
+        <label><input type="checkbox" id="chkRecAutoAnalyze"> Automatikus teljes elemzés közvetlenül a felvétel után</label>
+      </fieldset>
+      <fieldset class="checks mt-3">
+        <legend>Kameramód</legend>
+        <label><input type="checkbox" id="chkRecMoving"> Mozgó (követő) kamera: a kamera mozgása nem hiba</label>
+      </fieldset>
+      <details class="sub-fold">
+        <summary>További felvételi beállítások</summary>
+        <fieldset class="checks mt-2">
+          <legend>Leállítás</legend>
+          <label><input type="checkbox" id="chkRecSameStop" checked> Ha ugyanaz a kártya újra megjelenik</label>
+        </fieldset>
+        <div class="fields mt-3">
+          <div class="field">
+            <label for="inpRecMax">Leghosszabb felvétel (perc)</label>
+            <input type="number" id="inpRecMax" min="1" max="120" step="1" value="10">
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="section wide hidden" id="secLive">
+    <div>
+      <h2>Élőkép</h2>
+      <p class="rec-state" id="recState" data-state="armed" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="recMessage">Kártyára vár.</span></p>
+      <p class="status error" id="recWarning"></p>
+      <div class="unknown-animal hidden" id="recUnknown" role="alert">
+        <p><strong id="recUnknownId"></strong> nincs az állattáblában. A felvétel ettől még megy.</p>
+        <label>Csoport <input type="text" id="inpUnknownGroup" placeholder="pl. Kontroll"></label>
+        <button type="button" class="btn primary" id="btnUnknownAdd">Felvétel az állattáblába</button>
+        <button type="button" class="btn" id="btnUnknownDismiss">Nem kell</button>
+      </div>
+      <ul class="quality" id="recQuality" aria-label="Képellenőrzés"></ul>
+      <ul class="quality live-ai-bar hidden" id="recLiveAiStatus" aria-label="Élő AI állapot"></ul>
+      <p class="hint-line hidden" id="recAutoJobMsg"></p>
+      <figure class="frame-view live-view">
+        <img id="imgLive" alt="A kamera élőképe">
+      </figure>
+      <dl class="facts hidden" id="recFacts"></dl>
+      <div class="actions">
+        <button class="btn btn-primary" type="button" id="btnWatch">Kártyafigyelés indítása</button>
+        <button class="btn" type="button" id="btnRecStop" disabled>Felvétel leállítása</button>
+        <button class="btn btn-quiet" type="button" id="btnRecReference">Ez a jó beállítás</button>
+      </div>
+      <p class="lead" id="recRefLead">Kártyafigyelés közben a program szól, ha a kamera elmozdul. Az „Ez a jó beállítás” gombbal újra rögzítheted.</p>
+    </div>
+  </div>
+
+  <details class="section wide fold-card hidden" id="secManual">
+    <summary>
+      <div class="fold-head">
+        <h2>Kézi indítás</h2>
+        <p class="fold-sub">Felvétel indítása QR-kártya nélkül</p>
+      </div>
+    </summary>
+    <div class="fold-body">
+      <p class="lead">A próba sorszámát a mappa fájljaiból számolja.</p>
+      <div class="fields">
+        <div class="field">
+          <label for="selRecAnimal">Állat</label>
+          <select id="selRecAnimal"></select>
+        </div>
+        <div class="field">
+          <label for="selRecTest">Teszt</label>
+          <select id="selRecTest"></select>
+        </div>
+        <div class="field span-2">
+          <label for="selRecSession">Mérési alkalom</label>
+          <select id="selRecSession"></select>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn" type="button" id="btnRecManual">Felvétel indítása</button>
+      </div>
+      <p class="status" id="stRecManual" role="status"></p>
+    </div>
+  </details>
+
+  <div class="section wide hidden" id="secRecHistory">
+    <div>
+      <h2>Felvételek ebben a munkamenetben</h2>
+      <div class="table-wrap">
+        <table class="grid-table" id="tblRecHistory">
+          <thead><tr><th scope="col">Fájl</th><th scope="col">Állat</th><th scope="col">Alkalom</th><th scope="col">Hossz</th><th scope="col">Indító</th><th scope="col">Leállás oka</th><th scope="col">Kép</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="lead">Teljes lista: felvetelek.csv.</p>
+    </div>
+  </div>
+
+  <nav class="page-foot" aria-label="Lépések">
+    <button class="btn btn-quiet" type="button" data-goto="elokeszites">Vissza: Előkészítés</button>
+    <button class="btn btn-primary btn-next" type="button" data-goto="kalibracio">Tovább: Kalibráció</button>
+  </nav>
+</section>

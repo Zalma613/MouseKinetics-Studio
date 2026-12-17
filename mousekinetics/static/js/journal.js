@@ -199,7 +199,11 @@ function renderJrChart(d) {
   const pad = (hi - lo) * 0.08;
   lo -= pad; hi += pad;
   const W = 900, H = 320, L = 56, R = 16, T = 12, B = 40;
-  const x = (dd) => L + (dates.length === 1 ? (W - L - R) / 2 : (dates.indexOf(dd) / (dates.length - 1)) * (W - L - R));
+  // a real date scale: the distance on the axis follows the days between the measurements, not their number
+  const day = (dd) => Date.parse(`${dd}T00:00:00Z`) / 86400000;
+  const d0 = day(dates[0]);
+  const span = day(dates[dates.length - 1]) - d0;
+  const x = (dd) => L + (!(span > 0) ? (W - L - R) / 2 : ((day(dd) - d0) / span) * (W - L - R));
   const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const groups = [...new Set(ids.map((a) => d.groups[a] || "–"))].sort();
   const pal = ["#4C9F9A", "#D98B3A", "#7A8BD6", "#C2577A", "#8FA84B", "#9C7BB5"];
@@ -209,10 +213,12 @@ function renderJrChart(d) {
     const v = lo + ((hi - lo) * i) / 4;
     svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-dim)">${v.toFixed(1)}</text>`;
   }
-  const step = Math.max(1, Math.ceil(dates.length / 8));
-  dates.forEach((dd, i) => {
-    if (i % step === 0) svg += `<text x="${x(dd)}" y="${H - 14}" text-anchor="middle" font-size="11" fill="var(--text-dim)">${escHtml(dd.slice(5))}</text>`;
-  });
+  let lastX = -Infinity;
+  for (const dd of dates) {
+    if (x(dd) - lastX < 44) continue; // labels that would overlap are left out; the points stay
+    lastX = x(dd);
+    svg += `<text x="${lastX}" y="${H - 14}" text-anchor="middle" font-size="11" fill="var(--text-dim)">${escHtml(dd.slice(5))}</text><line x1="${lastX}" x2="${lastX}" y1="${H - B}" y2="${H - B + 4}" stroke="var(--line-strong)"/>`;
+  }
   for (const a of ids) {
     const pts = d.series[a].map((p) => `${x(p[0])},${y(p[1])}`).join(" ");
     svg += `<polyline points="${pts}" fill="none" stroke="${col(d.groups[a] || "–")}" stroke-opacity="0.35" stroke-width="1.2"><title>${escHtml(a)}</title></polyline>`;
