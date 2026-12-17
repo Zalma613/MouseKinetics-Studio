@@ -2,6 +2,15 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.62
+- **Interface tidy-up (Analysis, Main menu, Journal, Settings; `analysis.js`, `nav.js`, `updater.js`, `journal.js`, `review.py`, `styles.css`, `pages/*.html`)**:
+  - The video list shows *File, Animal, Test, Session, Trial, Status, Identified* and a new *Warning* column; the animal-table columns (group, dose, extra measurements) are off until ticked in the new *Columns* menu, which remembers the choice, so *Status* no longer slides out of view
+  - The measurement matrix on the main menu is a compact grid of small coloured squares (hover for the state), grouped by group, each group foldable
+  - Small fixes: the update banner's second line is the first line of the release notes (not a repeat of the title); the side menu has one version item (*v1.10.58 → v1.10.59* when an update is waiting) instead of two; the Review list sorts animals naturally (1, 2, …, 10); grey bars hold the place while the project list loads; the three start cards on the first-run main menu sit in one row; the Journal's time chart has a real date axis (the distance follows the days between measurements)
+  - Colours of the Telemetry, Terminal and Hybrid styles and the paw-depth colours are named tokens, and the font sizes use the six-step scale (a few text sizes moved by at most 1.5 px); the six styles and eight accents stay as they are
+  - `index.html` is split: each page is a file in `static/pages/` that the server puts together into the same single document, and the inline `style` attributes became small layout classes
+  - Swallowed errors (`try/except/pass`) now write a log line, and unused `noqa` comments were removed (no change in behaviour)
+
 ## v1.10.61
 - **Updates need a checksum; project data ignored by git (`core/updater.py`, `.gitignore`)**: a release asset without a SHA-256 checksum is no longer installed automatically (the install button is hidden and the release page is the way to get it; a download that reaches the installer step without one is deleted and refused). A download whose checksum does not match was already refused. The data folders and files of a project (`felvetelek/`, `eredmenyek/`, the log and the analysis record) and test project folders are now in `.gitignore`, so they cannot be added by accident
 
