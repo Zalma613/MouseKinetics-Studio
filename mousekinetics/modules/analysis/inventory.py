@@ -7,6 +7,7 @@ name says nothing, by the ID card the assistant showed at its start (read from t
 
 from __future__ import annotations
 
+import datetime as dt
 import glob
 import json
 import os
@@ -62,6 +63,7 @@ def load_state(p: Project) -> dict[str, Any]:
         data = {}
     data.setdefault("sources", [])
     data.setdefault("identified", {})
+    data.setdefault("templates", {})  # source folder -> file name pattern such as "{animal}_{trial}"
     data.setdefault("not_animal", [])  # paths marked as "not an animal recording" (calibration clips, tests)
     migrated = _migrate_loose(p, data)
     if migrated:
@@ -85,6 +87,21 @@ def add_source(p: Project, folder: str) -> dict[str, Any]:
     s = str(f.resolve())
     if s not in data["sources"]:
         data["sources"].append(s)
+    save_state(p, data)
+    return data
+
+
+def set_template(p: Project, folder: str, template: str) -> dict[str, Any]:
+    """The file name pattern of one source folder; ``{animal}`` is needed, ``{trial}``, ``{test}``, ``{session}`` are optional."""
+    template = template.strip()
+    if template and "{animal}" not in template:
+        raise ValueError("A sablonban kell a {animal} jelölés")
+    data = load_state(p)
+    key = str(Path(folder).expanduser().resolve())
+    if template:
+        data["templates"][key] = template
+    else:
+        data["templates"].pop(key, None)
     save_state(p, data)
     return data
 
@@ -256,9 +273,17 @@ def _how_text(how: str, fields: dict[str, str]) -> str:
     return how
 
 
+def _file_date(path: Path) -> Optional[dt.date]:
+    try:
+        st = path.stat()
+        return dt.date.fromtimestamp(getattr(st, "st_birthtime", None) or st.st_mtime)
+    except (OSError, ValueError, OverflowError):
+        return None
+
+
 def _describe(p: Project, path: Path, state: dict[str, Any], source: str,
              animal_rows: Optional[dict[str, dict[str, str]]] = None,
-             _dirs: Optional[dict[Path, set[str]]] = None) -> dict[str, Any]:
+             _dirs: Optional[dict[Path, set[str]]] = None, template: str = "") -> dict[str, Any]:
     item: dict[str, Any] = {"path": str(path), "name": path.name, "source": source, "size_mb": round(path.stat().st_size / 1e6, 1),
                             "animal": "", "test": "", "session": "", "trial": 1, "how": "", "warning": ""}
     meta: dict[str, Any] = {}
@@ -277,15 +302,18 @@ def _describe(p: Project, path: Path, state: dict[str, Any], source: str,
     suggested = any(str(v).startswith("javaslat") for v in how_fields.values())  # e.g. migrated older matches
     if not meta.get("animal") and parsed is None:
         ids = [r.get("Egyed_ID", "") for r in (animal_rows or {}).values()]
-        sug = identify.suggest(p, path.name, ids)
+        sug = identify.suggest(p, path.name, ids, template=template, folder=f"{path.parent.name} {path.parent.parent.name}",
+                               file_date=_file_date(path))
         if sug.get("animal"):
             suggested = True
             meta["animal"] = sug["animal"]
-            how_fields["animal"] = "javaslat (fájlnév)"
+            if sug.get("trial"):
+                meta["trial"] = sug["trial"]
+            how_fields["animal"] = f"javaslat ({sug['from'].get('animal', 'fájlnév')})"
             for k in ("test", "session"):
                 if not meta.get(k) and sug.get(k):
                     meta[k] = sug[k]
-                    how_fields[k] = "javaslat (fájlnév)"
+                    how_fields[k] = f"javaslat ({sug['from'].get(k, 'fájlnév')})"
             item["how"] = "javaslat (fájlnév)"
         elif sug["ambiguous"].get("animal"):
             item["warning"] = "több állat is illeszkedik a fájlnévhez: " + ", ".join(sug["ambiguous"]["animal"])
@@ -334,13 +362,13 @@ def _describe(p: Project, path: Path, state: dict[str, Any], source: str,
 
 def describe(p: Project, path: Path, state: dict[str, Any], source: str,
              animal_rows: Optional[dict[str, dict[str, str]]] = None,
-             _dirs: Optional[dict[Path, set[str]]] = None) -> dict[str, Any]:
+             _dirs: Optional[dict[Path, set[str]]] = None, template: str = "") -> dict[str, Any]:
     marked = state.get("not_animal") or []
     if str(path) in marked or str(path.resolve()) in marked:
         return {"path": str(path), "name": path.name, "source": source, "size_mb": round(path.stat().st_size / 1e6, 1),
                 "animal": "", "test": "", "session": "", "trial": 1, "how": "", "status": "nem állat",
                 "warning": "megjelölve: nem állat-felvétel"}
-    item = _describe(p, path, state, source, animal_rows, _dirs)
+    item = _describe(p, path, state, source, animal_rows, _dirs, template)
     if item["status"] in ("új", "ismeretlen", "javasolt"):
         why = clipcheck.problem(path)
         if why:
@@ -383,7 +411,7 @@ def scan(p: Project) -> list[dict[str, Any]]:
             if key in seen:
                 continue
             seen.add(key)
-            items.append(describe(p, f, state, label, animal_rows, dirs))
+            items.append(describe(p, f, state, label, animal_rows, dirs, state["templates"].get(str(folder.resolve()), "")))
     return items
 
 

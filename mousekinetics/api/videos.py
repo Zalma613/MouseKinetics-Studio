@@ -27,6 +27,11 @@ class PathsReq(BaseModel):
     paths: list[str] = Field(default_factory=list, max_length=500)
 
 
+class TemplateReq(BaseModel):
+    folder: str
+    template: str = ""
+
+
 class ConfirmReq(BaseModel):
     paths: list[str] = Field(default_factory=list, max_length=500)
     test: str = ""  # explicit choice for what the file name does not say
@@ -47,6 +52,7 @@ class VideosApi(ApiArea):
         self.route("/api/analysis/sources", self.analysis_source_add, "POST")
         self.route("/api/analysis/sources/remove", self.analysis_source_remove, "POST")
         self.route("/api/analysis/identify", self.analysis_identify, "POST")
+        self.route("/api/analysis/template", self.analysis_template, "POST")
         self.route("/api/analysis/confirm", self.analysis_confirm, "POST")
         self.route("/api/analysis/import-video", self.analysis_import_video, "POST")
         self.route("/api/analysis/not-animal", self.analysis_not_animal, "POST")
@@ -57,7 +63,7 @@ class VideosApi(ApiArea):
             columns = [c for c in p.animals()[0] if c not in ("Egyed_ID", "Megjegyzes") and c not in STATUS_COLUMNS]
         except (OSError, ValueError):
             columns = []
-        return {"items": ana_inv.scan(p), "sources": st["sources"], "animal_columns": columns,
+        return {"items": ana_inv.scan(p), "sources": st["sources"], "templates": st["templates"], "animal_columns": columns,
                 "kinds": {t: [{"value": k, "label": lab} for k, lab in v] for t, v in ana_inv.KINDS.items()}}
 
     def analysis_videos(self) -> dict[str, Any]:
@@ -67,6 +73,14 @@ class VideosApi(ApiArea):
         p = self.ctx.project()
         try:
             ana_inv.add_source(p, req.folder)
+        except ValueError as exc:
+            raise self.ctx.bad(exc) from exc
+        return self.videos_json(p)
+
+    def analysis_template(self, req: TemplateReq) -> dict[str, Any]:
+        p = self.ctx.project()
+        try:
+            ana_inv.set_template(p, req.folder, req.template)
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
         return self.videos_json(p)
