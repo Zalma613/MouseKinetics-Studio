@@ -171,6 +171,8 @@ class AnalysisApi(ApiArea):
                 raise HTTPException(status_code=400, detail=f"Nem tudni, kié ez a videó: {Path(path).name}")
             if item["status"] == "javasolt":
                 raise HTTPException(status_code=400, detail=f"Az azonosítás csak javaslat, erősítsd meg: {Path(path).name}")
+            if item["status"] in ("rövid", "nem állat"):
+                raise HTTPException(status_code=400, detail=f"Ez nem elemezhető felvétel ({item['warning']}): {Path(path).name}")
             if item["test"] not in ana_inv.KINDS:
                 raise HTTPException(status_code=400, detail=f"Ehhez a teszthez nincs elemző: {item['test']} ({item['name']})")
             groups.setdefault((item["test"], item["session"]), []).append(item)

@@ -19,6 +19,7 @@ from ...core.fsutil import atomic_write_text
 from ...core.naming import clean_part, parse_filename
 from ...core.project import Project
 from . import identify
+from . import clipcheck
 
 ANALYSIS_FILE = "elemzes.json"
 RESULTS_DIR = "eredmenyek"
@@ -41,6 +42,7 @@ def load_state(p: Project) -> dict[str, Any]:
         data = {}
     data.setdefault("sources", [])
     data.setdefault("identified", {})
+    data.setdefault("not_animal", [])  # paths marked as "not an animal recording" (calibration clips, tests)
     return data
 
 
@@ -212,7 +214,7 @@ def _how_text(how: str, fields: dict[str, str]) -> str:
     return how
 
 
-def describe(p: Project, path: Path, state: dict[str, Any], source: str,
+def _describe(p: Project, path: Path, state: dict[str, Any], source: str,
              animal_rows: Optional[dict[str, dict[str, str]]] = None,
              _dirs: Optional[dict[Path, set[str]]] = None) -> dict[str, Any]:
     item: dict[str, Any] = {"path": str(path), "name": path.name, "source": source, "size_mb": round(path.stat().st_size / 1e6, 1),
@@ -286,6 +288,41 @@ def describe(p: Project, path: Path, state: dict[str, Any], source: str,
     elif found == "unknown":
         item["warning"] = item["warning"] or "nem tudni, melyik videóból készült az eredmény (importált)"
     return item
+
+
+def describe(p: Project, path: Path, state: dict[str, Any], source: str,
+             animal_rows: Optional[dict[str, dict[str, str]]] = None,
+             _dirs: Optional[dict[Path, set[str]]] = None) -> dict[str, Any]:
+    marked = state.get("not_animal") or []
+    if str(path) in marked or str(path.resolve()) in marked:
+        return {"path": str(path), "name": path.name, "source": source, "size_mb": round(path.stat().st_size / 1e6, 1),
+                "animal": "", "test": "", "session": "", "trial": 1, "how": "", "status": "nem állat",
+                "warning": "megjelölve: nem állat-felvétel"}
+    item = _describe(p, path, state, source, animal_rows, _dirs)
+    if item["status"] in ("új", "ismeretlen", "javasolt"):
+        why = clipcheck.problem(path)
+        if why:
+            item["status"] = "rövid"
+            item["warning"] = why
+    return item
+
+
+def mark_not_animal(p: Project, paths: list[str], on: bool = True) -> int:
+    """Mark (or unmark) files as not being a recording of an animal; they stay on disk but leave the analysis."""
+    data = load_state(p)
+    cur = list(data["not_animal"])
+    n = 0
+    for path in paths:
+        for key in {path, str(Path(path).resolve())}:
+            if on and key not in cur:
+                cur.append(key)
+                n += 1
+            elif not on and key in cur:
+                cur.remove(key)
+                n += 1
+    data["not_animal"] = cur
+    save_state(p, data)
+    return n
 
 
 def scan(p: Project) -> list[dict[str, Any]]:

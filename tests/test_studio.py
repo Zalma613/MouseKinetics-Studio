@@ -957,7 +957,7 @@ class TestAnalysis(unittest.TestCase):
         m = np.array(qr_cards.qr_matrix(card))
         q = cv2.copyMakeBorder(np.kron(np.where(m, 0, 255).astype(np.uint8), np.ones((5, 5), np.uint8)), 20, 20, 20, 20,
                                cv2.BORDER_CONSTANT, value=255)
-        for _ in range(20):
+        for _ in range(40):
             f = np.full((360, 480, 3), 120, np.uint8)
             f[10:10 + q.shape[0], 10:10 + q.shape[1]] = q[:, :, None]
             w.write(f)

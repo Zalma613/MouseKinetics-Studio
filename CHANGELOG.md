@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.63
+## v1.10.64
 - **Change % agrees with the change (`stats/explorer.py`)**: the percentage next to a group's change is now computed from the same paired animals as the change itself (mean change divided by the mean starting value), so its sign always matches. Before, it was the average of each animal's own percentage, which could show a drop next to a rise. A group whose mean starting value is zero (typical for counts) shows no percentage. The average of the per-animal percentages stays available as a separate field with its own animal count
+
+## v1.10.63
+- **Short clips and non-animal files stay out of the analysis (`clipcheck.py`, `inventory.py`, Analysis page)**: a clip that is only a moment long (a failed start, a stopped transfer) used to be listed and analysed like a real recording, and calibration or test clips in the recordings folder were counted as recordings. Small video files are now opened and measured: one shorter than 3 s is marked *Faulty / short recording* and cannot be analysed (a file that cannot be read at all is left to the analysis and the phone check, which report it). The new button *Selected: not an animal recording* marks files as such (calibration clips, test shots): they get the status *Not an animal recording*, stay on disk, are skipped by the analysis and can be unmarked with the same button. The marks are kept in the project's `elemzes.json`
 
 ## v1.10.62
 - **Interface tidy-up (Analysis, Main menu, Journal, Settings; `analysis.js`, `nav.js`, `updater.js`, `journal.js`, `review.py`, `styles.css`, `pages/*.html`)**:
