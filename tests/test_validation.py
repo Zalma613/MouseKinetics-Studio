@@ -1,8 +1,13 @@
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from mousekinetics.modules.review import validation
 from mousekinetics.modules.stats import quality_check
+
+
+def _key(folder):
+    return Path(str(folder)).as_posix()  # same key on Windows and POSIX
 
 
 class FakeProject:
@@ -20,19 +25,19 @@ class ValidationReportTests(unittest.TestCase):
     def _run(self, subs, events, decisions):
         with mock.patch.object(validation, "subjects", return_value=subs), \
                 mock.patch.object(validation, "load_events",
-                                  side_effect=lambda f: {"events": [{"id": i} for i in events[str(f)]]}), \
-                mock.patch.object(validation, "load_decisions", side_effect=lambda f: decisions[str(f)]):
+                                  side_effect=lambda f: {"events": [{"id": i} for i in events[_key(f)]]}), \
+                mock.patch.object(validation, "load_decisions", side_effect=lambda f: decisions[_key(f)]):
             return validation.compute(FakeProject())
 
     def test_sensitivity_precision_per_session_and_group(self):
         subs = [_subject("A1", "S0", 4), _subject("A2", "S0", 4), _subject("A1", "S1", 4)]
-        events = {s["folder"]: ["e1", "e2", "e3", "e4"] for s in subs}
+        events = {_key(s["folder"]): ["e1", "e2", "e3", "e4"] for s in subs}
         ok = {"e1": "ok", "e2": "ok", "e3": "ok", "e4": "no"}
         dec = {
-            subs[0]["folder"]: {"decisions": ok, "added": [], "blind": True},
-            subs[1]["folder"]: {"decisions": ok, "added": [{"t": 1}], "blind": False},
+            _key(subs[0]["folder"]): {"decisions": ok, "added": [], "blind": True},
+            _key(subs[1]["folder"]): {"decisions": ok, "added": [{"t": 1}], "blind": False},
             # S1: the detector missed most events (many added by hand)
-            subs[2]["folder"]: {"decisions": ok, "added": [{"t": 1}, {"t": 2}, {"t": 3}, {"t": 4}, {"t": 5}], "blind": True},
+            _key(subs[2]["folder"]): {"decisions": ok, "added": [{"t": 1}, {"t": 2}, {"t": 3}, {"t": 4}, {"t": 5}], "blind": True},
         }
         rep = self._run(subs, events, dec)
         s0 = next(r for r in rep["by_session"] if r["session"] == "S0")
@@ -48,8 +53,8 @@ class ValidationReportTests(unittest.TestCase):
 
     def test_unfinished_recordings_are_left_out(self):
         subs = [_subject("A1", "S0", 2, open_=1)]
-        rep = self._run(subs, {subs[0]["folder"]: ["e1", "e2"]},
-                        {subs[0]["folder"]: {"decisions": {"e1": "ok"}, "added": []}})
+        rep = self._run(subs, {_key(subs[0]["folder"]): ["e1", "e2"]},
+                        {_key(subs[0]["folder"]): {"decisions": {"e1": "ok"}, "added": []}})
         self.assertEqual(rep["scored_recordings"], 0)
 
     def test_quality_check_warns_until_validated(self):
