@@ -103,14 +103,17 @@ def _subject_dirs(d: Path) -> set[str]:
         return set()
 
 
-def write_sources(out: Path, videos: list[dict[str, Any]]) -> None:
-    """Write ``forras.json`` into the result folder of each analysed video (path, size, mtime, fingerprint)."""
+def write_sources(out: Path, videos: list[dict[str, Any]], scoring: Optional[dict[str, float]] = None) -> None:
+    """Write ``forras.json`` into the result folder of each analysed video (path, size, mtime, fingerprint).
+
+    ``scoring`` (hot plate runs) adds the ``cutoff_sec`` and ``score_cap_sec`` the run was scored with.
+    """
     for v in videos:
         try:
             src = Path(v["path"])
             st = src.stat()
             info = {"file": src.name, "path": str(src.resolve()), "size": st.st_size, "mtime_ns": st.st_mtime_ns,
-                    "fingerprint": audit.fingerprint(src)}
+                    "fingerprint": audit.fingerprint(src), **(scoring or {})}
         except (OSError, KeyError):
             continue
         stem = staged_stem(v["animal"], int(v.get("trial", 1)))
