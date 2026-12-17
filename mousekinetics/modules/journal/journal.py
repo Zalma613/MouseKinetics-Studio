@@ -167,6 +167,66 @@ def save_day(p: Project, date: str, values: dict[str, dict[str, Any]], recorder:
     return day(p, date)
 
 
+# ------------------------------------------------------------------ animal-table columns that are Journal measures
+def migratable_columns(p: Project) -> list[dict[str, Any]]:
+    """Columns of the animal table that hold a Journal quantity (e.g. ``<Quantity>_<time>``): the Journal is the one place
+    for such values. Nothing is changed here; the person says which date each column belongs to (``migrate_columns``)."""
+    try:
+        cols, rows = read_animals(p.folder / ANIMALS_FILE)
+    except OSError:
+        return []
+    out = []
+    for c in cols:
+        key = slug(c)
+        for q in load_quantities(p):
+            names = {q["key"], slug(q.get("name", ""))} - {""}
+            hit = next((n for n in names if key == n or key.startswith(n + "_")), None)
+            if hit is None:
+                continue
+            filled = sum(1 for r in included(rows) if _num(r.get(c)) is not None)
+            if filled:
+                out.append({"column": c, "quantity": q["key"], "quantity_name": q.get("name", q["key"]),
+                            "label": key[len(hit):].strip("_"), "filled": filled})
+            break
+    return out
+
+
+def migrate_columns(p: Project, items: list[dict[str, str]], recorder: str = "") -> dict[str, Any]:
+    """Copy the values of animal-table columns into the Journal, each column on the date given for it.
+
+    Never overwrites a Journal value that already exists for that date, animal and quantity (counted as ``kept``); the
+    animal table is left as it is, so nothing is lost; the columns can be deleted by hand afterwards.
+    """
+    cols, rows = read_animals(p.folder / ANIMALS_FILE)
+    qs = {q["key"]: q for q in load_quantities(p)}
+    known = {c["column"]: c for c in migratable_columns(p)}
+    entries = read_entries(p)
+    index = {(r["Datum"], r["Egyed_ID"], r["Mennyiseg"]): r for r in entries}
+    now = dt.datetime.now().isoformat(timespec="seconds")
+    written = kept = 0
+    for it in items:
+        col, qkey = it.get("column", ""), it.get("quantity", "")
+        if col not in cols or col not in known:
+            raise ValueError(f"Ez az oszlop nem mennyiség a Naplóban: {col}")
+        if qkey not in qs:
+            raise ValueError(f"Ismeretlen mennyiség: {qkey}")
+        date = check_date(it.get("date", ""))
+        for r in included(rows):
+            animal, v = r.get("Egyed_ID", "").strip(), _num(r.get(col))
+            if not animal or v is None:
+                continue
+            k = (date, animal, qkey)
+            if k in index:
+                kept += 1
+                continue
+            index[k] = {"Datum": date, "Egyed_ID": animal, "Mennyiseg": qkey, "Ertek": f"{v:g}",
+                        "Mertekegyseg": qs[qkey]["unit"], "Rogzitette": recorder[:40], "Rogzitve": now}
+            written += 1
+    if written:
+        _write_entries(p, list(index.values()))
+    return {"written": written, "kept": kept}
+
+
 def flags(q: dict[str, Any], value: Optional[float], prev: Optional[float]) -> list[str]:
     out = []
     if value is None:

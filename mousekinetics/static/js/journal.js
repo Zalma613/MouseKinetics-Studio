@@ -20,8 +20,64 @@ async function loadJournal() {
     fillSelect($("selJrSeries"), jr.q.map((q) => ({ value: q.key, label: q.unit ? `${q.name} (${q.unit})` : q.name })));
     await loadJrDay();
     loadJrSeries();
+    await loadJrMigrate();
   } catch (err) {
     setStatus("stJrDay", err.message, "error");
+  }
+}
+
+/* Animal-table columns that hold a Journal measure: the person says which day each belongs to, sees how many values
+ * would move, and confirms; only then anything is written (and nothing existing is overwritten). */
+async function loadJrMigrate() {
+  let cols = [];
+  try {
+    cols = (await (await api("/api/journal/migrate-preview")).json()).columns || [];
+  } catch (_) { /* no preview: the card stays hidden */ }
+  renderJrMigrate(cols);
+}
+
+function renderJrMigrate(cols) {
+  $("jrMigrate").classList.toggle("hidden", !cols.length);
+  const body = $("tblJrMigrate").tBodies[0];
+  body.textContent = "";
+  for (const c of cols) {
+    const tr = el("tr");
+    const date = el("input", { type: "date" });
+    date.setAttribute("aria-label", `${c.column}: a mérés napja`);
+    date.dataset.column = c.column;
+    date.dataset.quantity = c.quantity;
+    date.addEventListener("input", updateJrMigrateButton);
+    tr.append(el("td", { className: "mono", textContent: c.column }), el("td", { textContent: c.quantity_name }),
+      el("td", { textContent: String(c.filled) }));
+    const td = el("td");
+    td.appendChild(date);
+    tr.appendChild(td);
+    body.appendChild(tr);
+  }
+  updateJrMigrateButton();
+}
+
+function jrMigrateItems() {
+  return [...$("tblJrMigrate").querySelectorAll("input[type=date]")].filter((i) => i.value)
+    .map((i) => ({ column: i.dataset.column, quantity: i.dataset.quantity, date: i.value }));
+}
+
+function updateJrMigrateButton() {
+  const n = jrMigrateItems().length;
+  $("btnJrMigrate").disabled = n === 0;
+  setStatus("stJrMigrate", n ? `${n} oszlop kerül át a megadott napokra.` : "Add meg legalább egy oszlop napját.", "");
+}
+
+async function runJrMigrate() {
+  const items = jrMigrateItems();
+  if (!items.length) return;
+  if (!(await confirmDialog(`${items.length} oszlop értékei a Naplóba kerülnek, a megadott napokra. Az állattábla nem változik, és a Napló meglévő értékét nem írja felül. Folytassam?`, { ok: "Átvitel" }))) return;
+  try {
+    const r = await (await api("/api/journal/migrate", { method: "POST", body: JSON.stringify({ items, recorder: $("inpJrRecorder").value.trim() }) })).json();
+    await loadJournal();
+    setStatus("stJrMigrate", `${r.written} érték átkerült, ${r.kept} már a Naplóban volt (az maradt).`, "ok");
+  } catch (err) {
+    setStatus("stJrMigrate", err.message, "error");
   }
 }
 
@@ -346,6 +402,7 @@ async function saveJrQuick() {
 }
 
 function bindJournal() {
+  $("btnJrMigrate").addEventListener("click", runJrMigrate);
   $("inpJrSay").addEventListener("input", understandJrSay);
   $("selJrQAnimal").addEventListener("change", updateJrQuickNotes);
   $("btnJrQSave").addEventListener("click", saveJrQuick);
