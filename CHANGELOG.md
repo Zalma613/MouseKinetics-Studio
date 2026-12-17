@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.80
+- **A trial number is no longer taken for an animal (`modules/analysis/identify.py`, `inventory.py`, Analysis page)**: with animals numbered `1…20` next to ones like `D9`, a name such as `D9_1` fitted two animals and nothing was chosen. A name of the form `<ID>_<number>` now gives the animal and, from the number, the trial
+- **File name pattern per source folder**: each source folder on the Analysis page can have a pattern (for example `{animal}_{trial}`) that is tried first on its files
+- **Test and session suggestions from the folder name and the file date**: when the file name gives no test or session, a test named in the folder name and the session whose date is nearest to the file's date (within three days) are suggested; everything stays a suggestion that has to be confirmed
+
 ## v1.10.79
 - **Older loose name matches need confirming again (`inventory.py`, `api/videos.py`)**: videos that earlier versions "recognised" from the file name alone (no per-field source, never confirmed) stayed identified without any question, so a wrong match could be analysed under the wrong animal. When a project is opened, these entries are changed once into suggestions (*Suggested*, to be confirmed on the Analysis page); identifications from a QR card, entered by hand or confirmed stay as they are. The change is written to the audit log (`azonositas_migracio`). Confirming a suggestion now marks all its fields as confirmed
 
