@@ -106,10 +106,25 @@ def _subject_dirs(d: Path) -> set[str]:
         return set()
 
 
-def write_sources(out: Path, videos: list[dict[str, Any]], scoring: Optional[dict[str, float]] = None) -> None:
+def _touched_since(d: Path, since: float) -> bool:
+    """Did the analysis write into this result folder at or after ``since`` (an epoch second)?"""
+    try:
+        newest = d.stat().st_mtime
+        for x in d.iterdir():
+            if x.name != SOURCE_FILE and x.is_file():
+                newest = max(newest, x.stat().st_mtime)
+    except OSError:
+        return False
+    return newest >= since - 1.0
+
+
+def write_sources(out: Path, videos: list[dict[str, Any]], scoring: Optional[dict[str, float]] = None,
+                  since: Optional[float] = None) -> None:
     """Write ``forras.json`` into the result folder of each analysed video (path, size, mtime, fingerprint).
 
     ``scoring`` (hot plate runs) adds the ``cutoff_sec`` and ``score_cap_sec`` the run was scored with.
+    With ``since`` (the run's start) only folders the run actually wrote into get a record: the engine goes on when one
+    video fails, and an older result in the same slot must not be tied to the new video.
     """
     for v in videos:
         try:
@@ -122,7 +137,7 @@ def write_sources(out: Path, videos: list[dict[str, Any]], scoring: Optional[dic
         stem = staged_stem(v["animal"], int(v.get("trial", 1)))
         for suf in SUBJECT_SUFFIXES:
             d = out / f"Egyed_{stem}{suf}"
-            if d.is_dir():
+            if d.is_dir() and (since is None or _touched_since(d, since)):
                 try:
                     atomic_write_text(d / SOURCE_FILE, json.dumps(info, ensure_ascii=False, indent=2))
                 except OSError:

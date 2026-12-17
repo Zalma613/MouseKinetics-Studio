@@ -2,8 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.73
+## v1.10.74
 - **Primary analysis: mixed model per measure (`stats/factorial.py`, `/api/stats/model`, Statistics page)**: a new *Primary analysis: mixed model* block under the changes table fits, for every measure, `value ~ time × grouping (× a second factor)` with the animal as a random effect, and lists a Wald test for every term (time, factors, their interactions) with p and the q corrected over all measures (Benjamini-Hochberg). The grouping and an optional second factor are chosen from the animal table's columns (for example a treatment and a dose), so a factorial design is no longer read as many independent groups; the per-group paired tests above stay as exploratory. It needs the optional `statsmodels` package; without it the block says so
+
+## v1.10.73
+- **A failed video no longer inherits the source record of an older result (`inventory.py`, `jobs.py`)**: the engine goes on when one video of a batch fails, so the batch still ends well. The source record (`forras.json`) was written for every video of the batch, so an older result left in the same slot got the new video's fingerprint and showed as *Analysed*, the very mistake v1.10.54 was made to catch. Now a record is written only into result folders the run wrote into; the others keep their old record and show *Result of another video*
 
 ## v1.10.72
 - **Ladder detector validation report (`review/validation.py`, `/api/review/validation`, Statistics quality check)**: the manual scoring on the Review page (confirmed, rejected and added events, with blind mode kept apart) is now compared with the automatic detector per session and per group: sensitivity, precision, F1, Cohen's kappa and the ratio of manual to automatic event counts (`/api/review/validation.csv` gives the table). Only recordings whose events are all decided count. A new *Ladder detector validation* line in the Statistics quality check warns while nothing has been scored by hand, while a session has under 10 % of its recordings scored, when the detector finds under 80 % of the events of a session, or when sessions differ by more than 15 points, because then the fault counts of different sessions cannot be compared
