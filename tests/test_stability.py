@@ -138,3 +138,24 @@ class TestProjectCardCounts(unittest.TestCase):
             (root / "felvetelek" / "b.mov").write_bytes(b"x")
             (root / "c.mp4").write_bytes(b"x")
             self.assertEqual(proj._count_videos(root), 3)
+
+
+class TestScanRoots(unittest.TestCase):
+    def test_default_roots_ignore_the_working_directory_and_system_folders(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d).resolve()
+            (home / "Documents").mkdir()
+            cwd = Path(d).resolve() / "elsewhere"
+            cwd.mkdir()
+            old = os.getcwd()
+            os.chdir(cwd)
+            try:
+                with mock.patch.object(Path, "home", return_value=home):
+                    roots = proj_mod._default_scan_roots()
+            finally:
+                os.chdir(old)
+            self.assertEqual(roots, [home / "Documents"])
+        self.assertTrue(proj_mod._is_system_path(Path("/"), Path("/home/u")))
+        self.assertTrue(proj_mod._is_system_path(Path("/private/tmp/x"), Path("/Users/u")))
+        self.assertTrue(proj_mod._is_system_path(Path("/Volumes/Disk"), Path("/Users/u")))
+        self.assertFalse(proj_mod._is_system_path(Path("/Users/u/Documents"), Path("/Users/u")))
