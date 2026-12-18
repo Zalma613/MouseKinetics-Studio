@@ -999,7 +999,7 @@ function renderThreshold(d) {
   const units = Object.entries(d.units || {});
   if (!units.length) {
     const tr = el("tr");
-    tr.appendChild(el("td", { colSpan: 5, textContent: "Még nincs átnézett mancshiba testhelyzet-adattal." }));
+    tr.appendChild(el("td", { colSpan: 7, textContent: "Még nincs átnézett mancshiba testhelyzet-adattal." }));
     tb.appendChild(tr);
   }
   for (const [unit, r] of units) {
@@ -1008,9 +1008,14 @@ function renderThreshold(d) {
     const sug = r.suggested != null
       ? `${r.suggested} ${unit}${thrRateText(r.suggested_rates)}`
       : `Kevés adat (legalább ${d.min_each} megerősített és ${d.min_each} elvetett kell)`;
-    for (const t of [unit, r.real, r.rejected, cur, sug]) tr.appendChild(el("td", { textContent: String(t) }));
+    const cvTxt = r.cv ? `${Math.round(r.cv.sensitivity * 100)}% / ${Math.round(r.cv.specificity * 100)}% (${r.cv.animals} állat, ${r.cv.folds} részre osztva)` : (r.suggested != null ? "kevés állat a keresztvalidációhoz" : "–");
+    const val = r.validation;
+    const vr = val && val.rates ? val.rates.suggested || val.rates.in_use : null;
+    const valTxt = vr ? `precizitás ${pctTxt(vr.precision)}, recall ${pctTxt(vr.recall)} (${val.recordings} felvétel)` : "nincs pontozott minta";
+    for (const t of [unit, r.real, r.rejected, cur, sug, cvTxt, valTxt]) tr.appendChild(el("td", { textContent: String(t) }));
     tb.appendChild(tr);
   }
+  $("thrScope").textContent = `A javaslat csak a hangoló részből készül (${d.tuning_recordings} felvétel; a validációs minta ${d.validation_left_out} felvétele kimarad).`;
   $("btnThrApply").disabled = !units.some(([, r]) => r.suggested != null && r.suggested !== r.in_use);
 }
 
