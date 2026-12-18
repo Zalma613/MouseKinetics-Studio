@@ -412,7 +412,7 @@ class JobRunner:
             return []
         try:
             diff = rerun_diff.compare(job.before, rerun_diff.snapshot(job.out_dir))
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - the comparison is a courtesy, never a reason to fail the job
             return []
         if diff:
             job.log.append("Eltérések az előző futáshoz képest:")

@@ -184,7 +184,8 @@ class CameraSource:
             while not self._stop_evt.is_set():
                 try:
                     ok, frame = cap.read()
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001 - a failed read is retried; the camera check reports one that stays dead
+                    log.debug("camera read failed in the first-frame check", exc_info=True)
                     time.sleep(0.02)
                     continue
                 if ok and frame is not None:
@@ -355,7 +356,8 @@ def _probe_camera_index(i: int) -> Optional[dict[str, Any]]:
             "max_fps": round(max_fps, 1),
             "thumb": _thumb_data_url(frame),
         }
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - the probe answers "no camera" (None), the caller shows that
+        log.debug("camera probe failed", exc_info=True)
         return None
     finally:
         try:
@@ -592,7 +594,8 @@ class Recorder:
         while not self._stop_evt.is_set():
             try:
                 ok, frame = self.source.read() if self.source else (False, None)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 - a failed read counts as no frame
+                log.debug("camera read failed in the capture loop", exc_info=True)
                 ok, frame = False, None
             if not ok or frame is None:
                 time.sleep(0.01)
@@ -620,7 +623,8 @@ class Recorder:
                         if a.t_first is None:
                             a.t_first = now
                         a.t_last = now
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001 - the recording is ended and labelled "írási hiba"
+                        log.warning("writing a frame failed, the recording is ended", exc_info=True)
                         self._finish("írási hiba")
                         continue
                     if a.rec.seconds >= self.settings.max_seconds:
@@ -813,7 +817,8 @@ class Recorder:
             if msg:
                 with self.lock:
                     self.last_auto_job = str(msg)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - shown to the user as the auto-analysis message
+            log.warning("starting the analysis after the recording failed", exc_info=True)
             with self.lock:
                 self.last_auto_job = f"error: {exc}"
 
