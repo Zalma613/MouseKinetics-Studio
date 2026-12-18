@@ -9,6 +9,11 @@ Feature-level summary of each release. Experimental data, recordings and results
 - **Hot plate in the sample**: the scorer times the latency by hand (stopwatch) without seeing the engine's; the report gives the Bland–Altman bias and 95 % limits of agreement
 - **The report is frozen with the engine version**: every statistics run saves `statisztika/validacio_riport.json` and an audit entry that name the engine and program version the figures belong to
 
+## v1.10.88
+- **Steps and fault rate per step (new `modules/review/steps.py`)**: the ladder results counted paw dips only, so a slower animal that took more steps could "earn" more faults. From the pose track (needs a millimetre calibration) the program now finds where each paw stands, counts a step between two successive stances of one paw and marks a step faulty when a fault of the same limb (confirmed or not rejected in the Review, plus added ones) falls in it. New run columns `Lepesek_Db`, `Hibas_Lepes_Db` and `Hibaarany_pct` (faulty steps / steps) are available in the statistics explorer, the model runs and the export; the per-limb values and one row per step are written to `egyed_<id>_lepesek.csv` at every statistics run
+- The stance and step thresholds are first values (paw moves at most 2.2 mm per 1/60 s, at most 6 mm above the rung line, at least 40 ms; a step advances 12 to 110 mm) and are meant to be tuned on the validation set
+- Not yet: the fault rate is not yet the primary ladder measure of the engine's statistics (that file is being reworked separately)
+
 ## v1.10.87
 - **A fore paw and a hind paw that slip at the same rung are two faults (engine MouseAnalyzer v1.6.18)**: the analysis merged dip detections that were close in time or place into one event, so the hind paw stepping where the fore paw had been counted as one fault. Detections now merge only within the same limb (static and moving camera). Results of earlier analyses are unchanged until the videos are analysed again; fault counts can go up where both paws slipped
 

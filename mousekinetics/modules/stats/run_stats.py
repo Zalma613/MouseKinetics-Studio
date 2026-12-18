@@ -168,6 +168,13 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
                         kin = kinematics.summarize_subject(folder, pdata, cal, review.load_events(folder))
                         overall_kin = kin.get("overall") or {}
                         by_run_kin = kin.get("by_run") or {}
+                        if kin.get("step_rows"):  # one row per step, for the record (regenerated at every run)
+                            from mousekinetics.modules.review import steps  # noqa: PLC0415
+
+                            try:
+                                steps.write_csv(folder / f"egyed_{review.subject_stem(folder)}{steps.STANCE_FILE_SUFFIX}", kin["step_rows"])
+                            except OSError:
+                                pass
                 cols, rows = read_rows(meas[0])
                 run_cols = run_cols or cols + ["Atnezve"]
                 for pc in pose_col_names:
