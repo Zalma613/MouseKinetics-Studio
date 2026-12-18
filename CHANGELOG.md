@@ -3,7 +3,7 @@
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
 ## v1.10.93
-- Bundled engine: MouseAnalyzer v1.6.19. Ladder detection size, standstill and merge-distance thresholds follow each video's own px/cm (unchanged at about 20 px/cm).
+- Bundled engine: MouseAnalyzer v1.6.24 (includes v1.6.19: ladder detection size, standstill and merge-distance thresholds follow each video's own px/cm (unchanged at about 20 px/cm)). 
 
 ## v1.10.92
 - **Fewer silent failures in the modules**: when the position-in-mm alignment of a ladder run cannot be written, when its START/GOAL/fault anchors cannot be read, or when the deinterlace check fails (an interlaced video then keeps its comb artefacts), the run log now carries a warning with the reason instead of nothing. Recorder camera and write errors leave a log trace too
