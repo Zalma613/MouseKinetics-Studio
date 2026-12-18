@@ -37,6 +37,8 @@ LADDER_POSE_METRICS: list[tuple[str, str, str, str]] = [
     ("Lepesek_Db", "Steps counted", "", "none"),
     ("Hibas_Lepes_Db", "Faulty steps", "", "none"),
     ("Hibaarany_pct", "Fault rate (faulty steps)", "%", "none"),
+    ("Lepes_Pont_Atlag", "Mean step score (Metz-Whishaw style, 6 = correct)", "", "none"),
+    ("Lepes_Pont_Helyes_pct", "Correctly placed steps", "%", "none"),
 ]
 
 HOTPAD_POSE_METRICS: list[tuple[str, str, str, str]] = [
@@ -405,6 +407,7 @@ def step_metrics(
     if indices:
         t_lo, t_hi = float(frames[indices[0]][0]), float(frames[indices[-1]][0])
         st.mark_faults(by_limb, [(t, c) for t, c in faults if t_lo - 0.1 <= t <= t_hi + 0.1])
+    st.score_steps(by_limb)
     if rows is not None:
         for code, steps_l in by_limb.items():
             for s_ in steps_l:

@@ -32,6 +32,14 @@ MAX_ADVANCE_MM = 110.0
 # A fault belongs to a step when it lies between its first stance's start and its second stance's end, plus this margin.
 FAULT_MARGIN_S = 0.12
 
+# Metz-Whishaw-style score of one step. Only what a single (top or oblique) camera can tell is scored:
+# 6 correct placement, 4 correction (the paw touched down, was drawn back and placed again), 2 slight slip,
+# 1 deep slip. The categories that need the body height (0 total miss) or the rung identity (3 replacement,
+# 5 partial placement) are not scored. DEEP_SLIP_MM is a provisional value: tune it on the validation sample
+# (3.1) before relying on the scores.
+DEEP_SLIP_MM = 12.0
+SCORE_LABELS = {6: "helyes letétel", 4: "korrekció", 2: "enyhe megcsúszás", 1: "mély csúszás"}
+
 
 @dataclass
 class Stance:
@@ -85,13 +93,33 @@ def build_steps(
     """Steps between successive stances of one limb. ``direction``: +1 when the animal moves towards larger x."""
     steps: list[dict[str, Any]] = []
     sign = 1.0 if direction >= 0 else -1.0
+    replaced = 0
     for a, b in zip(stances, stances[1:], strict=False):
         adv = (b.x_mm - a.x_mm) * sign
         if min_advance_mm <= adv <= max_advance_mm:
             steps.append({"t0": a.t0, "t1": b.t1, "from_mm": a.x_mm, "to_mm": b.x_mm,
                           "advance_mm": adv, "depth_mm": max([d for d in (a.depth_mm, b.depth_mm) if d is not None], default=None),
-                          "faulty": False})
+                          "faulty": False, "replaced": replaced})
+            replaced = 0
+        elif abs(adv) < min_advance_mm:
+            replaced += 1  # put down again at the same place: the previous placement was corrected
     return steps
+
+
+def score_step(step: dict[str, Any], deep_mm: float = DEEP_SLIP_MM) -> int:
+    """Score of one step (see ``SCORE_LABELS``); faults decide first, then a re-placement."""
+    depth = step.get("depth_mm")
+    if step.get("faulty"):
+        return 1 if (depth is not None and depth >= deep_mm) else 2
+    if step.get("replaced"):
+        return 4
+    return 6
+
+
+def score_steps(steps_by_limb: dict[str, list[dict[str, Any]]], deep_mm: float = DEEP_SLIP_MM) -> None:
+    for pool in steps_by_limb.values():
+        for s in pool:
+            s["score"] = score_step(s, deep_mm)
 
 
 def mark_faults(
@@ -138,6 +166,9 @@ def summarize(steps_by_limb: dict[str, list[dict[str, Any]]]) -> dict[str, Optio
         out[f"Hibaarany_pct_{key}"] = rate_pct(n, f)
         tot += n
         bad += f
+    scores = [s["score"] for pool in steps_by_limb.values() for s in pool if "score" in s]
+    out["Lepes_Pont_Atlag"] = round(sum(scores) / len(scores), 2) if scores else None
+    out["Lepes_Pont_Helyes_pct"] = round(100.0 * sum(1 for x in scores if x == 6) / len(scores), 1) if scores else None
     out["Lepesek_Db"] = float(tot)
     out["Hibas_Lepes_Db"] = float(bad)
     out["Hibaarany_pct"] = rate_pct(tot, bad)
@@ -146,11 +177,11 @@ def summarize(steps_by_limb: dict[str, list[dict[str, Any]]]) -> dict[str, Optio
 
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     """``egyed_<id>_lepesek.csv``: one row per step."""
-    cols = ["Futas", "Vegtag", "Kezdet_mp", "Veg_mp", "Honnan_mm", "Hova_mm", "Elorehaladas_mm", "Melyseg_mm", "Hiba"]
+    cols = ["Futas", "Vegtag", "Kezdet_mp", "Veg_mp", "Honnan_mm", "Hova_mm", "Elorehaladas_mm", "Melyseg_mm", "Hiba", "Pont", "Pont_neve"]
     with path.open("w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow(cols)
         for r in rows:
             w.writerow([r["run"], r["limb"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", f"{r['from_mm']:.1f}", f"{r['to_mm']:.1f}",
                         f"{r['advance_mm']:.1f}", "" if r["depth_mm"] is None else f"{r['depth_mm']:.1f}",
-                        "igen" if r["faulty"] else "nem"])
+                        "igen" if r["faulty"] else "nem", r.get("score", ""), SCORE_LABELS.get(r.get("score"), "")])

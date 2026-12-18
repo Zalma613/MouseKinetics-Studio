@@ -30,6 +30,8 @@ LADDER_LABELS_HU: dict[str, str] = {
     "Lepesek_Db": "Póz: lépések száma",
     "Hibas_Lepes_Db": "Póz: hibás lépések",
     "Hibaarany_pct": "Póz: hibaarány (hibás lépések)",
+    "Lepes_Pont_Atlag": "Póz: lépéspont átlaga (6 = helyes)",
+    "Lepes_Pont_Helyes_pct": "Póz: helyesen letett lépések",
 }
 
 HOTPAD_LABELS_HU: dict[str, str] = {
