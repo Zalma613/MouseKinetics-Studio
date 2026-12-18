@@ -27,6 +27,9 @@ LADDER_LABELS_HU: dict[str, str] = {
     "Lepeshossz_mm": "Póz: átlagos lépéshossz",
     "Lepesfrekvencia_Hz": "Póz: lépésfrekvencia",
     "Poz_Sebesseg_cm_mp": "Póz: sebesség",
+    "Lepesek_Db": "Póz: lépések száma",
+    "Hibas_Lepes_Db": "Póz: hibás lépések",
+    "Hibaarany_pct": "Póz: hibaarány (hibás lépések)",
 }
 
 HOTPAD_LABELS_HU: dict[str, str] = {

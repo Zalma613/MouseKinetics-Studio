@@ -2,10 +2,15 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.88
+## v1.10.89
 - **Pinned analysis environment**: `requirements/elemzes-macos-arm64.txt`, `elemzes-windows.txt` and `elemzes-linux-cpu.txt` list the exact version of every analysis package (the same torch and ultralytics on every platform). The one-click install in the Analysis step uses the pinned list on macOS (Apple silicon) and Windows. `tools/lock_requirements.py` rewrites them (a test fails when `requirements-elemzes.txt` changed without it)
 - **The analysis record says what it ran on**: SHA-256 of every model file, the exact torch / torchvision / ultralytics / OpenCV / NumPy versions, the GPU or Apple Metal, and whether the run was deterministic, in `_jegyzokonyv_*.json` and in the log
 - **Deterministic analysis** (on by default, `deterministic_analysis` in the settings): the engine scripts run with fixed seeds, a fixed hash seed and deterministic PyTorch algorithms, so the same video gives the same events
+
+## v1.10.88
+- **Steps and fault rate per step (new `modules/review/steps.py`)**: the ladder results counted paw dips only, so a slower animal that took more steps could "earn" more faults. From the pose track (needs a millimetre calibration) the program now finds where each paw stands, counts a step between two successive stances of one paw and marks a step faulty when a fault of the same limb (confirmed or not rejected in the Review, plus added ones) falls in it. New run columns `Lepesek_Db`, `Hibas_Lepes_Db` and `Hibaarany_pct` (faulty steps / steps) are available in the statistics explorer, the model runs and the export; the per-limb values and one row per step are written to `egyed_<id>_lepesek.csv` at every statistics run
+- The stance and step thresholds are first values (paw moves at most 2.2 mm per 1/60 s, at most 6 mm above the rung line, at least 40 ms; a step advances 12 to 110 mm) and are meant to be tuned on the validation set
+- Not yet: the fault rate is not yet the primary ladder measure of the engine's statistics (that file is being reworked separately)
 
 ## v1.10.87
 - **A fore paw and a hind paw that slip at the same rung are two faults (engine MouseAnalyzer v1.6.18)**: the analysis merged dip detections that were close in time or place into one event, so the hind paw stepping where the fore paw had been counted as one fault. Detections now merge only within the same limb (static and moving camera). Results of earlier analyses are unchanged until the videos are analysed again; fault counts can go up where both paws slipped

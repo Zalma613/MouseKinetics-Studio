@@ -1,0 +1,156 @@
+"""Step counting for the horizontal ladder: faults per step, not only faults per run.
+
+The engine counts paw dips below the rung line but not the steps. A slower animal that takes more steps then "earns"
+more faults, so the plain fault count depends on the length of the run and on the step count as well. From the pose
+track (fore and hind paw in ladder millimetres) this module finds where each paw stands (a *stance*), takes two
+successive stances of one paw as a *step* and marks a step *faulty* when a fault of the same limb (confirmed or not
+rejected) falls in it. The result is a fault rate, ``faulty steps / steps``, per limb and overall.
+
+Everything is in physical units, so it needs a mm calibration; without one no step is counted.
+The thresholds are first values: tune them on the validation set (never on the data that is analysed afterwards).
+"""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+LIMBS = (("FOREPAW", "Mellső"), ("HINDPAW", "Hátsó"))
+STANCE_FILE_SUFFIX = "_lepesek.csv"
+
+# A paw is "down" when, on the 60 Hz grid, it moves at most STANCE_MAX_STEP_MM per sample and is not lifted more than
+# STANCE_MAX_LIFT_MM above the rung line, for at least STANCE_MIN_S.
+HZ = 60.0
+STANCE_MAX_STEP_MM = 2.2
+STANCE_MAX_LIFT_MM = 6.0
+STANCE_MIN_S = 0.04
+# Two successive stances of one paw make a step when the paw advanced between MIN and MAX mm in the travel direction.
+MIN_ADVANCE_MM = 12.0
+MAX_ADVANCE_MM = 110.0
+# A fault belongs to a step when it lies between its first stance's start and its second stance's end, plus this margin.
+FAULT_MARGIN_S = 0.12
+
+
+@dataclass
+class Stance:
+    t0: float
+    t1: float
+    x_mm: float
+    depth_mm: Optional[float]
+
+
+def detect_stances(
+    samples: list[tuple[float, float, Optional[float]]],
+    max_step_mm: float = STANCE_MAX_STEP_MM,
+    max_lift_mm: float = STANCE_MAX_LIFT_MM,
+    min_s: float = STANCE_MIN_S,
+    hz: float = HZ,
+) -> list[Stance]:
+    """Stances in one continuous, evenly sampled ``[(t, x_mm, depth_mm or None)]`` segment.
+
+    ``depth_mm`` is the depth below the rung line (positive = lower); a paw lifted higher than ``max_lift_mm`` above it
+    is in the swing phase even when it happens to move slowly. ``None`` means the height is unknown: not checked."""
+    out: list[Stance] = []
+    cur: list[tuple[float, float, Optional[float]]] = []
+
+    def close() -> None:
+        if len(cur) >= 2 and (cur[-1][0] - cur[0][0]) + 1.0 / hz >= min_s - 1e-9:
+            xs = [c[1] for c in cur]
+            ds = [c[2] for c in cur if c[2] is not None]
+            out.append(Stance(cur[0][0], cur[-1][0], sum(xs) / len(xs), max(ds) if ds else None))
+
+    for j in range(1, len(samples)):
+        t, x, d = samples[j]
+        slow = abs(x - samples[j - 1][1]) <= max_step_mm
+        low = d is None or d >= -max_lift_mm
+        if slow and low:
+            if not cur:
+                cur.append(samples[j - 1])
+            cur.append(samples[j])
+        else:
+            close()
+            cur = []
+    close()
+    return out
+
+
+def build_steps(
+    stances: list[Stance],
+    direction: float,
+    min_advance_mm: float = MIN_ADVANCE_MM,
+    max_advance_mm: float = MAX_ADVANCE_MM,
+) -> list[dict[str, Any]]:
+    """Steps between successive stances of one limb. ``direction``: +1 when the animal moves towards larger x."""
+    steps: list[dict[str, Any]] = []
+    sign = 1.0 if direction >= 0 else -1.0
+    for a, b in zip(stances, stances[1:], strict=False):
+        adv = (b.x_mm - a.x_mm) * sign
+        if min_advance_mm <= adv <= max_advance_mm:
+            steps.append({"t0": a.t0, "t1": b.t1, "from_mm": a.x_mm, "to_mm": b.x_mm,
+                          "advance_mm": adv, "depth_mm": max([d for d in (a.depth_mm, b.depth_mm) if d is not None], default=None),
+                          "faulty": False})
+    return steps
+
+
+def mark_faults(
+    steps_by_limb: dict[str, list[dict[str, Any]]],
+    faults: Iterable[tuple[float, str]],
+    margin_s: float = FAULT_MARGIN_S,
+) -> int:
+    """Marks the steps that contain a fault; returns how many faults fell in no step.
+
+    A fault of a known limb (FOREPAW / HINDPAW) is looked for among that limb's steps; any other fault (``PAW``,
+    hand-added) among the steps of both limbs. Every fault marks at most one step, the nearest one."""
+    unassigned = 0
+    for t, code in faults:
+        pools = [steps_by_limb.get(code, [])] if code in steps_by_limb else list(steps_by_limb.values())
+        best: Optional[dict[str, Any]] = None
+        best_gap = 1e9
+        for pool in pools:
+            for s in pool:
+                if s["t0"] - margin_s <= t <= s["t1"] + margin_s:
+                    gap = abs(t - (s["t0"] + s["t1"]) / 2.0)
+                    if gap < best_gap:
+                        best, best_gap = s, gap
+        if best is None:
+            unassigned += 1
+        else:
+            best["faulty"] = True
+    return unassigned
+
+
+def rate_pct(steps: int, faulty: int) -> Optional[float]:
+    return round(100.0 * faulty / steps, 1) if steps > 0 else None
+
+
+def summarize(steps_by_limb: dict[str, list[dict[str, Any]]]) -> dict[str, Optional[float]]:
+    """Counts and the fault rate per limb and overall (column names of the run table)."""
+    out: dict[str, Optional[float]] = {}
+    tot = bad = 0
+    for code, _label in LIMBS:
+        st = steps_by_limb.get(code, [])
+        n, f = len(st), sum(1 for s in st if s["faulty"])
+        key = "Mellso" if code == "FOREPAW" else "Hatso"
+        out[f"Lepesek_Db_{key}"] = float(n)
+        out[f"Hibas_Lepes_Db_{key}"] = float(f)
+        out[f"Hibaarany_pct_{key}"] = rate_pct(n, f)
+        tot += n
+        bad += f
+    out["Lepesek_Db"] = float(tot)
+    out["Hibas_Lepes_Db"] = float(bad)
+    out["Hibaarany_pct"] = rate_pct(tot, bad)
+    return out
+
+
+def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    """``egyed_<id>_lepesek.csv``: one row per step."""
+    cols = ["Futas", "Vegtag", "Kezdet_mp", "Veg_mp", "Honnan_mm", "Hova_mm", "Elorehaladas_mm", "Melyseg_mm", "Hiba"]
+    with path.open("w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.writer(fh, delimiter=";")
+        w.writerow(cols)
+        for r in rows:
+            w.writerow([r["run"], r["limb"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", f"{r['from_mm']:.1f}", f"{r['to_mm']:.1f}",
+                        f"{r['advance_mm']:.1f}", "" if r["depth_mm"] is None else f"{r['depth_mm']:.1f}",
+                        "igen" if r["faulty"] else "nem"])
