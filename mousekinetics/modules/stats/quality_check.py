@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import statistics
 from pathlib import Path
@@ -230,6 +231,53 @@ def _check_calibration(p: Project) -> dict[str, Any]:
     )
 
 
+def _check_fallbacks(subs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Videos the analysis could not calibrate or time properly: it carried on with a stand-in and marked it."""
+    title = "Az elemzés tartalék értékei"
+    sessions: dict[Path, tuple[str, str]] = {}
+    hotpad: list[str] = []
+    for s in subs:
+        folder = Path(s["folder"])
+        sessions[folder.parent] = (s["test"], s["session"])
+        if s.get("kind") == "hotpad":
+            for f in folder.glob("*_hotpad_osszesito.csv"):
+                try:
+                    with f.open(encoding="utf-8-sig", newline="") as fh:
+                        rows = list(csv.DictReader(fh, delimiter=";"))
+                except (OSError, ValueError, csv.Error):
+                    continue
+                for r in rows:
+                    if "30 fps feltételezve" in (r.get("Figyelmeztetes") or ""):
+                        hotpad.append(f"{s['session']} · {s['animal']}: ismeretlen képkockasebesség, 30 fps feltételezve")
+    items: list[str] = list(hotpad)
+    checked = 0
+    for sess_dir, (_, sess) in sorted(sessions.items()):
+        rep = sess_dir / "_kalibracio" / "kalibracio.csv"
+        if not rep.is_file():
+            continue
+        checked += 1
+        try:
+            with rep.open(encoding="utf-8-sig", newline="") as fh:
+                rows = list(csv.DictReader(fh, delimiter=";"))
+        except (OSError, ValueError, csv.Error):
+            continue
+        for r in rows:
+            if (r.get("Visszaeses") or "").strip().lower() != "igen":
+                continue
+            why = []
+            if (r.get("Kalibracio_forras") or "").endswith("fallback"):
+                why.append("az automatikus kalibráció nem sikerült, az első videóé van használva")
+            if r.get("Skala_forras") == "tartalek_40":
+                why.append("a skála nem mérhető, fix 40 px/cm (a cm és cm/s értékek megbízhatatlanok)")
+            if str(r.get("FPS_forras") or "").startswith("default"):
+                why.append("ismeretlen képkockasebesség, alapérték (az idők pontatlanok)")
+            items.append(f"{sess} · {r.get('Video', '')}: " + "; ".join(why))
+    if items:
+        return _pack("fallbacks", "warn", title, f"{len(items)} videó tartalék értékkel készült: a sebesség- és időmutatóik gyanúsak.",
+                     items=items, goto="elemzes")
+    return _pack("fallbacks", "ok", title, f"{checked} kalibrációs jelentésben nincs tartalék érték." if checked else "Nincs tartalék érték jelölve.")
+
+
 def _tukey_high(
     pairs: list[tuple[dict[str, Any], float]],
     min_gap: float,
@@ -396,6 +444,7 @@ def run_quality_check(p: Project, matrix: Optional[dict[str, Any]]) -> dict[str,
         _check_completeness(p, matrix or {}),
         _check_review(p, subs),
         _check_calibration(p),
+        _check_fallbacks(subs),
         _check_outliers(p, subs),
         _check_journal(p),
         _check_validation(p),
