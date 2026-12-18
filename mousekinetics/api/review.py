@@ -65,6 +65,7 @@ class ValidationScore(BaseModel):
     marks: list[AddedEvent] = Field(default_factory=list, max_length=500)
     complete: bool = False  # watched to the end (also when no fault was marked)
     reviewer: str = ""
+    latency_s: Optional[float] = None  # hot plate: the latency timed by hand
 
 
 class FolderOnly(BaseModel):
@@ -243,8 +244,12 @@ class ReviewApi(ApiArea):
         smp = validation_sample.load(p)
         items = []
         for it in (smp or {}).get("items", []):
-            sc = validation_sample.load_score(Path(it["folder"]))
-            items.append({**it, "marks": len(sc["marks"]), "complete": bool(sc["complete"])})
+            scorers = validation_sample.load_scores(Path(it["folder"]))
+            items.append({**it, "kind": it.get("kind", "letra"),
+                          "scorers": [{"name": n, "marks": len(v["marks"]), "complete": v["complete"]} for n, v in sorted(scorers.items())],
+                          "marks": sum(len(v["marks"]) for v in scorers.values()),
+                          "complete": any(v["complete"] for v in scorers.values()),
+                          "complete_count": sum(1 for v in scorers.values() if v["complete"])})
         return {"drawn": bool(smp), "seed": (smp or {}).get("seed"), "share": (smp or {}).get("share"),
                 "when": (smp or {}).get("drawn"), "items": items}
 
@@ -253,16 +258,16 @@ class ReviewApi(ApiArea):
         validation_sample.draw(p, req.share, req.seed, audit.who(req.who))
         return self.validation_sample_get()
 
-    def validation_subject(self, folder: str) -> dict[str, Any]:
+    def validation_subject(self, folder: str, reviewer: str = "") -> dict[str, Any]:
         try:
-            return validation_sample.detail(self.ctx.project(), folder)
+            return validation_sample.detail(self.ctx.project(), folder, reviewer)
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
 
     def validation_score(self, req: ValidationScore) -> dict[str, Any]:
         try:
             return validation_sample.save_score(self.ctx.project(), req.folder, [m.model_dump() for m in req.marks],
-                                                req.complete, audit.who(req.reviewer))
+                                                req.complete, audit.who(req.reviewer), req.latency_s)
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
 
