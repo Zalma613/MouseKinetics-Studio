@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.89
+- Bundled engine: MouseAnalyzer v1.6.19. Ladder detection size, standstill and merge-distance thresholds follow each video's own px/cm (unchanged at about 20 px/cm).
+
 ## v1.10.88
 - **Steps and fault rate per step (new `modules/review/steps.py`)**: the ladder results counted paw dips only, so a slower animal that took more steps could "earn" more faults. From the pose track (needs a millimetre calibration) the program now finds where each paw stands, counts a step between two successive stances of one paw and marks a step faulty when a fault of the same limb (confirmed or not rejected in the Review, plus added ones) falls in it. New run columns `Lepesek_Db`, `Hibas_Lepes_Db` and `Hibaarany_pct` (faulty steps / steps) are available in the statistics explorer, the model runs and the export; the per-limb values and one row per step are written to `egyed_<id>_lepesek.csv` at every statistics run
 - The stance and step thresholds are first values (paw moves at most 2.2 mm per 1/60 s, at most 6 mm above the rung line, at least 40 ms; a step advances 12 to 110 mm) and are meant to be tuned on the validation set

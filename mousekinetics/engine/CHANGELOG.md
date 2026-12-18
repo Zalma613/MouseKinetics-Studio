@@ -2,6 +2,14 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.6.19
+- Statistics: ladder counts (foot faults, nose dips) are modelled with a negative-binomial mixed model (random animal intercept, log link) instead of a square-root-transformed linear model. When the step count is available it is the exposure (`offset = log(steps)`), so the result is about the fault rate per step, not the count per run; without it the count per run is modelled and the method text says so. Poisson and logit-binomial families are available for other count metrics
+- Every count comparison reports an effect size with a 95% confidence interval (ratio of the rate ratios, last vs first time point) next to p and q; an optional `bootstrap` setting in a comparison replaces the asymptotic p by a parametric-bootstrap p for small groups
+- If the count model cannot be fitted the comparison falls back to the earlier linear model and says so in `modell_megjegyzes`
+
+## v1.6.19
+- Ladder detection thresholds are physical sizes: the mouse-size limits (mask area, maximum width), the standstill speed, the minimum distance between two dips and the quality filter's search windows are converted with each video's own px/cm (`px_scale`, reference 20 px/cm, limited to 0.25 ... 4). At the usual set-up (about 20 px/cm) nothing changes; a video filmed closer, farther or at another resolution no longer detects differently because of that. The grey-level thresholds and the moving-camera detection still use pixels
+
 ## v1.6.18
 - Ladder: a fore paw and a hind paw that slip at the same rung are two faults. Dip detections are merged into one event only when they belong to the same limb (static and moving camera); before, the hind paw stepping where the fore paw had been was counted as the same event and the higher-scoring one was kept. The time and distance windows of the merge are unchanged (they move to millimetres with the other thresholds)
 
