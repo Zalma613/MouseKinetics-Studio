@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.92
+- **Fewer silent failures in the modules**: when the position-in-mm alignment of a ladder run cannot be written, when its START/GOAL/fault anchors cannot be read, or when the deinterlace check fails (an interlaced video then keeps its comb artefacts), the run log now carries a warning with the reason instead of nothing. Recorder camera and write errors leave a log trace too
+- A test now fails when a broad `except Exception` in the modules has neither a stated reason nor a log call, so a new silent fallback cannot slip in
+
 ## v1.10.91
 - **Pinned analysis environment**: `requirements/elemzes-macos-arm64.txt`, `elemzes-windows.txt` and `elemzes-linux-cpu.txt` list the exact version of every analysis package (the same torch and ultralytics on every platform). The one-click install in the Analysis step uses the pinned list on macOS (Apple silicon) and Windows. `tools/lock_requirements.py` rewrites them (a test fails when `requirements-elemzes.txt` changed without it)
 - **The analysis record says what it ran on**: SHA-256 of every model file, the exact torch / torchvision / ultralytics / OpenCV / NumPy versions, the GPU or Apple Metal, and whether the run was deterministic, in `_jegyzokonyv_*.json` and in the log
