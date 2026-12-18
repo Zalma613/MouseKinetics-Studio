@@ -34,6 +34,9 @@ LADDER_POSE_METRICS: list[tuple[str, str, str, str]] = [
     ("Lepeshossz_mm", "Mean stride length", "mm", "none"),
     ("Lepesfrekvencia_Hz", "Step cadence", "Hz", "none"),
     ("Poz_Sebesseg_cm_mp", "Pose-based mean speed", "cm/s", "none"),
+    ("Lepesek_Db", "Steps counted", "", "none"),
+    ("Hibas_Lepes_Db", "Faulty steps", "", "none"),
+    ("Hibaarany_pct", "Fault rate (faulty steps)", "%", "none"),
 ]
 
 HOTPAD_POSE_METRICS: list[tuple[str, str, str, str]] = [
@@ -364,6 +367,51 @@ def analyze_ladder_pose(
     return {"unit": unit, "threshold": thresh, "series": series, "suspects": suspects}
 
 
+def step_metrics(
+    frames: list[list[Any]],
+    indices: list[int],
+    cal: Optional[dict[str, Any]],
+    fw: int,
+    faults: list[tuple[float, str]],
+    run: int = 0,
+    rows: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Optional[float]]:
+    """Steps, faulty steps and the fault rate (``steps.py``) of the frames ``indices``; ``rows`` collects one dict per step."""
+    from . import steps as st  # noqa: PLC0415
+
+    by_limb: dict[str, list[dict[str, Any]]] = {}
+    for code, _label in st.LIMBS:
+        k = 3 if code == "FOREPAW" else 6
+        xs: list[tuple[float, float]] = []
+        ds: list[tuple[float, float]] = []
+        for i in indices:
+            f = frames[i]
+            pt = _pt(f, k, measured_only=True)
+            if pt is None:
+                continue
+            pr = project_point(pt[0], pt[1], i, cal, fw, float(f[0]))
+            if pr is not None:
+                xs.append((float(f[0]), pr[0]))
+                ds.append((float(f[0]), pr[1]))
+        steps_l: list[dict[str, Any]] = []
+        if len(xs) >= 4:
+            direction = 1.0 if xs[-1][1] >= xs[0][1] else -1.0
+            seg_x = _resample(xs)
+            seg_d = _resample(ds)
+            for sx, sd in zip(seg_x, seg_d, strict=True):
+                samples = [(t, x, d) for (t, x), (_, d) in zip(sx, sd, strict=True)]
+                steps_l += st.build_steps(st.detect_stances(samples), direction)
+        by_limb[code] = steps_l
+    if indices:
+        t_lo, t_hi = float(frames[indices[0]][0]), float(frames[indices[-1]][0])
+        st.mark_faults(by_limb, [(t, c) for t, c in faults if t_lo - 0.1 <= t <= t_hi + 0.1])
+    if rows is not None:
+        for code, steps_l in by_limb.items():
+            for s_ in steps_l:
+                rows.append({"run": run, "limb": code, **s_})
+    return st.summarize(by_limb)
+
+
 def _ladder_run_metrics(
     frames: list[list[Any]],
     indices: list[int],
@@ -371,6 +419,9 @@ def _ladder_run_metrics(
     fw: int,
     base_y: float,
     has_mm: bool,
+    faults: Optional[list[tuple[float, str]]] = None,
+    step_rows: Optional[list[dict[str, Any]]] = None,
+    run: int = 0,
 ) -> dict[str, Optional[float]]:
     spine_angles: list[float] = []
     nose_down = 0
@@ -453,7 +504,12 @@ def _ladder_run_metrics(
     stride_med = round(strides[len(strides) // 2], 1) if strides else None
     cadence = round((total_steps / 2.0) / step_dur, 2) if total_steps > 0 and step_dur >= 0.5 else None
 
+    step_cols: dict[str, Optional[float]] = {}
+    if has_mm and indices:
+        step_cols = step_metrics(frames, indices, cal, fw, faults or [], run, step_rows)
+
     return {
+        **step_cols,
         "Gerinc_Szog_fok": round(sum(spine_angles) / len(spine_angles), 1) if spine_angles else None,
         "Orr_Lehajlas_pct": round(100.0 * nose_down / nose_total, 1) if nose_total > 0 else None,
         "Max_Mancs_Melyseg_mm": round(max(0.0, max_depth), 1) if max_depth is not None else None,
@@ -519,6 +575,21 @@ def scale_source(cal: Optional[dict[str, Any]]) -> str:
     return "pixel"
 
 
+def kept_faults(folder: Path, events_data: Optional[dict[str, Any]]) -> list[tuple[float, str]]:
+    """``[(t, limb code)]`` of the faults the review has not rejected, plus the ones it added."""
+    from . import review  # noqa: PLC0415
+
+    dec = review.load_decisions(folder)
+    out: list[tuple[float, str]] = []
+    for e in (events_data or {}).get("events") or []:
+        if e.get("code") in ("PAW", "FOREPAW", "HINDPAW") and dec["decisions"].get(e["id"]) != "no":
+            out.append((float(e["t"]), str(e["code"])))
+    for x in dec.get("added") or []:
+        if x.get("t") is not None:
+            out.append((float(x["t"]), str(x.get("code") or "PAW")))
+    return out
+
+
 def summarize_subject(
     folder: Path,
     pose_data: dict[str, Any],
@@ -540,15 +611,17 @@ def summarize_subject(
     all_idxs = list(range(len(frames)))
     by_run: dict[int, dict[str, Optional[float]]] = {}
     run_idx_union: list[int] = []
+    faults = kept_faults(folder, events_data) if has_mm else []
+    step_rows: list[dict[str, Any]] = []
     for r in runs:
         rn = int(r["run"])
         r_idxs = [i for i, f in enumerate(frames) if float(r["start"]) - 0.1 <= float(f[0]) <= float(r["end"]) + 0.1]
         if r_idxs:
-            by_run[rn] = _ladder_run_metrics(frames, r_idxs, cal, fw, base_y, has_mm)
+            by_run[rn] = _ladder_run_metrics(frames, r_idxs, cal, fw, base_y, has_mm, faults, step_rows, rn)
             run_idx_union.extend(r_idxs)
 
     overall_idxs = sorted(set(run_idx_union)) if run_idx_union else all_idxs
-    overall = _ladder_run_metrics(frames, overall_idxs, cal, fw, base_y, has_mm)
+    overall = _ladder_run_metrics(frames, overall_idxs, cal, fw, base_y, has_mm, faults)
     depth_info = analyze_ladder_pose(folder, pose_data, cal, events_data)
     return {
         "mode": mode,
@@ -559,4 +632,5 @@ def summarize_subject(
         "suspects": depth_info["suspects"],
         "overall": overall,
         "by_run": by_run,
+        "step_rows": step_rows,
     }

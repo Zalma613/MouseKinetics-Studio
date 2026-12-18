@@ -1,0 +1,136 @@
+"""Step counting and the fault rate per step (modules/review/steps.py, kinematics.step_metrics)."""
+
+from __future__ import annotations
+
+import unittest
+
+from mousekinetics.modules.review import kinematics, steps
+
+HZ = 60.0
+
+
+def gait(n_steps: int, stance_s: float = 0.12, swing_s: float = 0.08, advance: float = 30.0, x0: float = 100.0,
+         t0: float = 0.0, depth: float = 0.0) -> list[tuple[float, float, float]]:
+    """(t, x_mm, depth_mm) at 60 Hz: the paw stands still, then swings ``advance`` mm forward, ``n_steps`` times."""
+    out = []
+    t, x = t0, x0
+    ns, nw = int(stance_s * HZ), int(swing_s * HZ)
+    for _ in range(n_steps + 1):
+        for _ in range(ns):
+            out.append((t, x, depth))
+            t += 1 / HZ
+        for k in range(1, nw + 1):
+            out.append((t, x + advance * k / nw, -3.0))  # a little above the rung while swinging
+            t += 1 / HZ
+        x += advance
+    return out
+
+
+class TestStances(unittest.TestCase):
+    def test_steady_gait_gives_one_step_per_cycle(self) -> None:
+        stances = steps.detect_stances(gait(6))
+        sts = steps.build_steps(stances, 1.0)
+        self.assertEqual(len(sts), 6)
+        for s in sts:
+            self.assertAlmostEqual(s["advance_mm"], 30.0, delta=4.0)
+
+    def test_a_standing_paw_is_no_step_and_a_tiny_shuffle_neither(self) -> None:
+        still = [(i / HZ, 100.0, 0.0) for i in range(60)]
+        self.assertEqual(steps.build_steps(steps.detect_stances(still), 1.0), [])
+        shuffle = gait(4, advance=5.0)
+        self.assertEqual(steps.build_steps(steps.detect_stances(shuffle), 1.0), [])
+
+    def test_a_lifted_paw_is_not_in_stance(self) -> None:
+        hover = [(i / HZ, 100.0, -12.0) for i in range(30)]  # slow but well above the rung
+        self.assertEqual(steps.detect_stances(hover), [])
+
+    def test_backwards_walking_counts_with_the_direction(self) -> None:
+        back = [(t, 400.0 - (x - 100.0), d) for t, x, d in gait(5)]
+        self.assertEqual(len(steps.build_steps(steps.detect_stances(back), -1.0)), 5)
+        self.assertEqual(len(steps.build_steps(steps.detect_stances(back), 1.0)), 0)
+
+
+class TestFaultRate(unittest.TestCase):
+    def test_fault_marks_only_the_step_of_its_limb(self) -> None:
+        fore = steps.build_steps(steps.detect_stances(gait(6)), 1.0)
+        hind = steps.build_steps(steps.detect_stances(gait(6, t0=0.05)), 1.0)
+        t_fault = (fore[2]["t0"] + fore[2]["t1"]) / 2
+        left = steps.mark_faults({"FOREPAW": fore, "HINDPAW": hind}, [(t_fault, "FOREPAW")])
+        self.assertEqual(left, 0)
+        self.assertEqual(sum(s["faulty"] for s in fore), 1)
+        self.assertEqual(sum(s["faulty"] for s in hind), 0)
+        sm = steps.summarize({"FOREPAW": fore, "HINDPAW": hind})
+        self.assertEqual(sm["Lepesek_Db"], 12.0)
+        self.assertEqual(sm["Hibas_Lepes_Db"], 1.0)
+        self.assertAlmostEqual(sm["Hibaarany_pct"], 8.3, places=1)
+        self.assertAlmostEqual(sm["Hibaarany_pct_Mellso"], 16.7, places=1)
+
+    def test_the_same_faults_over_twice_the_steps_halve_the_rate(self) -> None:
+        # same 2 faults, but twice the steps: the plain count is equal, the rate halves
+        a = steps.build_steps(steps.detect_stances(gait(6)), 1.0)
+        b = steps.build_steps(steps.detect_stances(gait(12)), 1.0)
+        for lst in (a, b):
+            steps.mark_faults({"FOREPAW": lst}, [((lst[1]["t0"] + lst[1]["t1"]) / 2, "FOREPAW"),
+                                                (lst[3]["t0"] + 0.01, "FOREPAW")])
+        self.assertEqual(sum(x["faulty"] for x in a), 2)
+        self.assertEqual(sum(x["faulty"] for x in b), 2)
+        self.assertAlmostEqual(steps.rate_pct(len(b), 2), steps.rate_pct(len(a), 2) / 2, delta=0.1)
+
+    def test_unassigned_fault_is_counted_and_unknown_limb_goes_to_the_nearest_step(self) -> None:
+        fore = steps.build_steps(steps.detect_stances(gait(3)), 1.0)
+        self.assertEqual(steps.mark_faults({"FOREPAW": fore, "HINDPAW": []}, [(99.0, "FOREPAW")]), 1)
+        self.assertEqual(steps.mark_faults({"FOREPAW": fore, "HINDPAW": []}, [(fore[0]["t0"] + 0.01, "PAW")]), 0)
+        self.assertTrue(fore[0]["faulty"])
+
+
+def frames_for(fore: list[tuple[float, float, float]], hind: list[tuple[float, float, float]]) -> list[list[float]]:
+    """Pose frames [t, (x, y, conf) * 9..]: paws at index 3 (fore) and 6 (hind); mm calibration = identity."""
+    n = min(len(fore), len(hind))
+    out = []
+    for i in range(n):
+        f = [fore[i][0]] + [0.0, 0.0, 0.9] * 10
+        f[1 + 3 * 3: 1 + 3 * 3 + 3] = [fore[i][1], fore[i][2], 0.9]
+        f[1 + 3 * 6: 1 + 3 * 6 + 3] = [hind[i][1], hind[i][2], 0.9]
+        out.append(f)
+    return out
+
+
+class TestStepMetrics(unittest.TestCase):
+    CAL = {"H_img_to_mm": [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]}
+
+    def test_counts_rows_and_rate_from_a_pose_track(self) -> None:
+        fore = gait(8)
+        hind = gait(8, t0=0.0, x0=40.0)
+        frames = frames_for(fore, hind)
+        idx = list(range(len(frames)))
+        t_fault = (frames[30][0])
+        rows: list[dict] = []
+        m = kinematics.step_metrics(frames, idx, self.CAL, 0, [(t_fault, "FOREPAW")], run=1, rows=rows)
+        self.assertGreaterEqual(m["Lepesek_Db_Mellso"], 7)
+        self.assertGreaterEqual(m["Lepesek_Db_Hatso"], 7)
+        self.assertEqual(m["Hibas_Lepes_Db"], 1.0)
+        self.assertEqual({r["limb"] for r in rows}, {"FOREPAW", "HINDPAW"})
+        self.assertTrue(all(r["run"] == 1 for r in rows))
+        self.assertEqual(sum(r["faulty"] for r in rows), 1)
+
+    def test_without_mm_calibration_the_run_has_no_step_columns(self) -> None:
+        frames = frames_for(gait(4), gait(4))
+        m = kinematics._ladder_run_metrics(frames, list(range(len(frames))), None, 0, 0.0, False)
+        self.assertNotIn("Lepesek_Db", m)
+
+    def test_csv_roundtrip(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        rows = [{"run": 1, "limb": "FOREPAW", "t0": 1.0, "t1": 1.2, "from_mm": 10.0, "to_mm": 40.0, "advance_mm": 30.0,
+                 "depth_mm": None, "faulty": True}]
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "egyed_A1_lepesek.csv"
+            steps.write_csv(p, rows)
+            text = p.read_text(encoding="utf-8-sig")
+        self.assertIn("Futas;Vegtag;Kezdet_mp", text)
+        self.assertIn("1;FOREPAW;1.000;1.200;10.0;40.0;30.0;;igen", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
