@@ -142,11 +142,14 @@ function renderReviewSubjects() {
 async function openReview(folder, validation = false) {
   try {
     const url = validation ? "/api/review/validation/subject" : "/api/review/subject";
-    const d = await (await api(`${url}?folder=${encodeURIComponent(folder)}`)).json();
+    const who = validation && $("inpReviewer") ? `&reviewer=${encodeURIComponent($("inpReviewer").value.trim())}` : "";
+    const d = await (await api(`${url}?folder=${encodeURIComponent(folder)}${who}`)).json();
     rv.cur = d;
     if ($("lblValComplete")) {
       $("lblValComplete").classList.toggle("hidden", !d.validation);
       $("chkValComplete").checked = !!d.complete;
+      $("lblValLatency").classList.toggle("hidden", !(d.validation && d.kind === "hotpad"));
+      $("inpValLatency").value = d.latency_s === null || d.latency_s === undefined ? "" : d.latency_s;
     }
     rv.decisions = { ...d.decisions };
     rv.added = d.added.map((a) => ({ ...a }));
@@ -836,7 +839,8 @@ const saveReview = debounce(async () => {
     const d = await (await api(validation ? "/api/review/validation/subject" : "/api/review/subject", {
       method: "PUT",
       body: JSON.stringify(validation
-        ? { folder: rv.cur.folder, marks: rv.added, complete: $("chkValComplete").checked, reviewer }
+        ? { folder: rv.cur.folder, marks: rv.added, complete: $("chkValComplete").checked, reviewer,
+            latency_s: rv.cur.kind === "hotpad" && $("inpValLatency").value !== "" ? Number($("inpValLatency").value) : null }
         : { folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer, blind: rv.blind }),
     })).json();
     if (validation) loadValidationSample();
@@ -1073,6 +1077,7 @@ async function loadAgreement() {
 
 
 /* Validation sample: random recordings scored without the detector's events, then compared with it. */
+const CODE_NAMES = { PAW: "Mancs", FOREPAW: "Mellső láb", HINDPAW: "Hátsó láb", SLIP: "Megcsúszás", DEEP: "Mély lelépés", NOSE: "Orr", TAIL: "Farok" };
 const pctTxt = (v) => (v === null || v === undefined ? "–" : `${Math.round(v * 100)}%`);
 const ciTxt = (v, ci) => (v === null || v === undefined ? "–" : `${pctTxt(v)}${ci ? ` (${pctTxt(ci[0])}–${pctTxt(ci[1])})` : ""}`);
 
@@ -1082,11 +1087,14 @@ async function loadValidationSample() {
     const d = await (await api("/api/review/validation/sample")).json();
     const tbody = $("tblValSample").tBodies[0];
     tbody.innerHTML = "";
-    const done = d.items.filter((x) => x.complete).length;
-    $("valSummary").textContent = d.drawn ? `${done}/${d.items.length} pontozva · mag ${d.seed}` : "még nincs kisorsolva";
+    const done = d.items.filter((x) => x.complete_count >= 2).length;
+    const one = d.items.filter((x) => x.complete_count === 1).length;
+    $("valSummary").textContent = d.drawn ? `${done}/${d.items.length} kétszer, ${one} egyszer pontozva · mag ${d.seed}` : "még nincs kisorsolva";
     for (const it of d.items) {
       const tr = el("tr");
-      for (const text of [it.animal, sessionLabel(it.session), it.group, String(it.marks), it.complete ? "kész" : "vár"]) {
+      const who = (it.scorers || []).map((x) => `${x.name}${x.complete ? " ✓" : ""}`).join(", ") || "–";
+      const state = it.complete_count >= 2 ? "kész (2 pontozó)" : it.complete ? "kész (1 pontozó)" : "vár";
+      for (const text of [`${it.animal}${it.kind === "hotpad" ? " (forrólap)" : ""}`, sessionLabel(it.session), it.group, String(it.marks), state, who]) {
         tr.appendChild(el("td", { textContent: text }));
       }
       const td = el("td");
@@ -1100,9 +1108,30 @@ async function loadValidationSample() {
     const smp = rep.sample;
     if (smp && smp.scored_recordings) {
       const o = smp.overall.all;
-      $("valReport").textContent = `Szenzitivitás ${ciTxt(o.sensitivity, o.sensitivity_ci)} · precizitás ${ciTxt(o.precision, o.precision_ci)} (95% CI) · ${smp.scored_recordings} felvétel, ${o.tp + o.fn} kézi jelölés`;
+      const parts = [`Szenzitivitás (recall) ${ciTxt(o.sensitivity, o.sensitivity_ci)} · precizitás ${ciTxt(o.precision, o.precision_ci)} (95% CI) · F1 ${pctTxt(o.f1)} · ${smp.scored_recordings} felvétel, ${o.tp + o.fn} kézi jelölés`];
+      const sc = smp.scorers;
+      if (sc && sc.recordings) {
+        const k = sc.type_kappa.kappa;
+        const icc = sc.count_icc.icc;
+        parts.push(`Pontozók közt (${sc.recordings} felvétel): egyező jelölés F1 ${pctTxt(sc.f1)}, típus-κ ${k === null ? "–" : k.toFixed(2)}, ICC(2,1) ${icc === null ? "–" : icc.toFixed(2)}`);
+      }
+      const ba = smp.hotpad && smp.hotpad.bland_altman;
+      if (ba && ba.n) parts.push(`Forrólap (motor − stopper, ${ba.n} állat): eltérés ${ba.bias.toFixed(2)} s${ba.loa_low === null ? "" : `, 95% LoA ${ba.loa_low.toFixed(2)}…${ba.loa_high.toFixed(2)} s`}`);
+      parts.push(`Motor ${smp.engine || "?"}`);
+      const rep = $("valReport");
+      rep.textContent = "";
+      for (const t of parts) rep.appendChild(el("div", { textContent: t }));
+      const cb = $("tblValCat").tBodies[0];
+      cb.innerHTML = "";
+      for (const c of smp.by_category || []) {
+        const tr = el("tr");
+        for (const text of [CODE_NAMES[c.category] || c.category, c.tp, c.fp, c.fn, pctTxt(c.precision), pctTxt(c.recall), pctTxt(c.f1)]) tr.appendChild(el("td", { textContent: String(text) }));
+        cb.appendChild(tr);
+      }
+      $("wrapValCat").classList.toggle("hidden", !(smp.by_category || []).length);
     } else {
       $("valReport").textContent = "";
+      $("wrapValCat").classList.add("hidden");
     }
   } catch (_) { /* optional card */ }
 }
@@ -1123,4 +1152,5 @@ function bindValidationSample() {
     });
   }
   if ($("chkValComplete")) $("chkValComplete").addEventListener("change", () => saveReview());
+  if ($("inpValLatency")) $("inpValLatency").addEventListener("input", () => saveReview());
 }

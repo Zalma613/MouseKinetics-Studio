@@ -341,6 +341,19 @@ def main() -> int:
         except Exception:  # noqa: BLE001 - optional package
             versions[mod] = ""
     summary["versions"] = versions
+    try:  # the validation figures that belong to this engine version, saved with the statistics
+        from mousekinetics.core.project import open_project  # noqa: PLC0415
+        from mousekinetics.modules.review import validation  # noqa: PLC0415
+
+        snap = validation.snapshot(open_project(root))
+        sm = (snap["report"].get("sample") or {})
+        if sm.get("scored_recordings"):
+            summary["validation"] = {"engine": snap["engine"], "recordings": sm["scored_recordings"],
+                                     "precision": sm["overall"]["all"]["precision"], "recall": sm["overall"]["all"]["sensitivity"],
+                                     "f1": sm["overall"]["all"]["f1"]}
+            log(f"  validáció: {sm['scored_recordings']} vak pontozott felvétel, F1 {sm['overall']['all']['f1']} (motor {snap['engine']})")
+    except Exception as exc:  # noqa: BLE001 - the report is extra, never a reason to fail the statistics
+        log(f"  validációs riport nem készült: {exc}")
     (out_dir / "osszefoglalo.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     log("Kész: " + ", ".join(f"{k}={v}" for k, v in summary.items()))
     return 0
