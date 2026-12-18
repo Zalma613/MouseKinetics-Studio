@@ -1,7 +1,7 @@
 {
   "name": "MouseAnalyzer",
-  "version": "v1.6.17",
-  "commit": "f575c6034ea5698d6dd5570498e5ed93670ce62f",
+  "version": "v1.6.18",
+  "commit": "71b4e09e0b632c78bb97f546dadde7143714958e",
   "tag": "",
   "files": [
     "MouseTracker.py",
@@ -21,9 +21,9 @@
     "CHANGELOG.md"
   ],
   "sha256": {
-    "MouseTracker.py": "ea92e292cda09550794b5adcdacf9516eb1e4dbc71002c36f93ac541741f25b0",
+    "MouseTracker.py": "80a3a99c20daed41ae780ecf1162475801e7b86f2ae4e98b8764ef01f60a2ace",
     "hotpad_engine.py": "ae9067b94b970b6efe1741b4dbfe7c6caa47bf13693a48be9dac9f4931894575",
-    "moving_camera_engine.py": "f70b39e98d011f63233499307007bb35c3d536e776cd863fd6f58abfc996e8d3",
+    "moving_camera_engine.py": "e37b4ac1661467b1c74d5883a94db450ed71256a725e9b38150643df1e5a99e7",
     "ladder_geometry.py": "ecbfd570c5b719c0d86d8b8aed28924d0c9200b6d5c01939c795af9ab8c6116e",
     "stats_engine.py": "522bfbb0a28d863bc0c382d23f76060fd773a351b15784eda837232ebc0ae77f",
     "scripts/batch_analyze.py": "15ab8dafb9edb87a27c88be8fa46dc83700d6fd906603c05bcb21ef93a43ad83",
@@ -35,6 +35,6 @@
     "assets/hotpad_behavior_clf.joblib": "ec674a69a0e5fbdc819a63415fe93bfdd1e1fe0fe69e1e13d1a91063a3f15252",
     "assets/hotpad_behavior_clf.npz": "cb350455b2ba06a162b721eaa4da62cd00ac774bf7a61e630d5a3c1a29a6e30e",
     "LICENSE": "647eceab521c2f2795a68372fca7b4545779d27b983b521700b21161a272d6be",
-    "CHANGELOG.md": "891dd3296159cfdc3ce03e99486950f3a2f395be97bfa48f834a6774f3af5f2a"
+    "CHANGELOG.md": "c27d211ceac25d09248fdd453c20bf5bfcbf0e5644f71e34a5f7f7df4e006916"
   }
 }
