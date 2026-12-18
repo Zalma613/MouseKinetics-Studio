@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.88
+- **Pinned analysis environment**: `requirements/elemzes-macos-arm64.txt`, `elemzes-windows.txt` and `elemzes-linux-cpu.txt` list the exact version of every analysis package (the same torch and ultralytics on every platform). The one-click install in the Analysis step uses the pinned list on macOS (Apple silicon) and Windows. `tools/lock_requirements.py` rewrites them (a test fails when `requirements-elemzes.txt` changed without it)
+- **The analysis record says what it ran on**: SHA-256 of every model file, the exact torch / torchvision / ultralytics / OpenCV / NumPy versions, the GPU or Apple Metal, and whether the run was deterministic, in `_jegyzokonyv_*.json` and in the log
+- **Deterministic analysis** (on by default, `deterministic_analysis` in the settings): the engine scripts run with fixed seeds, a fixed hash seed and deterministic PyTorch algorithms, so the same video gives the same events
+
 ## v1.10.87
 - **A fore paw and a hind paw that slip at the same rung are two faults (engine MouseAnalyzer v1.6.18)**: the analysis merged dip detections that were close in time or place into one event, so the hind paw stepping where the fore paw had been counted as one fault. Detections now merge only within the same limb (static and moving camera). Results of earlier analyses are unchanged until the videos are analysed again; fault counts can go up where both paws slipped
 
