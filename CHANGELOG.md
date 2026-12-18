@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.82
+- **English texts for the ladder-detector validation check**: the Statistics quality check showed its title and messages in Hungarian in the English interface; a regression test now covers them
+
 ## v1.10.81
 - **Lockable analysis plan (Statistics → Setup)**: the *Lock analysis plan* button freezes the chosen sessions, factors, covariate and review setting with a date and writes the lock to the audit log. A locked plan cannot be edited (unlocking needs a reason and is audited), and a run always uses the locked plan. Every result records whether it was made from the locked plan; the results panel and the first page of the PDF report say so, and flag results that were not as exploratory
 - **Depth thresholds in millimetres (engine)**: the 20 mm limit between a slip and a deep fall, and the depth limits that tell the tail from a hind paw, were pixel values, so the same dip scored differently on a video with a different scale. They are now millimetres, converted with each video's own px/cm (nothing changes at about 1 px per mm). Each dip also records its depth in mm and the scale it was measured at
