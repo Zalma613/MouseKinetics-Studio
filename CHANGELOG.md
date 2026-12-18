@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.87
+- **A fore paw and a hind paw that slip at the same rung are two faults (engine MouseAnalyzer v1.6.18)**: the analysis merged dip detections that were close in time or place into one event, so the hind paw stepping where the fore paw had been counted as one fault. Detections now merge only within the same limb (static and moving camera). Results of earlier analyses are unchanged until the videos are analysed again; fault counts can go up where both paws slipped
+
 ## v1.10.86
 - **Silent fall-backs are visible (engine MouseAnalyzer v1.6.17)**: when a ladder video's automatic calibration fails and the first video's is used, when a moving-camera video has nothing to measure the scale from (fixed 40 px/cm), or when a file has no readable frame rate (30 / 25 fps assumed), the analysis says so in `_kalibracio/kalibracio.csv` (`Kalibracio_forras`, `Skala_forras`, `FPS_forras`, `Visszaeses`), logs a warning and, for the hot plate, adds a warning to the trial
 - **New check before the statistics ("Stand-in values in the analysis")** lists those videos with the reason, so their speed and time measures are not trusted unseen
