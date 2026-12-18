@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.98
+- **Step scoring (Metz-Whishaw style)**: every step of the pose analysis gets a score: 6 correct placement, 4 correction (put down again at the same place), 2 slight slip, 1 deep slip (paw at least 12 mm below the rung). New per-animal values `Lepes_Pont_Atlag` (mean score) and `Lepes_Pont_Helyes_pct`, and score columns in `egyed_<id>_lepesek.csv`. A single camera cannot tell a total miss (0), a replacement onto another rung (3) or a partial placement (5), so these are not scored. The deep-slip limit is provisional and has to be tuned on the validation sample before the scores are used for conclusions.
+
 ## v1.10.97
 - **Ladder mean speed is gate distance / transit time**: the old value (length of the smoothed trajectory / time) also counted the detector's jitter, so it depended on the frame rate and resolution. Runs analysed with earlier versions are not directly comparable in mean speed; re-analyse them for a consistent series. Bundled engine: MouseAnalyzer v1.6.27.
 

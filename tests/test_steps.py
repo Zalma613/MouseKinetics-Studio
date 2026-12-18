@@ -134,3 +134,28 @@ class TestStepMetrics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StepScoreTest(unittest.TestCase):
+    def test_categories(self):
+        base = {"faulty": False, "depth_mm": 2.0, "replaced": 0}
+        self.assertEqual(steps.score_step(base), 6)
+        self.assertEqual(steps.score_step({**base, "replaced": 1}), 4)
+        self.assertEqual(steps.score_step({**base, "faulty": True}), 2)
+        self.assertEqual(steps.score_step({**base, "faulty": True, "depth_mm": 20.0}), 1)
+        # a fault outweighs a correction; unknown depth cannot make a deep slip
+        self.assertEqual(steps.score_step({**base, "faulty": True, "replaced": 1, "depth_mm": None}), 2)
+
+    def test_summary_means(self):
+        pools = {"FOREPAW": [{"faulty": False, "depth_mm": 1.0, "replaced": 0}, {"faulty": True, "depth_mm": 1.0, "replaced": 0}],
+                 "HINDPAW": []}
+        steps.score_steps(pools)
+        sm = steps.summarize(pools)
+        self.assertAlmostEqual(sm["Lepes_Pont_Atlag"], 4.0)
+        self.assertAlmostEqual(sm["Lepes_Pont_Helyes_pct"], 50.0)
+
+    def test_replacement_counted(self):
+        st = [steps.Stance(0.0, 0.1, 100.0, 0.0), steps.Stance(0.2, 0.3, 103.0, 0.0), steps.Stance(0.5, 0.6, 140.0, 0.0)]
+        out = steps.build_steps(st, 1.0)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["replaced"], 1)
