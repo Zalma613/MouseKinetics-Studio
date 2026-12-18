@@ -2,6 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.90
+- **The paw-depth threshold is tuned only on the tuning part**: recordings in the validation sample are left out of the suggestion (and of the local model's training), so the validation figures stay an honest check
+- **Cross-validated by animal**: the suggested threshold is chosen on some animals and judged on the held-out ones; the Review shows that sensitivity and specificity next to the suggestion
+- **Precision and recall on the validation sample** are shown for the threshold in use and the suggested one, against the blind scorers' marks (marks the detector never proposed count as missed)
+- **The threshold's source is recorded**: `atnezes_kuszob.json` and the audit log say whether the value is the suggestion (with the tuning, cross-validation and validation figures) or typed in by hand
+
 ## v1.10.89
 - **Two independent blind scorers on the validation sample**: each scorer (own profile name) is shown only their own marks, never the detector's events or the other scorer's. The detector is compared with the marks both scorers made; recordings with one scorer are reported as such
 - **Better event matching**: optimal one-to-one matching in a ±0.3 s window (same limb when both name one) instead of a greedy one; precision, recall and F1 are also given per fault type (fore paw, hind paw, slip, …)
