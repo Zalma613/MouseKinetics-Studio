@@ -41,7 +41,13 @@ def version(changelog: str) -> str:
     return ""
 
 
-def sha256(data: bytes) -> str:
+TEXT_SUFFIXES = (".py", ".md", ".json", ".txt")
+
+
+def digest(rel: str, data: bytes) -> str:
+    """SHA-256 of a file; text files are hashed with LF line ends so a Windows checkout (CRLF) still matches."""
+    if rel.endswith(TEXT_SUFFIXES) or Path(rel).name == "LICENSE":
+        data = data.replace(b"\r\n", b"\n")
     return hashlib.sha256(data).hexdigest()
 
 
@@ -56,7 +62,7 @@ def verify(dest: Path = DEST) -> list[str]:
             problems.append(f"missing: {rel}")
         elif rel not in pinned:
             problems.append(f"not pinned: {rel}")
-        elif sha256(f.read_bytes()) != pinned[rel]:
+        elif digest(rel, f.read_bytes()) != pinned[rel]:
             problems.append(f"changed: {rel}")
     return problems
 
@@ -93,7 +99,7 @@ def main() -> int:
         out = DEST / rel
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(data)
-        hashes[rel] = sha256(data)
+        hashes[rel] = digest(rel, data)
     (DEST / "scripts" / "__init__.py").touch()
     ver = version((DEST / "CHANGELOG.md").read_text(encoding="utf-8"))
     (DEST / "engine_version.json").write_text(

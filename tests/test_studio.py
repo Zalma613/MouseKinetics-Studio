@@ -1884,6 +1884,10 @@ class TestBundledEngine(unittest.TestCase):
         broken["sha256"] = {"LICENSE": "0" * 64}
         (self.tmp / "pin" / "engine_version.json").write_text(_json.dumps(broken), encoding="utf-8")
         self.assertEqual(sync.verify(self.tmp / "pin"), ["changed: LICENSE"])
+        (self.tmp / "pin" / "LICENSE").write_bytes((engine.BUNDLED_DIR / "LICENSE").read_bytes().replace(b"\n", b"\r\n"))
+        broken["sha256"] = {"LICENSE": sync.digest("LICENSE", (engine.BUNDLED_DIR / "LICENSE").read_bytes())}
+        (self.tmp / "pin" / "engine_version.json").write_text(_json.dumps(broken), encoding="utf-8")
+        self.assertEqual(sync.verify(self.tmp / "pin"), [], "a Windows (CRLF) checkout must still match the pin")
 
     def test_missing_packages_and_installer(self) -> None:
         from mousekinetics.modules.analysis import engine  # noqa: PLC0415
