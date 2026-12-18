@@ -300,10 +300,12 @@ class ReviewApi(ApiArea):
     def review_threshold_set(self, req: ThresholdReq) -> dict[str, Any]:
         p = self.ctx.project()
         try:
-            data = thresholds.apply(p, req.depth_mm, req.depth_px, audit.who(req.who))
+            src = thresholds.provenance(thresholds.suggest(p), req.depth_mm, req.depth_px)
+            data = thresholds.apply(p, req.depth_mm, req.depth_px, audit.who(req.who), src or None)
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
-        audit.log(p.folder, "kuszob", {"depth_mm": data.get("depth_mm"), "depth_px": data.get("depth_px")}, who=audit.who(req.who))
+        audit.log(p.folder, "kuszob", {"depth_mm": data.get("depth_mm"), "depth_px": data.get("depth_px"), "source": data.get("source")},
+                  who=audit.who(req.who))
         return thresholds.suggest(p)
 
     def review_video(self, folder: str, preview: bool = False) -> FileResponse:

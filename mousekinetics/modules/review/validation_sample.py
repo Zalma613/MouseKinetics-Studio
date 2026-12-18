@@ -108,6 +108,11 @@ def completed(folder: Path) -> dict[str, dict[str, Any]]:
     return {n: v for n, v in sorted(load_scores(folder).items()) if v["complete"]}
 
 
+def sample_folders(p: Project) -> set[str]:
+    """The result folders in the validation sample, as POSIX strings. They are never used to tune anything."""
+    return {Path(i["folder"]).as_posix() for i in (load(p) or {}).get("items", [])}
+
+
 def in_sample(p: Project, folder: str) -> bool:
     s = load(p)
     return bool(s) and any(Path(i["folder"]) == Path(folder) for i in s["items"])
