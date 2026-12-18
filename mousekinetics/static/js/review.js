@@ -386,8 +386,10 @@ function renderReview() {
       const epBtn = el("button", {
         type: "button",
         className: "btn-endpoint",
-        textContent: isEp ? "★ Mérés vége" : "Végpont",
-        title: "Ez az esemény legyen a hotpad mérés vége (mikor már rossz az állatnak)",
+        textContent: isEp ? "★ Mérés vége" : (e.recommended && !ep ? "Végpont (ajánlott)" : "Végpont"),
+        title: e.recommended
+          ? "Az állat első fájdalomreakciója (nyalás vagy ugrás): ez az ajánlott végpont, nem a kivétel ideje"
+          : "Ez az esemény legyen a hotpad mérés vége (mikor már rossz az állatnak)",
       });
       epBtn.setAttribute("aria-pressed", String(Boolean(isEp)));
       epBtn.addEventListener("click", (ev) => {
@@ -574,8 +576,9 @@ function renderHotpadEndpointPanel() {
     ? "Cutoff"
     : ((ep && ep.event_label) || hs.nociceptive_type || hs.source || "automatikus");
   if (lat !== null && lat !== undefined) {
-    badge.textContent = `${Number(lat).toFixed(2)} s · ${rx}`;
-    badge.className = "beep-summary-pill ok";
+    const manual = !ep && hs.needs_decision ? " · kézi döntés kell" : "";
+    badge.textContent = `${Number(lat).toFixed(2)} s · ${rx}${manual}`;
+    badge.className = manual ? "beep-summary-pill" : "beep-summary-pill ok";
   } else {
     badge.textContent = "Még nincs végpont választva";
     badge.className = "beep-summary-pill";

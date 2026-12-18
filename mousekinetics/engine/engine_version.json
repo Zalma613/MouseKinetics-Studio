@@ -1,7 +1,7 @@
 {
   "name": "MouseAnalyzer",
-  "version": "v1.6.15",
-  "commit": "974378e667dd07c9d6033fd8720dd45d2bc060d4",
+  "version": "v1.6.16",
+  "commit": "2b209aae205aa0cca8fdba6b33e31a04206ee6a0",
   "tag": "",
   "files": [
     "MouseTracker.py",
@@ -21,8 +21,8 @@
     "CHANGELOG.md"
   ],
   "sha256": {
-    "MouseTracker.py": "e73407181e2f38d8525ec10acf62ccce1daac2952e81a67e03e6191e1c98de02",
-    "hotpad_engine.py": "abeb72071cb12a3b466a8f97a9f26876da832d5132ac97d70251a3085d54c1c9",
+    "MouseTracker.py": "18494f52cdff22bbf10382926199a64fb1eccf5a443ed8ba68ece80279a9e327",
+    "hotpad_engine.py": "795edf9243fa89167157111747e80aad529a2f04b3a3c8abdd9fb42e095e4ed6",
     "moving_camera_engine.py": "cde36fe3370fc812f18fea1a930d634fa04a6602176ee6b5133135fe7ccba6dc",
     "ladder_geometry.py": "ecbfd570c5b719c0d86d8b8aed28924d0c9200b6d5c01939c795af9ab8c6116e",
     "stats_engine.py": "31e0dd3a6287fb3fa87ecef957a42968237e91f420c28a85fcbfa9b7cee4eb96",
@@ -35,6 +35,6 @@
     "assets/hotpad_behavior_clf.joblib": "ec674a69a0e5fbdc819a63415fe93bfdd1e1fe0fe69e1e13d1a91063a3f15252",
     "assets/hotpad_behavior_clf.npz": "cb350455b2ba06a162b721eaa4da62cd00ac774bf7a61e630d5a3c1a29a6e30e",
     "LICENSE": "647eceab521c2f2795a68372fca7b4545779d27b983b521700b21161a272d6be",
-    "CHANGELOG.md": "77bc31b7c475c8457d22dfc3caf64c2b5bb1a054a4f28a8c74ab2ae85447185b"
+    "CHANGELOG.md": "08491d883b5c1db79c140cf217b0f65876b47036c2c39ecdc059dfbc1ad15831"
   }
 }

@@ -41,7 +41,7 @@ SUMMARY_HEADERS = [
     "Osszes_Esemeny_Db", "Agaskodas_Db", "Labnyalogatas_Db", "Ugras_Rangas_Db",
     "Esemenyek_Idopontjai_Rel_mp", "Pose_Motor",
     "Elso_Nociceptiv_Rel_mp", "Elso_Nociceptiv_Tipus",
-    "Allat_Ideje_mp", "Allat_Ideje_Forras", "Kivetel_Latencia_mp",
+    "Allat_Ideje_mp", "Allat_Ideje_Forras", "Latencia_Mod", "Kivetel_Latencia_mp",
     "Kivetel_Elotti_Reakcio_Rel_mp", "Kivetel_Elotti_Reakcio_Tipus", "Figyelmeztetes",
     "Cutoff_mp", "Pontozasi_Plafon_mp",
 ]
