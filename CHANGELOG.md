@@ -2,6 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.89
+- **Two independent blind scorers on the validation sample**: each scorer (own profile name) is shown only their own marks, never the detector's events or the other scorer's. The detector is compared with the marks both scorers made; recordings with one scorer are reported as such
+- **Better event matching**: optimal one-to-one matching in a ±0.3 s window (same limb when both name one) instead of a greedy one; precision, recall and F1 are also given per fault type (fore paw, hind paw, slip, …)
+- **Agreement between scorers**: share of marks both made (F1), Cohen's kappa of the fault type on the marks both made, and ICC(2,1) of the per-recording counts; the detector's counts are compared with the reference the same way
+- **Hot plate in the sample**: the scorer times the latency by hand (stopwatch) without seeing the engine's; the report gives the Bland–Altman bias and 95 % limits of agreement
+- **The report is frozen with the engine version**: every statistics run saves `statisztika/validacio_riport.json` and an audit entry that name the engine and program version the figures belong to
+
 ## v1.10.87
 - **A fore paw and a hind paw that slip at the same rung are two faults (engine MouseAnalyzer v1.6.18)**: the analysis merged dip detections that were close in time or place into one event, so the hind paw stepping where the fore paw had been counted as one fault. Detections now merge only within the same limb (static and moving camera). Results of earlier analyses are unchanged until the videos are analysed again; fault counts can go up where both paws slipped
 
