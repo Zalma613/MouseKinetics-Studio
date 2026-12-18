@@ -1231,7 +1231,7 @@ function renderStatResults(res) {
     const p = Number(t.p);
     if (t.q !== "" && q < 0.05) tr.className = "sig";
     else if (t.p !== "" && p < 0.05) tr.className = "nominal";
-    for (const v of [t.teszt, t.osszehasonlitas, t.mutato, t.n_allat, t.modszer]) tr.appendChild(el("td", { textContent: v }));
+    for (const v of [t.teszt, t.osszehasonlitas, t.mutato, t.n_allat, t.modszer, t.hatasmeret_szoveg ?? ""]) tr.appendChild(el("td", { textContent: v }));
     tr.appendChild(el("td", { className: "mono", textContent: fmtP(t.p) }));
     tr.appendChild(el("td", { className: "mono", textContent: fmtP(t.q) }));
     body.appendChild(tr);

@@ -205,7 +205,7 @@ def results(p: Project) -> dict[str, Any]:
         with tf.open(encoding="utf-8-sig", newline="") as fh:
             for r in csv.DictReader(fh, delimiter=";"):
                 tests.append({k: r.get(k, "") for k in ("teszt", "osszehasonlitas", "mutato", "n_allat", "n_futas", "modszer",
-                                                         "p", "q", "valtozas_median")})
+                                                         "p", "q", "valtozas_median", "hatasmeret_szoveg")})
     plan: dict[str, Any] = {}
     try:
         plan = json.loads((d / "jegyzokonyv.json").read_text(encoding="utf-8")).get("plan") or {}

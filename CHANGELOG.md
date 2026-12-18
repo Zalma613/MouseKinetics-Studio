@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.89
+- **Foot-fault and nose-dip counts are analysed with a negative-binomial mixed model (engine MouseAnalyzer v1.6.19)** instead of a square-root-transformed linear model. When the step count is known it is the exposure (offset), so the result is about faults per step; until the analysis writes step counts the count per run is modelled and the method column says so
+- **Effect sizes with 95% confidence intervals**: the statistics table and the PDF report now show, next to p and q, the ratio of the rate ratios (last vs first session) with its interval. Small groups can ask for a parametric-bootstrap p in the comparison settings
+
 ## v1.10.88
 - **Steps and fault rate per step (new `modules/review/steps.py`)**: the ladder results counted paw dips only, so a slower animal that took more steps could "earn" more faults. From the pose track (needs a millimetre calibration) the program now finds where each paw stands, counts a step between two successive stances of one paw and marks a step faulty when a fault of the same limb (confirmed or not rejected in the Review, plus added ones) falls in it. New run columns `Lepesek_Db`, `Hibas_Lepes_Db` and `Hibaarany_pct` (faulty steps / steps) are available in the statistics explorer, the model runs and the export; the per-limb values and one row per step are written to `egyed_<id>_lepesek.csv` at every statistics run
 - The stance and step thresholds are first values (paw moves at most 2.2 mm per 1/60 s, at most 6 mm above the rung line, at least 40 ms; a step advances 12 to 110 mm) and are meant to be tuned on the validation set
