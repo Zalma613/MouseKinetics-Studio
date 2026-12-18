@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.83
+- **The bundled analysis engine is a pinned MouseAnalyzer release**: `mousekinetics/engine` is no longer a copy that can drift. `tools/sync_engine.py` takes only committed files from a clean MouseAnalyzer checkout whose commit is already on its `main`, and records the version, the exact commit and a SHA-256 of every file; `--check` and a test fail when a bundled file was edited by hand. Engine changes now go into MouseAnalyzer first (the studio's earlier engine edits are in MouseAnalyzer v1.6.15)
+- **No Tk window in the analysis**: the engine (MouseAnalyzer v1.6.15) runs headless; its desktop window is a separate module that the studio does not bundle. Results are unchanged
+
 ## v1.10.82
 - **English texts for the ladder-detector validation check**: the Statistics quality check showed its title and messages in Hungarian in the English interface; a regression test now covers them
 

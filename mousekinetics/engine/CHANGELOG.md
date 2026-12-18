@@ -2,6 +2,16 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.6.15
+- Ladder dip depth is judged in millimetres (converted with the video's own px/cm) instead of raw pixels; minor slip / deep fall use the mm value
+- The movement-irregularity heuristic is exported as `Mozgasi_Rendezetlenseg_Index` (was `Bizonytalansagi_Index_Pct`); it is a heuristic, not a statistical uncertainty. Older result files with the old header are still recognised
+- Estimated knee/elbow joints are drawn thin and hollow in the skeleton so they are not mistaken for detected points
+- Hot plate statistics read the score cap per animal and refuse a comparison that mixes caps; the round report notes how the settings relate to a locked analysis plan
+
+## v1.6.14
+- The analysis engine no longer needs Tk: `MouseTracker.py` is the headless engine and `MouseTrackerGUI.py` holds the desktop window (`python MouseTracker.py` still opens it). The batch scripts and embedding applications create the session without a window
+- The analysis results are unchanged
+
 ## v1.6.13
 - Ladder faults carry a confidence (`Megbizhatosag`, 0–1) in `egyed_<id>_letra_hibak.csv` (moving-camera and calibrated static ladder): how clearly the fault meets its detection criteria (dip depth, paw-colour score, position along the body). It is a ranking for the review, not a calibrated probability
 - The ladder pose model (`assets/mouse_pose_ai.pt`) no longer carries a local folder path in its metadata; weights and predictions are unchanged

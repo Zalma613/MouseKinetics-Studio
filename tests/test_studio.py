@@ -1863,6 +1863,32 @@ class TestBundledEngine(unittest.TestCase):
         engine.use_bundled()
         self.assertTrue(engine.find_engine().bundled)
 
+    def test_bundled_engine_matches_its_pin(self) -> None:
+        import importlib.util as _ilu  # noqa: PLC0415
+        import json as _json  # noqa: PLC0415
+
+        from mousekinetics.modules.analysis import engine  # noqa: PLC0415
+
+        spec = _ilu.spec_from_file_location("sync_engine", Path(__file__).resolve().parents[1] / "tools" / "sync_engine.py")
+        sync = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(sync)
+        info = _json.loads((engine.BUNDLED_DIR / "engine_version.json").read_text(encoding="utf-8"))
+        self.assertEqual(sync.verify(engine.BUNDLED_DIR), [], "a bundled engine file was edited by hand: change MouseAnalyzer and re-sync")
+        self.assertEqual(set(info["sha256"]), set(info["files"]))
+        self.assertRegex(info["commit"], r"^[0-9a-f]{40}$")
+        (self.tmp / "pin").mkdir()
+        for rel in ("engine_version.json", "LICENSE"):
+            (self.tmp / "pin" / rel).write_bytes((engine.BUNDLED_DIR / rel).read_bytes())
+        broken = _json.loads((self.tmp / "pin" / "engine_version.json").read_text(encoding="utf-8"))
+        broken["files"] = ["LICENSE"]
+        broken["sha256"] = {"LICENSE": "0" * 64}
+        (self.tmp / "pin" / "engine_version.json").write_text(_json.dumps(broken), encoding="utf-8")
+        self.assertEqual(sync.verify(self.tmp / "pin"), ["changed: LICENSE"])
+        (self.tmp / "pin" / "LICENSE").write_bytes(b"x\r\n" * 3)
+        broken["sha256"] = {"LICENSE": sync.digest("LICENSE", b"x\n" * 3)}
+        (self.tmp / "pin" / "engine_version.json").write_text(_json.dumps(broken), encoding="utf-8")
+        self.assertEqual(sync.verify(self.tmp / "pin"), [], "a Windows (CRLF) checkout must still match the pin")
+
     def test_missing_packages_and_installer(self) -> None:
         from mousekinetics.modules.analysis import engine  # noqa: PLC0415
 
