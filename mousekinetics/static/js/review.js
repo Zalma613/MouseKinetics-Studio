@@ -1116,9 +1116,11 @@ async function loadValidationSample() {
         parts.push(`Pontozók közt (${sc.recordings} felvétel): egyező jelölés F1 ${pctTxt(sc.f1)}, típus-κ ${k === null ? "–" : k.toFixed(2)}, ICC(2,1) ${icc === null ? "–" : icc.toFixed(2)}`);
       }
       const ba = smp.hotpad && smp.hotpad.bland_altman;
-      if (ba && ba.n) parts.push(`Forrólap (motor − stopper, ${ba.n} állat): eltérés ${ba.bias.toFixed(2)} s${ba.loa_low === null ? "" : `, 95% határok ${ba.loa_low.toFixed(2)}…${ba.loa_high.toFixed(2)} s`}`);
+      if (ba && ba.n) parts.push(`Forrólap (motor − stopper, ${ba.n} állat): eltérés ${ba.bias.toFixed(2)} s${ba.loa_low === null ? "" : `, 95% LoA ${ba.loa_low.toFixed(2)}…${ba.loa_high.toFixed(2)} s`}`);
       parts.push(`Motor ${smp.engine || "?"}`);
-      $("valReport").textContent = parts.join(" · ");
+      const rep = $("valReport");
+      rep.textContent = "";
+      for (const t of parts) rep.appendChild(el("div", { textContent: t }));
       const cb = $("tblValCat").tBodies[0];
       cb.innerHTML = "";
       for (const c of smp.by_category || []) {
