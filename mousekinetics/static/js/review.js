@@ -385,8 +385,8 @@ function renderReview() {
     if (isHp) {
       const epBtn = el("button", {
         type: "button",
-        className: "btn-endpoint",
-        textContent: isEp ? "★ Mérés vége" : (e.recommended && !ep ? "Végpont (ajánlott)" : "Végpont"),
+        className: "btn-endpoint" + (e.recommended && !isEp ? " suggested" : ""),
+        textContent: isEp ? "★ Mérés vége" : "Végpont",
         title: e.recommended
           ? "Az állat első fájdalomreakciója (nyalás vagy ugrás): ez az ajánlott végpont, nem a kivétel ideje"
           : "Ez az esemény legyen a hotpad mérés vége (mikor már rossz az állatnak)",

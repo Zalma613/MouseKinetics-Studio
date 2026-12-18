@@ -2,10 +2,13 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.85
+- The suggested hot plate endpoint in the Review is shown as a highlighted button instead of longer text, so the event table keeps its row height
+
 ## v1.10.84
 - **Hot plate latency is the animal's first reaction, not the removal time**: the analysis now reports the time to the first paw licking or jump/flinch (engine MouseAnalyzer v1.6.16). The time the experimenter takes to lift the animal off no longer counts. The removal time stays in `Kivetel_Latencia_mp`, and the new `Latencia_Mod` column and the audit log record which endpoint was used
 - **Warnings instead of silent fallbacks**: a trial whose first reaction is more than 3 s before the removal gets a warning; a trial with no detected reaction is labelled "Kivétel (reakció nem detektálva)" and the Review shows "manual decision needed" for it
-- **Review suggests the endpoint**: the animal's first paw licking or jump is marked "Endpoint (suggested)"; rearing is never suggested and the "reaction before removal" mode no longer accepts it
+- **Review suggests the endpoint**: the animal's first paw licking or jump gets a highlighted, dashed *Endpoint* button; rearing is never suggested and the "reaction before removal" mode no longer accepts it
 - Existing results keep their old latency until the video is analysed again
 
 ## v1.10.83
