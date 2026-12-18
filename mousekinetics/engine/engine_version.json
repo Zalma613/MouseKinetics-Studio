@@ -1,7 +1,7 @@
 {
   "name": "MouseAnalyzer",
-  "version": "v1.6.25",
-  "commit": "ee0d32f48c47f35269d923d77d425138a5752260",
+  "version": "v1.6.26",
+  "commit": "4d6a2d822f17c9e91d94e4a84b6fc939ea76a08e",
   "tag": "",
   "files": [
     "MouseTracker.py",
@@ -21,12 +21,12 @@
     "CHANGELOG.md"
   ],
   "sha256": {
-    "MouseTracker.py": "20e387c3b12bafb2e2926cbe49a5d28629092a2ab9a48ec48ccdc5fb1769ba61",
-    "hotpad_engine.py": "ae9067b94b970b6efe1741b4dbfe7c6caa47bf13693a48be9dac9f4931894575",
-    "moving_camera_engine.py": "e37b4ac1661467b1c74d5883a94db450ed71256a725e9b38150643df1e5a99e7",
+    "MouseTracker.py": "3953aa6d1575eaed5ebd1d9898c315da8fc196a91207ab6edb7e90eea52bf10b",
+    "hotpad_engine.py": "404b64b7d3f397d7ba71b196d2e18ed1fc3c42ec7a87af967cce674c78fd59ac",
+    "moving_camera_engine.py": "21d2908e169de40261391b44ffc566f9aedf67b5f30f67634adfea8ae1bb576b",
     "ladder_geometry.py": "ecbfd570c5b719c0d86d8b8aed28924d0c9200b6d5c01939c795af9ab8c6116e",
     "stats_engine.py": "a6f175ad3f461ed7b9cd0a859b999ae0a19137812c0f530a19f87a55c2e87890",
-    "scripts/batch_analyze.py": "f52e4b803e7724d001e3d94a204f20138391ec8b4856bfda10da8475ac73239b",
+    "scripts/batch_analyze.py": "e80c743df4dc5898a6799098cf461f1cbad0c7e52c9086468a56c1ed7f991100",
     "scripts/analyze_hotpad_batch.py": "e795f49be5972385ca186fe642f7606827dfa055441a1c7fb4c18e4150d073ed",
     "scripts/statisztika_jelentes.py": "e45e16681e1ba5018e9e0508bf2a5703742972b9f544f371652555ff6fa2727b",
     "assets/ladder_model.json": "188fe9b189e0c19d1fd78245eaa3b0b42c8a8ed1ec4a3794720f7731b9dd05df",
@@ -35,6 +35,6 @@
     "assets/hotpad_behavior_clf.joblib": "ec674a69a0e5fbdc819a63415fe93bfdd1e1fe0fe69e1e13d1a91063a3f15252",
     "assets/hotpad_behavior_clf.npz": "cb350455b2ba06a162b721eaa4da62cd00ac774bf7a61e630d5a3c1a29a6e30e",
     "LICENSE": "647eceab521c2f2795a68372fca7b4545779d27b983b521700b21161a272d6be",
-    "CHANGELOG.md": "e7153bcb21d676b29cc855faf8679db9d843b25d6352d095fb6ba18f8625bae1"
+    "CHANGELOG.md": "ec50242042155a3ee8331227bd72f972b7646b9b3271dca50c31ec4886b4b14a"
   }
 }
