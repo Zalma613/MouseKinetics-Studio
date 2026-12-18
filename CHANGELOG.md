@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.93
+- **Regression check of the analysis engine**: a slower CI job (`regression.yml`, on `main`, by hand, on pull requests that touch the engine, the analysis modules or the pinned packages, and on any pull request labelled `regression`) installs the pinned CPU packages, draws three synthetic hot plate clips (no real recordings) and runs the real engine on them twice. It fails when the start or end time moves by more than 0.2 s, the event count changes, or the two runs do not give identical result files. Run it by hand with `python tests/regression/run_regression.py`
+- Ladder clips and annotated events (F1) need real, annotated recordings: they are not in the public repository and wait for the validation sample
+
 ## v1.10.92
 - **Fewer silent failures in the modules**: when the position-in-mm alignment of a ladder run cannot be written, when its START/GOAL/fault anchors cannot be read, or when the deinterlace check fails (an interlaced video then keeps its comb artefacts), the run log now carries a warning with the reason instead of nothing. Recorder camera and write errors leave a log trace too
 - A test now fails when a broad `except Exception` in the modules has neither a stated reason nor a log call, so a new silent fallback cannot slip in
