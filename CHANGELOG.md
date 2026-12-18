@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.86
+- **Silent fall-backs are visible (engine MouseAnalyzer v1.6.17)**: when a ladder video's automatic calibration fails and the first video's is used, when a moving-camera video has nothing to measure the scale from (fixed 40 px/cm), or when a file has no readable frame rate (30 / 25 fps assumed), the analysis says so in `_kalibracio/kalibracio.csv` (`Kalibracio_forras`, `Skala_forras`, `FPS_forras`, `Visszaeses`), logs a warning and, for the hot plate, adds a warning to the trial
+- **New check before the statistics ("Stand-in values in the analysis")** lists those videos with the reason, so their speed and time measures are not trusted unseen
+- **A failed mixed model is no longer silent**: the statistics label the fallback test `VISSZAESÉS` with the reason, put it in its own FDR family and never list it as a significant result
+
 ## v1.10.85
 - The suggested hot plate endpoint in the Review is shown as a highlighted button instead of longer text, so the event table keeps its row height
 
