@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.91
+- **Pinned analysis environment**: `requirements/elemzes-macos-arm64.txt`, `elemzes-windows.txt` and `elemzes-linux-cpu.txt` list the exact version of every analysis package (the same torch and ultralytics on every platform). The one-click install in the Analysis step uses the pinned list on macOS (Apple silicon) and Windows. `tools/lock_requirements.py` rewrites them (a test fails when `requirements-elemzes.txt` changed without it)
+- **The analysis record says what it ran on**: SHA-256 of every model file, the exact torch / torchvision / ultralytics / OpenCV / NumPy versions, the GPU or Apple Metal, and whether the run was deterministic, in `_jegyzokonyv_*.json` and in the log
+- **Deterministic analysis** (on by default, `deterministic_analysis` in the settings): the engine scripts run with fixed seeds, a fixed hash seed and deterministic PyTorch algorithms, so the same video gives the same events
+
 ## v1.10.90
 - **The paw-depth threshold is tuned only on the tuning part**: recordings in the validation sample are left out of the suggestion (and of the local model's training), so the validation figures stay an honest check
 - **Cross-validated by animal**: the suggested threshold is chosen on some animals and judged on the held-out ones; the Review shows that sensitivity and specificity next to the suggestion

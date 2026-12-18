@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from ...core import hardware
-from . import frame_timing, rerun_diff, resume
+from . import frame_timing, provenance, rerun_diff, resume
 from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem, write_sources
 
@@ -352,11 +352,16 @@ class JobRunner:
             pass  # only the "resume" help is lost
         log_path = job.out_dir / f"_futas_{stamp}.log"
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+        det = bool((job.record.get("runtime") or {}).get("deterministic"))
+        if det:
+            env.update(provenance.env())
         rc = 0
         with log_path.open("w", encoding="utf-8") as fh:
             for cmd, label in passes:
                 if self._cancelled(job):  # stopped while staging / looking for calibrations, or between passes
                     break
+                if det:
+                    cmd = provenance.wrap(cmd)  # fixed seeds, deterministic PyTorch (see run_deterministic.py)
                 try:
                     proc = subprocess.Popen(cmd, cwd=str(engine.folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
@@ -446,7 +451,8 @@ class JobRunner:
                 options["latency_mode"] = str(options.get("latency_mode") or HOTPAD_LATENCY_MODE)  # endpoint of the latency
         return {"job": job.id, "kind": job.kind, "kind_label": KIND_LABELS.get(job.kind, job.kind), "test": job.test,
                 "session": job.session, "videos": len(job.videos), "files": vids, "options": options,
-                "engine": {"bundled": engine.bundled, "version": engine.version}, "environment": audit.environment()}
+                "engine": {"bundled": engine.bundled, "version": engine.version}, "environment": audit.environment(),
+                "runtime": provenance.record(engine.folder, engine.python)}
 
     @staticmethod
     def _audit(job: Job, action: str, details: dict[str, Any]) -> None:
