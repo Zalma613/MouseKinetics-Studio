@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.97
+- **Ladder mean speed is gate distance / transit time**: the old value (length of the smoothed trajectory / time) also counted the detector's jitter, so it depended on the frame rate and resolution. Runs analysed with earlier versions are not directly comparable in mean speed; re-analyse them for a consistent series. Bundled engine: MouseAnalyzer v1.6.27.
+
 ## v1.10.96
 - **Frame step from the frame rate**: the analysis now reads about 60 frames per second whatever the camera recorded (30 and 60 fps frame by frame, 120 fps every second frame, 240 fps every fourth) instead of a fixed every-second frame, so event timing and speeds no longer depend on the recording's fps. Bundled engine: MouseAnalyzer v1.6.26.
 
