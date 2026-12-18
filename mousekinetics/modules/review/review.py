@@ -102,6 +102,10 @@ def load_events(folder: Path) -> dict[str, Any]:
                     "nociceptive_type": r.get("Elso_Nociceptiv_Tipus") or "",
                     "cutoff_reached": (r.get("Cutoff_Elerve") or "").strip().lower() == "igen",
                     "warning": r.get("Figyelmeztetes") or "",
+                    "latency_mode": r.get("Latencia_Mod") or "",
+                    "removal_s": _num(r.get("Kivetel_Latencia_mp")),
+                    "first_nociceptive_s": _num(r.get("Elso_Nociceptiv_Rel_mp")),
+                    "needs_decision": "reakció nem detektálva" in (r.get("Allat_Ideje_Forras") or ""),
                 }
         ev = _one(folder, "_hotpad_esemenyek.csv")
         if ev:
@@ -114,6 +118,10 @@ def load_events(folder: Path) -> dict[str, Any]:
                 events.append({"id": event_id(1, t, code), "run": 1, "t": t, "end": _num(r.get("Veg_Video_mp")), "code": code,
                                "label": r.get("Tipus") or CODE_LABELS.get(code, code), "conf": _num(r.get("Megbizhatosag")),
                                "rung": None, "pos_mm": None})
+        # The endpoint to suggest first: the animal's first nociceptive reaction (not rearing, not the removal)
+        noci = [e for e in events if e["code"] in ("PAW_LICKING", "JUMP_FLINCH")]
+        if noci:
+            min(noci, key=lambda e: e["t"])["recommended"] = True
         return {"kind": "hotpad", "video_name": video_name, "runs": runs, "events": events, "hotpad_summary": hotpad_summary}
 
     hib = _one(folder, "_letra_hibak.csv")

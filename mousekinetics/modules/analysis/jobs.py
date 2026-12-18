@@ -25,6 +25,7 @@ from .engine import Engine
 from .inventory import STAGING_DIR, staged_stem, write_sources
 
 CALIBRATED_SCRIPT = Path(__file__).resolve().with_name("ladder_calibrated.py")
+HOTPAD_LATENCY_MODE = "first_nociceptive"  # hot plate latency = the animal's first paw lick / jump, not the removal
 HOTPAD_BEEP_SCRIPT = Path(__file__).resolve().with_name("hotpad_beep.py")
 KIND_LABELS = {
     "letra": "Létra, álló kamera",
@@ -135,6 +136,13 @@ def stage(job: Job) -> tuple[Path, list[str]]:
     return folder, names
 
 
+def _accepts_latency_mode(script: Path) -> bool:
+    try:
+        return "--latency-mode" in Path(script).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 def command(engine: Engine, job: Job, folder: Path, names: list[str]) -> list[str]:
     o = job.options
     if job.kind in ("letra", "letra-mozgo"):
@@ -145,9 +153,12 @@ def command(engine: Engine, job: Job, folder: Path, names: list[str]) -> list[st
             cmd.append("--moving-camera")
         return cmd
     if job.kind == "hotpad":
-        return [engine.python, str(engine.script("analyze_hotpad_batch.py")), "--videos", str(folder), "--out", str(job.out_dir),
-                "--cutoff", str(float(o.get("cutoff_s", 30.0))), "--score-cap", str(float(o.get("score_cap_s", 20.0))),
-                "--only", *names] + ([] if o.get("report_video", True) else ["--no-audit-video"])
+        script = engine.script("analyze_hotpad_batch.py")
+        cmd = [engine.python, str(script), "--videos", str(folder), "--out", str(job.out_dir),
+               "--cutoff", str(float(o.get("cutoff_s", 30.0))), "--score-cap", str(float(o.get("score_cap_s", 20.0)))]
+        if _accepts_latency_mode(script):  # an older MouseAnalyzer chosen by the user has no such option
+            cmd += ["--latency-mode", str(o.get("latency_mode") or HOTPAD_LATENCY_MODE)]
+        return cmd + ["--only", *names] + ([] if o.get("report_video", True) else ["--no-audit-video"])
     if job.kind == "hotpad-hang":
         return [
             engine.python, str(HOTPAD_BEEP_SCRIPT),
@@ -429,8 +440,12 @@ class JobRunner:
             except OSError:
                 fp = ""
             vids.append({"file": Path(v["path"]).name, "animal": v["animal"], "trial": v.get("trial", 1), "fingerprint": fp})
+        options = dict(job.options)
+        if job.kind == "hotpad":
+            if _accepts_latency_mode(engine.script("analyze_hotpad_batch.py")):
+                options["latency_mode"] = str(options.get("latency_mode") or HOTPAD_LATENCY_MODE)  # endpoint of the latency
         return {"job": job.id, "kind": job.kind, "kind_label": KIND_LABELS.get(job.kind, job.kind), "test": job.test,
-                "session": job.session, "videos": len(job.videos), "files": vids, "options": job.options,
+                "session": job.session, "videos": len(job.videos), "files": vids, "options": options,
                 "engine": {"bundled": engine.bundled, "version": engine.version}, "environment": audit.environment()}
 
     @staticmethod

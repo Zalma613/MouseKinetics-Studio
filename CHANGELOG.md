@@ -2,6 +2,12 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.84
+- **Hot plate latency is the animal's first reaction, not the removal time**: the analysis now reports the time to the first paw licking or jump/flinch (engine MouseAnalyzer v1.6.16). The time the experimenter takes to lift the animal off no longer counts. The removal time stays in `Kivetel_Latencia_mp`, and the new `Latencia_Mod` column and the audit log record which endpoint was used
+- **Warnings instead of silent fallbacks**: a trial whose first reaction is more than 3 s before the removal gets a warning; a trial with no detected reaction is labelled "Kivétel (reakció nem detektálva)" and the Review shows "manual decision needed" for it
+- **Review suggests the endpoint**: the animal's first paw licking or jump is marked "Endpoint (suggested)"; rearing is never suggested and the "reaction before removal" mode no longer accepts it
+- Existing results keep their old latency until the video is analysed again
+
 ## v1.10.83
 - **The bundled analysis engine is a pinned MouseAnalyzer release**: `mousekinetics/engine` is no longer a copy that can drift. `tools/sync_engine.py` takes only committed files from a clean MouseAnalyzer checkout whose commit is already on its `main`, and records the version, the exact commit and a SHA-256 of every file; `--check` and a test fail when a bundled file was edited by hand. Engine changes now go into MouseAnalyzer first (the studio's earlier engine edits are in MouseAnalyzer v1.6.15)
 - **No Tk window in the analysis**: the engine (MouseAnalyzer v1.6.15) runs headless; its desktop window is a separate module that the studio does not bundle. Results are unchanged
