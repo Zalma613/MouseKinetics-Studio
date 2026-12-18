@@ -3617,6 +3617,13 @@ textarea.methods {
   color: var(--text);
 }
 
+.btn-endpoint.suggested {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-weight: 600;
+}
+
 .btn-endpoint[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
