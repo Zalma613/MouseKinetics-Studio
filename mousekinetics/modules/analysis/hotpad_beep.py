@@ -88,7 +88,7 @@ def ffmpeg_exe() -> Optional[str]:
         import imageio_ffmpeg  # noqa: PLC0415
 
         return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - optional dependency: no ffmpeg means no beep detection, which the caller reports
         return None
 
 

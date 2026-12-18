@@ -1,0 +1,9 @@
+{
+  "_note": "Synthetic clips (tests/regression/make_clips.py). t_end is the true time the animal leaves the plate; t0 and the event count are what the pinned engine finds today: a change beyond the tolerance is a regression (or an improvement to review and record here).",
+  "tolerance_s": 0.2,
+  "clips": {
+    "sziv_A": {"t_end": 9.0, "t0": 6.73, "events": 0},
+    "sziv_B": {"t_end": 7.0, "t0": 0.0, "events": 0},
+    "sziv_C": {"t_end": 11.0, "t0": 1.5, "events": 0}
+  }
+}

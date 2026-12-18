@@ -2,11 +2,19 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.92
+## v1.10.94
 - **Count statistics are modelled as counts (engine MouseAnalyzer v1.6.19–v1.6.24)**: foot faults and nose dips use a negative-binomial mixed model instead of a square-root linear model; the faulty-step rate (faulty steps per step, step count as exposure) is the first ladder measure. Continuous measures get a random time slope where the data allow it, and the primary measure of a small experiment (under 30 animals) its p value from a parametric bootstrap
 - **Effect sizes with 95% confidence intervals** in the statistics table and the PDF report: ratio of rate ratios or time ratios (last vs first session), adjusted difference, hazard ratio
 - **ANCOVA** (post-measurement ~ baseline + group) next to the time × group test, in its own FDR family; hot plate: hazard ratios (Cox) per session and a stratified Cox time × group test with animal-clustered standard errors for repeated exposures
 - **Primary endpoint, fixed before the run**: the Statistics step asks for it (required), it is part of the locked plan and of the audit log, its test gets its own FDR family and opens the report; the methods paragraph describes the new models. Everything else is explicitly exploratory
+
+## v1.10.93
+- **Regression check of the analysis engine**: a slower CI job (`regression.yml`, on `main`, by hand, on pull requests that touch the engine, the analysis modules or the pinned packages, and on any pull request labelled `regression`) installs the pinned CPU packages, draws three synthetic hot plate clips (no real recordings) and runs the real engine on them twice. It fails when the start or end time moves by more than 0.2 s, the event count changes, or the two runs do not give identical result files. Run it by hand with `python tests/regression/run_regression.py`
+- Ladder clips and annotated events (F1) need real, annotated recordings: they are not in the public repository and wait for the validation sample
+
+## v1.10.92
+- **Fewer silent failures in the modules**: when the position-in-mm alignment of a ladder run cannot be written, when its START/GOAL/fault anchors cannot be read, or when the deinterlace check fails (an interlaced video then keeps its comb artefacts), the run log now carries a warning with the reason instead of nothing. Recorder camera and write errors leave a log trace too
+- A test now fails when a broad `except Exception` in the modules has neither a stated reason nor a log call, so a new silent fallback cannot slip in
 
 ## v1.10.91
 - **Pinned analysis environment**: `requirements/elemzes-macos-arm64.txt`, `elemzes-windows.txt` and `elemzes-linux-cpu.txt` list the exact version of every analysis package (the same torch and ultralytics on every platform). The one-click install in the Analysis step uses the pinned list on macOS (Apple silicon) and Windows. `tools/lock_requirements.py` rewrites them (a test fails when `requirements-elemzes.txt` changed without it)

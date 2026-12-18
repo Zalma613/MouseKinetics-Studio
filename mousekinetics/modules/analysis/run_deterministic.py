@@ -68,7 +68,7 @@ def probe() -> dict:
             device, gpu = "cuda", torch.cuda.get_device_name(0)
         elif getattr(getattr(torch, "backends", None), "mps", None) is not None and torch.backends.mps.is_available():
             device, gpu = "mps", "Apple Metal (MPS)"
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - no usable torch: the device stays "cpu"
         pass
     out["device"], out["gpu"] = device, gpu
     return out
