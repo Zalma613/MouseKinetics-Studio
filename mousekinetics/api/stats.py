@@ -28,6 +28,7 @@ class StatsSettings(BaseModel):
     facet: str = ""
     use_review: bool = True
     covariate: str = ""
+    primary: str = ""
     comparisons: list[dict[str, str]] = Field(default_factory=list)
 
 
@@ -69,7 +70,7 @@ class StatsApi(ApiArea):
     def stats_state(self) -> dict[str, Any]:
         p = self.ctx.project()
         e = ana_engine.find_engine()
-        return {"overview": st_mod.overview(p), "columns": st_mod.animal_columns(p), "settings": st_mod.load_settings(p),
+        return {"overview": st_mod.overview(p), "columns": st_mod.animal_columns(p), "settings": st_mod.load_settings(p), "primary_options": st_mod.primary_options(),
                 "quantities": jr.load_quantities(p), "life_events": st_mod.life_events(p),
                 "missing": self._stats_packages(e), "runner": self.runner.status(), "results": st_mod.results(p),
                 "source_issues": ana_inv.source_issues(p)}
@@ -186,6 +187,8 @@ class StatsApi(ApiArea):
             raise HTTPException(status_code=400, detail="Válassz legalább egy mérési alkalmat")
         if not s["comparisons"]:
             raise HTTPException(status_code=400, detail="Válassz legalább egy összehasonlítást (melyik oszlop szerint)")
+        if not s.get("primary"):
+            raise HTTPException(status_code=400, detail="Futtatás előtt válaszd ki az elsődleges végpontot (a Beállítások közt). Előre rögzített, hogy a többi eredmény feltáró maradjon.")
         try:
             self.runner.start(e.python, p, s)
         except RuntimeError as exc:

@@ -1084,7 +1084,7 @@ function statSettings() {
     .filter((tr) => tr.querySelector("input").checked)
     .map((tr) => ({ factor: tr.dataset.col, type: tr.querySelector("select").value }));
   return { sessions, comparisons, color: $("selStatColor").value, facet: $("selStatFacet").value, use_review: $("chkStatReview").checked,
-    covariate: $("selStatCov").value };
+    covariate: $("selStatCov").value, primary: $("selStatPrimary").value };
 }
 
 const saveStatSettings = debounce(async () => {
@@ -1186,6 +1186,8 @@ function renderStats() {
   $("chkStatReview").checked = s.use_review !== false;
   fillSelect($("selStatCov"), [{ value: "", label: "Nincs" }, ...(d.quantities || []).map((q) => ({ value: q.key, label: q.unit ? `${q.name} (${q.unit})` : q.name }))]);
   $("selStatCov").value = s.covariate || "";
+  fillSelect($("selStatPrimary"), [{ value: "", label: "— válassz —" }, ...(d.primary_options || [])]);
+  $("selStatPrimary").value = s.primary || "";
   renderStatRunner(d.runner);
   renderStatResults(d.results);
 }
@@ -1276,7 +1278,7 @@ function bindStats() {
   }
   if ($("chkExpOnlyChanged")) $("chkExpOnlyChanged").addEventListener("change", renderStatExplorer);
   bindPackageInstall("btnStatInstall", "stStatPkg", loadStats);
-  for (const id of ["selStatColor", "selStatFacet", "chkStatReview", "selStatCov"]) $(id).addEventListener("change", saveStatSettings);
+  for (const id of ["selStatColor", "selStatFacet", "chkStatReview", "selStatCov", "selStatPrimary"]) $(id).addEventListener("change", saveStatSettings);
   if ($("chkStatReview")) $("chkStatReview").addEventListener("change", () => { loadRungProfile(); loadStatExplorer(); });
   if ($("selRungMetric")) $("selRungMetric").addEventListener("change", () => sx.rungProfile && renderRungProfile(sx.rungProfile));
   if ($("btnRungRefresh")) $("btnRungRefresh").addEventListener("click", loadRungProfile);

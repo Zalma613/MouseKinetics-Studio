@@ -34,9 +34,13 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-STATS_ENGINE_VERSION = "1.1"
+STATS_ENGINE_VERSION = "1.2"
+SMALL_SAMPLE_ANIMALS = 30  # below this many animals the likelihood-ratio chi-square is replaced by a parametric bootstrap
+SMALL_SAMPLE_BOOT = 199
 
 LADDER_METRICS: list[dict[str, Any]] = [
+    # primary ladder measure: faulty steps per step (the studio's pose track writes both counts); a run's exposure is its step count
+    {"col": "Hibas_Lepes_Db", "label": "Hibaarány: hibás lépések / lépés", "transform": "sqrt", "family": "nb", "offset_col": "Lepesek_Db", "primary": True},
     {"col": "Teljes_Athaladasi_Ido_mp", "label": "Teljes áthaladási idő (s)", "transform": "log"},
     {"col": "Netto_Mozgasi_Ido_mp", "label": "Nettó mozgási idő (s)", "transform": "log"},
     {"col": "Megallasok_OsszIdeje_mp", "label": "Megállások össz. ideje (s)", "transform": "log1p"},
@@ -132,6 +136,7 @@ class RoundConfig:
     comparisons: list[dict[str, Any]] = field(default_factory=list)
     covariate_cols: dict[str, str] = field(default_factory=dict)  # time -> numeric column of the animal table
     seed: int = 2026
+    primary: str = ""  # pre-chosen primary endpoint: a ladder measure column (e.g. "Hibas_Lepes_Db") or "hotpad"; empty = none chosen
 
     @classmethod
     def load(cls, path: Path) -> "RoundConfig":
@@ -293,7 +298,7 @@ def ladder_comparison(runs: pd.DataFrame, metric: dict[str, Any], comp: dict[str
     d["y"] = _transform(d[metric["col"]], metric.get("transform", "none"))
     d = d.dropna(subset=["y", factor])
     res: dict[str, Any] = {"teszt": "létra", "osszehasonlitas": comp["name"], "mutato": metric["label"],
-                           "n_allat": int(d["Egyed_ID"].nunique()), "n_futas": int(len(d)), "modszer": "kevés adat", "p": np.nan}
+                           "mutato_kod": metric["col"], "n_allat": int(d["Egyed_ID"].nunique()), "n_futas": int(len(d)), "modszer": "kevés adat", "p": np.nan}
     # only time points where every group was measured (e.g. one group not filmed at baseline)
     n_lv = d[factor].nunique()
     present_times = [t for t in times if d.loc[d["Ido"] == t, factor].nunique() == n_lv]
@@ -324,7 +329,7 @@ def ladder_comparison(runs: pd.DataFrame, metric: dict[str, Any], comp: dict[str
         res["valtozas_median"] = "; ".join(f"{k}: {v:+.2f}" for k, v in summ.items())
     if metric.get("family") in GLMM_FAMILIES:
         try:
-            g = glmm_interaction_test(d, metric, ftype == "numeric", n_boot=int(comp.get("bootstrap", 0) or 0))
+            g = glmm_interaction_test(d, metric, ftype == "numeric", n_boot=_boot_n(comp, metric, d))
             if not g["converged"]:
                 raise RuntimeError("az illesztés nem konvergált")
             res["p"] = g["p_boot"] if g.get("p_boot") is not None else g["p"]
@@ -339,23 +344,19 @@ def ladder_comparison(runs: pd.DataFrame, metric: dict[str, Any], comp: dict[str
     try:
         import warnings  # noqa: PLC0415
 
-        import statsmodels.formula.api as smf  # noqa: PLC0415
+        import statsmodels.formula.api  # noqa: F401, PLC0415  - the mixed model needs statsmodels; ImportError -> visible fallback
 
         with warnings.catch_warnings():
             # a near-zero animal variance (singular random effect) is common with few runs per animal
             warnings.simplefilter("ignore")
-            full = _fit_mixed(smf, f"y ~ C(ti) * {fterm}", d)
-            red = _fit_mixed(smf, f"y ~ C(ti) + {fterm}", d)
-        lr = 2.0 * (full.llf - red.llf)
-        dfd = len(full.fe_params) - len(red.fe_params)
-        if not np.isfinite(lr) or dfd <= 0:
-            raise ValueError("degenerate model")
-        res["p"] = float(stats.chi2.sf(max(lr, 0.0), dfd))
-        res["modszer"] = f"kevert modell, idő×{factor} (LRT, df={dfd})"
-        if ftype == "numeric":
-            terms = [k for k in full.fe_params.index if ":f" in k]
-            if terms:
-                res["becsles"] = f"{full.fe_params[terms[-1]]:+.3f} (transzformált skála / dózisegység)"
+            lm = lmm_interaction_test(d, fterm, ftype == "numeric", metric.get("transform", "none"), n_boot=_boot_n(comp, metric, d))
+        res["p"] = lm["p"] if lm.get("p_boot") is None else lm["p_boot"]
+        boot = f", parametrikus bootstrap p ({lm['n_boot']} minta)" if lm.get("p_boot") is not None else ""
+        res["modszer"] = f"{lm['modszer_resz']}, idő×{factor} (LRT, df={lm['df']}{boot})"
+        res["p_lrt_chi2"] = lm["p"]
+        for k in ("hatasmeret_tipus", "hatasmeret", "ci95_also", "ci95_felso", "hatasmeret_szoveg"):
+            if k in lm:
+                res[k] = lm[k]
         return res
     except Exception as exc:  # noqa: BLE001  - fall back to a simple test below, but never silently
         fail = f"{type(exc).__name__}: {exc}".strip()[:120]
@@ -377,13 +378,146 @@ def ladder_comparison(runs: pd.DataFrame, metric: dict[str, Any], comp: dict[str
     return res
 
 
-def _fit_mixed(smf: Any, formula: str, d: pd.DataFrame) -> Any:
-    """ML fit of a random-intercept model; Powell when the gradient optimisers hit a singular matrix."""
-    model = smf.mixedlm(formula, d, groups=d["Egyed_ID"])
+def _fit_mixed(smf: Any, formula: str, d: pd.DataFrame, reml: bool = False, slope: bool = False) -> Any:
+    """Fit of a random-intercept (optionally + random time slope) model; Powell when the gradient optimisers hit a singular matrix."""
+    kw: dict[str, Any] = {"re_formula": "~ti"} if slope else {}
+    model = smf.mixedlm(formula, d, groups=d["Egyed_ID"], **kw)
     try:
-        return model.fit(reml=False)
+        return model.fit(reml=reml)
     except (np.linalg.LinAlgError, ValueError):
-        return model.fit(reml=False, method="powell")
+        return model.fit(reml=reml, method="powell")
+
+
+def _boot_n(comp: dict[str, Any], metric: dict[str, Any], d: pd.DataFrame) -> int:
+    """Bootstrap replicates for the interaction test. ``bootstrap`` in the comparison wins (0 = off); otherwise the
+    primary measure of a small experiment (< SMALL_SAMPLE_ANIMALS animals) gets one, since the chi-square LRT is too liberal there."""
+    n = comp.get("bootstrap")
+    if n is not None:
+        return int(n or 0)
+    return SMALL_SAMPLE_BOOT if metric.get("primary") and d["Egyed_ID"].nunique() < SMALL_SAMPLE_ANIMALS else 0
+
+
+def _slope_ok(fit: Any) -> bool:
+    """A random-slope fit is kept only when it converged and its covariance is not (near) singular."""
+    try:
+        cov = np.asarray(fit.cov_re, float)
+        ev = np.linalg.eigvalsh(cov)
+        scale = max(float(np.trace(cov)), 1e-12)
+        return bool(getattr(fit, "converged", True)) and bool(np.all(np.isfinite(ev))) and float(ev.min()) > 1e-4 * scale and float(fit.scale) > 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _simulate_lmm(fit: Any, d: pd.DataFrame, slope: bool, rng: np.random.Generator) -> np.ndarray:
+    """New response from a fitted LMM (fresh animal effects): fixed part + random effects + residual."""
+    mean = np.asarray(fit.model.exog @ fit.fe_params.to_numpy(), float)
+    g = d["Egyed_ID"].to_numpy()
+    uniq, inv = np.unique(g, return_inverse=True)
+    cov = np.atleast_2d(np.asarray(fit.cov_re, float))
+    b = rng.multivariate_normal(np.zeros(cov.shape[0]), cov, size=len(uniq), check_valid="ignore")
+    z = d["ti"].to_numpy(float)
+    re = b[inv, 0] + (b[inv, 1] * z if slope else 0.0)
+    return mean + re + rng.normal(0.0, np.sqrt(float(fit.scale)), len(d))
+
+
+def lmm_interaction_test(d: pd.DataFrame, fterm: str, numeric_factor: bool, transform: str, n_boot: int = 0,
+                         seed: int = 2026) -> dict[str, Any]:
+    """Time x factor interaction of a continuous measure (``d['y']`` already transformed).
+
+    Random effects: animal intercept, plus a random slope for time when there are >= 3 time points and the
+    data bear it (else dropped, with the reason). The test is the likelihood ratio of two ML fits, with the
+    asymptotic chi-square p or (``n_boot`` > 0) a parametric-bootstrap p; the effect (last vs first time point)
+    comes from the REML fit of the full model with its Wald 95% CI.
+    """
+    import warnings  # noqa: PLC0415
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # boundary / singular fits are common with few runs and are handled below
+        return _lmm_interaction_test(d, fterm, numeric_factor, transform, n_boot, seed)
+
+
+def _lmm_interaction_test(d: pd.DataFrame, fterm: str, numeric_factor: bool, transform: str, n_boot: int, seed: int) -> dict[str, Any]:
+    import statsmodels.formula.api as smf  # noqa: PLC0415
+
+    d = d.copy()
+    times = sorted(d["ti"].unique())
+    last_t = times[-1]
+    re_note = "intercept"
+    slope = False
+    slope_why = ""
+    f_full, f_red = f"y ~ C(ti) * {fterm}", f"y ~ C(ti) + {fterm}"
+    full = None
+    if len(times) >= 3 and d.groupby("Egyed_ID").size().min() >= 3:
+        try:
+            cand = _fit_mixed(smf, f_full, d, slope=True)
+            if _slope_ok(cand):
+                slope, full, re_note = True, cand, "intercept + időmeredekség"
+            else:
+                slope_why = "a meredekség varianciája nem becsülhető (szinguláris)"
+        except Exception as exc:  # noqa: BLE001
+            slope_why = f"{type(exc).__name__}"
+    elif len(times) < 3:
+        slope_why = "2 időpontnál nem becsülhető"
+    else:
+        slope_why = "túl kevés futás állatonként"
+    if full is None:
+        full = _fit_mixed(smf, f_full, d)
+    red = _fit_mixed(smf, f_red, d, slope=slope)
+    lr = max(2.0 * (full.llf - red.llf), 0.0)
+    dfd = len(full.fe_params) - len(red.fe_params)
+    if not np.isfinite(lr) or dfd <= 0:
+        raise ValueError("degenerate model")
+    out: dict[str, Any] = {"p": float(stats.chi2.sf(lr, dfd)), "df": dfd, "lr": lr, "random_effects": re_note,
+                           "modszer_resz": f"kevert modell (véletlen hatás: {re_note}" + (f"; meredekség elhagyva: {slope_why}" if slope_why else "") + ")"}
+    if n_boot and n_boot > 0:
+        rng = np.random.default_rng(seed)
+        ge = done = 0
+        for _ in range(int(n_boot)):
+            db = d.assign(y=_simulate_lmm(red, d, slope, rng))
+            try:
+                f1 = _fit_mixed(smf, f_full, db, slope=slope)
+                f0 = _fit_mixed(smf, f_red, db, slope=slope)
+            except Exception:  # noqa: BLE001 - a failed replicate is skipped
+                continue
+            done += 1
+            if 2.0 * (f1.llf - f0.llf) >= lr - 1e-9:
+                ge += 1
+        if done >= max(20, int(0.8 * n_boot)):
+            out["p_boot"] = (ge + 1.0) / (done + 1.0)
+            out["n_boot"] = done
+    # effect: REML fit of the full model, last time point vs first, with Wald CI
+    try:
+        reml = _fit_mixed(smf, f_full, d, reml=True, slope=slope)
+        out.update(_lmm_effect(reml, last_t, transform, numeric_factor))
+    except Exception:  # noqa: BLE001 - the test stands without the REML effect
+        pass
+    return out
+
+
+def _lmm_effect(fit: Any, last_t: Any, transform: str, numeric_factor: bool) -> dict[str, Any]:
+    z = 1.959964
+    items = []
+    for k in fit.fe_params.index:
+        if ":" in k and f"C(ti)[T.{last_t}]" in k:
+            b, se = float(fit.fe_params[k]), float(fit.bse_fe[k])
+            lab = k.split(":", 1)[1]
+            lab = "dózisegység" if lab == "f" else lab.replace("C(f)[T.", "").rstrip("]")
+            items.append((lab, b, se))
+    if not items:
+        return {}
+    ratio = transform in ("log", "log1p")
+    if ratio:
+        txt = "; ".join(f"{lab}: ×{np.exp(b):.2f} [{np.exp(b - z * se):.2f}–{np.exp(b + z * se):.2f}]" for lab, b, se in items)
+        kind, what = "arány-hányados", "időarányok hányadosa (utolsó vs első időpont)"
+    else:
+        txt = "; ".join(f"{lab}: {b:+.2f} [{b - z * se:+.2f}–{b + z * se:+.2f}]" for lab, b, se in items)
+        kind, what = "különbségek különbsége", "különbségek különbsége, transzformált skála (utolsó vs első időpont)"
+    out: dict[str, Any] = {"hatasmeret_szoveg": f"{what}: {txt}"}
+    if len(items) == 1:
+        lab, b, se = items[0]
+        f = np.exp if ratio else (lambda v: v)
+        out.update({"hatasmeret_tipus": kind, "hatasmeret": float(f(b)), "ci95_also": float(f(b - z * se)), "ci95_felso": float(f(b + z * se))})
+    return out
 
 
 # ----------------------------------------------------------------------------------------- count GLMM
@@ -557,7 +691,15 @@ def glmm_interaction_test(d: pd.DataFrame, metric: dict[str, Any], numeric_facto
     fam = metric.get("family", "nb")
     y = pd.to_numeric(d[metric["col"]], errors="coerce")
     off_col = metric.get("offset_col")
-    use_offset = bool(off_col and off_col in d.columns and pd.to_numeric(d[off_col], errors="coerce").gt(0).all())
+    use_offset = False
+    n_no_steps = 0
+    if off_col and off_col in d.columns:
+        pos = pd.to_numeric(d[off_col], errors="coerce").gt(0)
+        if pos.mean() >= 0.8:  # runs without a step count carry no exposure: left out of the rate model, and counted
+            n_no_steps = int((~pos).sum())
+            d = d[pos]
+            y = y[pos]
+            use_offset = True
     trials = None
     offset = None
     if fam == "binomial":
@@ -586,6 +728,8 @@ def glmm_interaction_test(d: pd.DataFrame, metric: dict[str, Any], numeric_facto
                            "offset": use_offset, "family": fam}
     method = {"nb": "negatív binomiális", "poisson": "Poisson", "binomial": "logit-binomiális"}[fam]
     out["modszer_resz"] = f"{method} GLMM" + (", offset: log(lépésszám)" if use_offset else ("" if fam == "binomial" else ", lépésszám nélkül (db/futás)"))
+    if n_no_steps:
+        out["modszer_resz"] += f", {n_no_steps} futás lépésszám nélkül kihagyva"
     if n_boot and n_boot > 0:
         rng = np.random.default_rng(seed)
         ge, done = 0, 0
@@ -609,6 +753,96 @@ def glmm_interaction_test(d: pd.DataFrame, metric: dict[str, Any], numeric_facto
     txt, est, lo, hi = _contrast_text(names, full["beta"], full["cov"], last_t, numeric_factor, what)
     out.update({"hatasmeret_szoveg": txt, "hatasmeret": est, "ci95_also": lo, "ci95_felso": hi,
                 "hatasmeret_tipus": "arány-hányados" if est is not None else ""})
+    return out
+
+
+# ------------------------------------------------------------------------------------------- ANCOVA
+def _ols(X: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, int]:
+    """Least squares: coefficients, their covariance, residual sum of squares, residual df."""
+    beta, *_ = np.linalg.lstsq(X, y, rcond=None)
+    resid = y - X @ beta
+    rss = float(resid @ resid)
+    dfr = len(y) - np.linalg.matrix_rank(X)
+    s2 = rss / dfr if dfr > 0 else float("nan")
+    return beta, s2 * np.linalg.pinv(X.T @ X), rss, dfr
+
+
+def _ancova_response(d: pd.DataFrame, metric: dict[str, Any]) -> pd.Series:
+    """Per-run response on the analysis scale (counts: log rate per step when the exposure is known)."""
+    raw = pd.to_numeric(d[metric["col"]], errors="coerce")
+    if metric.get("family") in ("nb", "poisson"):
+        off = metric.get("offset_col")
+        if off and off in d.columns:
+            steps = pd.to_numeric(d[off], errors="coerce")
+            return np.log((raw + 0.5) / steps.where(steps > 0))
+        return np.log(raw + 0.5)
+    return _transform(raw, metric.get("transform", "none"))
+
+
+def ladder_ancova(runs: pd.DataFrame, metric: dict[str, Any], comp: dict[str, Any], times: list[str]) -> list[dict[str, Any]]:
+    """Post-measurement ~ baseline + group, on animal means, for every time point after the baseline.
+
+    Usually more powerful than the time x group interaction when a baseline exists, because the baseline
+    absorbs the between-animal variation. One row per later time point (secondary analysis, own FDR family).
+    Effect: adjusted group difference (ratio for log-scale responses) with a t-based 95% CI.
+    """
+    factor, ftype = comp["factor"], comp.get("type", "categorical")
+    d = _subset(runs, comp.get("where", {})).copy()
+    d = d[d["Ido"].isin(times)]
+    d["y"] = _ancova_response(d, metric)
+    d = d.dropna(subset=["y", factor])
+    if d.empty:
+        return []
+    am = d.groupby(["Egyed_ID", "Ido"], as_index=False).agg(y=("y", "mean"), f=(factor, "first"))
+    present = [t for t in times if t in set(am["Ido"])]
+    if len(present) < 2:
+        return []
+    base_t = comp.get("baseline") if comp.get("baseline") in present else present[0]
+    ratio = metric.get("family") in ("nb", "poisson") or metric.get("transform") in ("log", "log1p")
+    out: list[dict[str, Any]] = []
+    for t in [x for x in present if x != base_t]:
+        w = am[am["Ido"] == base_t][["Egyed_ID", "y", "f"]].rename(columns={"y": "base"}).merge(
+            am[am["Ido"] == t][["Egyed_ID", "y"]].rename(columns={"y": "post"}), on="Egyed_ID").dropna()
+        res: dict[str, Any] = {"teszt": "létra", "osszehasonlitas": comp["name"], "mutato": f"{metric['label']} — ANCOVA ({t}, alap: {base_t})", "mutato_kod": metric["col"],
+                               "n_allat": int(len(w)), "n_futas": int(len(w)), "modszer": "kevés adat", "p": np.nan, "elemzes": "ANCOVA"}
+        if ftype == "numeric":
+            fv = pd.to_numeric(w["f"], errors="coerce")
+            cols_f, names = [fv.to_numpy(float)], ["f"]
+        else:
+            lv = sorted(w["f"].astype(str).unique())
+            cols_f = [(w["f"].astype(str) == v).to_numpy(float) for v in lv[1:]]
+            names = [f"{v}" for v in lv[1:]]
+        if not cols_f or len(w) < 4 + len(cols_f) or w["f"].astype(str).nunique() < 2:
+            out.append(res)
+            continue
+        X = np.column_stack([np.ones(len(w)), w["base"].to_numpy(float), *cols_f])
+        Xr = X[:, :2]
+        yv = w["post"].to_numpy(float)
+        beta, cov, rss_f, dfr = _ols(X, yv)
+        _, _, rss_r, _ = _ols(Xr, yv)
+        k = len(cols_f)
+        if dfr <= 0 or rss_f <= 0:
+            out.append(res)
+            continue
+        fstat = ((rss_r - rss_f) / k) / (rss_f / dfr)
+        res["p"] = float(stats.f.sf(max(fstat, 0.0), k, dfr))
+        res["modszer"] = f"ANCOVA: utó ~ alap + {factor} (F({k},{dfr}))"
+        tcrit = float(stats.t.ppf(0.975, dfr))
+        items = []
+        for i, nm in enumerate(names):
+            b, se_b = float(beta[2 + i]), float(np.sqrt(max(cov[2 + i, 2 + i], 0.0)))
+            items.append(("dózisegység" if nm == "f" else nm, b, se_b))
+        f = np.exp if ratio else (lambda v: v)
+        fmt = (lambda v: f"{v:.2f}") if ratio else (lambda v: f"{v:+.2f}")
+        what = "korrigált arány" if ratio else "korrigált különbség (transzformált skála)"
+        mult = "×" if ratio else ""
+        res["hatasmeret_szoveg"] = f"{what}: " + "; ".join(
+            f"{lab}: {mult}{fmt(f(b))} [{fmt(f(b - tcrit * sb))}–{fmt(f(b + tcrit * sb))}]" for lab, b, sb in items)
+        if len(items) == 1:
+            _, b, sb = items[0]
+            res.update({"hatasmeret_tipus": "korrigált arány" if ratio else "korrigált különbség", "hatasmeret": float(f(b)),
+                        "ci95_also": float(f(b - tcrit * sb)), "ci95_felso": float(f(b + tcrit * sb))})
+        out.append(res)
     return out
 
 
@@ -690,6 +924,118 @@ def hotpad_comparison(hp: pd.DataFrame, comp: dict[str, Any], time: str) -> dict
         chi, p, df = logrank(d["Ido_s"].values, d["Esemeny"].values, d[factor].astype(str).values)
         res["modszer"] = f"log-rank (df={df})"
     res["p"] = p
+    eff = cox_hazard_ratios(d, factor, ftype == "numeric")
+    if eff:
+        res.update(eff)
+    return res
+
+
+# --------------------------------------------------------------------------------------------- Cox
+def _cox_design(d: pd.DataFrame, factor: str, numeric: bool) -> tuple[pd.DataFrame, list[str]]:
+    """Factor columns for the Cox model: one dummy per non-reference level, or the numeric value (per dose unit)."""
+    if numeric:
+        return pd.DataFrame({"f": pd.to_numeric(d[factor], errors="coerce").to_numpy(float)}, index=d.index), ["dózisegység"]
+    lv = sorted(d[factor].astype(str).unique())
+    cols = {f"f[{v}]": (d[factor].astype(str) == v).astype(float).to_numpy() for v in lv[1:]}
+    return pd.DataFrame(cols, index=d.index), [f"{v} vs {lv[0]}" for v in lv[1:]]
+
+
+def cox_hazard_ratios(d: pd.DataFrame, factor: str, numeric: bool = False) -> Optional[dict[str, Any]]:
+    """Hazard ratio of each group (vs the first level) or per dose unit, with a Wald 95% CI.
+
+    ``d``: ``Ido_s`` (time on the plate), ``Esemeny`` (1 = reaction, 0 = censored). HR > 1: the reaction comes sooner.
+    Returns None when the model cannot be fitted (too few events, perfect separation, no statsmodels).
+    """
+    try:
+        import warnings  # noqa: PLC0415
+
+        from statsmodels.duration.hazard_regression import PHReg  # noqa: PLC0415
+
+        X, labels = _cox_design(d, factor, numeric)
+        if X.shape[1] == 0 or int(d["Esemeny"].sum()) < 3:
+            return None
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fit = PHReg(d["Ido_s"].to_numpy(float), X.to_numpy(float), status=d["Esemeny"].to_numpy(int), ties="efron").fit()
+        b, se = np.asarray(fit.params, float), np.asarray(fit.bse, float)
+        if not np.all(np.isfinite(b)) or not np.all(np.isfinite(se)) or np.any(se > 20):
+            return None
+    except Exception:  # noqa: BLE001 - the log-rank p stands without the effect size
+        return None
+    z = 1.959964
+    items = [(lab, float(np.exp(bi)), float(np.exp(bi - z * si)), float(np.exp(bi + z * si))) for lab, bi, si in zip(labels, b, se, strict=True)]
+    out: dict[str, Any] = {"hatasmeret_szoveg": "hazárdhányados: " + "; ".join(f"{lab}: {hr:.2f} [{lo:.2f}–{hi:.2f}]" for lab, hr, lo, hi in items)}
+    if len(items) == 1:
+        _, hr, lo, hi = items[0]
+        out.update({"hatasmeret_tipus": "hazárdhányados", "hatasmeret": hr, "ci95_also": lo, "ci95_felso": hi})
+    return out
+
+
+def hotpad_time_interaction(hp: pd.DataFrame, comp: dict[str, Any], times: list[str]) -> Optional[dict[str, Any]]:
+    """Time x factor interaction for repeated hot plate exposures: stratified Cox model, cluster-robust SE per animal.
+
+    Every exposure time has its own baseline hazard (strata), so learning / tolerance that shifts all groups alike is
+    not a treatment effect; the group effect and its change over exposures are estimated and the interaction block is
+    tested with a robust Wald chi-square. Returns None with fewer than two exposure times that have every group.
+    """
+    factor, ftype = comp["factor"], comp.get("type", "categorical")
+    d = _subset(hp[hp["Ido"].isin(times)], comp.get("where", {})).dropna(subset=[factor, "Ido_s", "Esemeny"])
+    n_lv = d[factor].nunique()
+    present = [t for t in times if d.loc[d["Ido"] == t, factor].nunique() == n_lv and (d["Ido"] == t).sum() >= 4]
+    d = d[d["Ido"].isin(present)]
+    res: dict[str, Any] = {"teszt": "hotpad", "osszehasonlitas": comp["name"], "mutato": f"Lapon töltött idő — idő×{factor}",
+                           "n_allat": int(d["Egyed_ID"].nunique()), "n_futas": int(len(d)), "modszer": "kevés adat", "p": np.nan, "elemzes": "Cox"}
+    if len(present) < 2 or n_lv < 2 or d["Egyed_ID"].nunique() < 4:
+        return None
+    caps = sorted({round(float(c), 3) for c in d["Plafon_s"]}) if "Plafon_s" in d else [HOTPAD_CAP_S]
+    if len(caps) > 1:
+        res["modszer"] = res["hiba"] = "hiba: eltérő pontozási plafonok az összehasonlításban (" + ", ".join(format(c, "g") + " s" for c in caps) + ")"
+        return res
+    try:
+        import warnings  # noqa: PLC0415
+
+        from statsmodels.duration.hazard_regression import PHReg  # noqa: PLC0415
+
+        F, _labels = _cox_design(d, factor, ftype == "numeric")
+        main = [F[c].to_numpy(float) for c in F.columns]
+        cols = list(main)
+        inter_idx = []
+        for t in present[1:]:
+            tv = (d["Ido"] == t).to_numpy(float)
+            for c in main:
+                cols.append(c * tv)
+                inter_idx.append(len(cols) - 1)
+        X = np.column_stack(cols)
+        strata = d["Ido"].map({t: i for i, t in enumerate(present)}).to_numpy()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model = PHReg(d["Ido_s"].to_numpy(float), X, status=d["Esemeny"].to_numpy(int), strata=strata, ties="efron")
+            fit = model.fit(groups=d["Egyed_ID"].astype(str).to_numpy())
+        b = np.asarray(fit.params, float)
+        cov = np.asarray(fit.cov_params(), float)
+        if not (np.all(np.isfinite(b)) and np.all(np.isfinite(cov))) or np.any(np.sqrt(np.diag(cov)) > 20):
+            raise ValueError("a modell nem stabil (kevés esemény vagy teljes szeparáció)")
+        bi, ci = b[inter_idx], cov[np.ix_(inter_idx, inter_idx)]
+        chi = float(bi @ np.linalg.solve(ci, bi))
+        res["p"] = float(stats.chi2.sf(max(chi, 0.0), len(inter_idx)))
+        res["modszer"] = f"Cox-modell időpontonként saját alapkockázattal, idő×{factor} (klaszter-robusztus Wald, df={len(inter_idx)}, klaszter: állat)"
+        res["idopontok"] = " → ".join(present)
+        # group effect at the last exposure = main + interaction with the last time
+        z = 1.959964
+        k = F.shape[1]
+        items = []
+        for j in range(k):
+            idx = [j, k * (len(present) - 1) + j]
+            lin = b[idx].sum()
+            se_l = float(np.sqrt(max(cov[np.ix_(idx, idx)].sum(), 0.0)))
+            items.append((_labels[j], float(np.exp(lin)), float(np.exp(lin - z * se_l)), float(np.exp(lin + z * se_l))))
+        res["hatasmeret_szoveg"] = f"hazárdhányados az utolsó időponton ({present[-1]}): " + "; ".join(f"{lab}: {hr:.2f} [{lo:.2f}–{hi:.2f}]" for lab, hr, lo, hi in items)
+        if len(items) == 1:
+            _, hr, lo, hi = items[0]
+            res.update({"hatasmeret_tipus": "hazárdhányados", "hatasmeret": hr, "ci95_also": lo, "ci95_felso": hi})
+    except Exception as exc:  # noqa: BLE001 - reported, never silent
+        res["modszer"] = f"Cox-modell nem futott ({type(exc).__name__}: {str(exc)[:80]})"
+        res["hiba"] = res["modszer"]
     return res
 
 
@@ -977,6 +1323,36 @@ def _table_pages(df: pd.DataFrame, title: str, per_page: int = 34):
     return figs
 
 
+def _primary_rows(res: pd.DataFrame, primary: str) -> pd.Series:
+    """Rows of the pre-chosen primary endpoint: its time x group test (not the ANCOVA companion).
+
+    Hot plate: the repeated-exposure Cox interaction when there is one, else the per-time comparisons."""
+    mark = pd.Series(False, index=res.index)
+    if not primary:
+        return mark
+    if primary == "hotpad":
+        hp = res["teszt"].eq("hotpad")
+        inter = hp & (res["elemzes"].eq("Cox") if "elemzes" in res.columns else False)
+        return inter if inter.any() else hp
+    code = res["mutato_kod"] if "mutato_kod" in res.columns else pd.Series("", index=res.index)
+    anc = res["elemzes"].eq("ANCOVA") if "elemzes" in res.columns else pd.Series(False, index=res.index)
+    return res["teszt"].eq("létra") & code.eq(primary) & ~anc
+
+
+def _primary_report_lines(res: pd.DataFrame, primary: str, metrics: list[dict[str, Any]]) -> list[str]:
+    if not primary:
+        return ["## Elsődleges végpont", "Nincs előre rögzített elsődleges végpont: minden eredmény feltáró jellegű.", ""]
+    label = "Hotpad: lapon töltött idő" if primary == "hotpad" else next((m["label"] for m in metrics if m["col"] == primary), primary)
+    lines = ["## Elsődleges végpont (a futtatás előtt rögzítve)", f"{label}. Saját FDR-család; a többi mutató külön családban, feltáró jellegű."]
+    if not res.empty and "elsodleges" in res.columns:
+        for _, r in res[res["elsodleges"]].iterrows():
+            eff = f"; {r['hatasmeret_szoveg']}" if isinstance(r.get("hatasmeret_szoveg"), str) and r.get("hatasmeret_szoveg") else ""
+            p = "–" if pd.isna(r["p"]) else f"{r['p']:.3f}"
+            q = "–" if pd.isna(r["q"]) else f"{r['q']:.3f}"
+            lines.append(f"  • {r['osszehasonlitas']}: p={p}, q={q}{eff}")
+    return [*lines, ""]
+
+
 def run_round(cfg: RoundConfig, out_dir: Path, metrics: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
     """Build tables, statistics, figures and the PDF report of one round. Returns a summary dict."""
     import matplotlib  # noqa: PLC0415
@@ -986,6 +1362,8 @@ def run_round(cfg: RoundConfig, out_dir: Path, metrics: Optional[list[dict[str, 
     from matplotlib.backends.backend_pdf import PdfPages  # noqa: PLC0415
 
     metrics = metrics or LADDER_METRICS
+    # only an endpoint chosen in the config is primary (no choice = nothing is confirmatory); the default flag is a hint for the UI
+    metrics = [{**m, "primary": bool(cfg.primary) and m["col"] == cfg.primary} for m in metrics]
     out_dir = Path(out_dir)
     (out_dir / "abrak").mkdir(parents=True, exist_ok=True)
     animals = load_animals(cfg)
@@ -1004,19 +1382,27 @@ def run_round(cfg: RoundConfig, out_dir: Path, metrics: Optional[list[dict[str, 
         if comp.get("ladder", True) and not runs.empty:
             for m in metrics:
                 results.append(ladder_comparison(runs, m, comp, cfg.times))
+                if comp.get("ancova", True):
+                    results.extend(ladder_ancova(runs, m, comp, cfg.times))
         if comp.get("hotpad", True) and not hp.empty:
             for tm in cfg.times:
                 if tm in set(hp["Ido"]):
                     results.append(hotpad_comparison(hp, comp, tm))
+            inter = hotpad_time_interaction(hp, comp, cfg.times)
+            if inter is not None:
+                results.append(inter)
     res = pd.DataFrame(results)
     if not res.empty:
+        res["elsodleges"] = _primary_rows(res, cfg.primary)
         # Tests that fell back to a simpler method answer a different question: their own FDR family
         fb = res["visszaeses"].fillna(False).astype(bool) if "visszaeses" in res.columns else pd.Series(False, index=res.index)
+        anc = res["elemzes"].eq("ANCOVA") if "elemzes" in res.columns else pd.Series(False, index=res.index)
+        prim = res["elsodleges"] & ~fb
         res["q"] = np.nan
-        for fam in (~fb, fb):
+        for fam in (prim, ~fb & ~anc & ~prim, fb, anc & ~fb & ~prim):
             if fam.any():
                 res.loc[fam, "q"] = bh_fdr(res.loc[fam, "p"].tolist())
-        res["q_csalad"] = np.where(fb, "visszaesés", "fő")
+        res["q_csalad"] = np.where(prim, "elsődleges", np.where(fb, "visszaesés", np.where(anc, "ANCOVA", "fő")))
 
     decisions = pd.DataFrame(dec_l + dec_h)
     for mid in miss_l:
@@ -1066,8 +1452,10 @@ def run_round(cfg: RoundConfig, out_dir: Path, metrics: Optional[list[dict[str, 
     nom = res[(res["p"] < 0.05) & ~((res["q"] < 0.05) & ~fb_rows)] if not res.empty else res
     note_file = out_dir / "_terv_jegyzet.txt"  # written by the studio: how the settings relate to the locked analysis plan
     plan_note = note_file.read_text(encoding="utf-8").strip().splitlines() if note_file.is_file() else []
+    prim_lines = _primary_report_lines(res, cfg.primary, metrics)
     lines = [f"Kör: {cfg.name}   ·   statisztikai modul v{STATS_ENGINE_VERSION}", "",
              *(plan_note + [""] if plan_note else []),
+             *prim_lines,
              "## Adatok",
              "Létra (állatok száma időpontonként): " + ", ".join(f"{t}: {n}" for t, n in n_l.items()),
              "Hotpad (állatok száma időpontonként): " + ", ".join(f"{t}: {n}" for t, n in n_h.items()),
@@ -1082,11 +1470,15 @@ def run_round(cfg: RoundConfig, out_dir: Path, metrics: Optional[list[dict[str, 
     lines += ["", "## Módszer",
               "Létra: minden futás egy sor; kevert modell: mutató ~ idő × csoport + (1 | állat). A kérdés: másképp változott-e",
               "a csoport az idő során (idő×csoport kölcsönhatás, likelihood-arány teszt). Időket log-transzformálva (lineáris",
-              "kevert modell). A hibaszámok negatív binomiális GLMM-mel (log kapcsolat, állat véletlen intercept); ha a",
+              "kevert modell; ≥ 3 időpontnál időmeredekség is véletlen hatás, ha az adat elbírja, különben dokumentáltan",
+              "elhagyva; a hatásméret REML-becslés Wald-CI-vel; kis mintánál az elsődleges mutató p-értéke parametrikus",
+              "bootstrap LRT-ből). A hibaszámok negatív binomiális GLMM-mel (log kapcsolat, állat véletlen intercept); ha a",
               "lépésszám ismert, log(lépésszám) az offset, így a modell a hibaarányt vizsgálja. Hatásméret: arányok hányadosa",
-              "95%-os CI-vel. Ha a modell nem illeszthető: állatátlagok változása, Kruskal–Wallis / Spearman.",
+              "95%-os CI-vel. Mellette ANCOVA (utó ~ alap + csoport, állatátlagokon) minden alap utáni időpontra: külön FDR-család,",
+              "korrigált különbség / arány 95%-os CI-vel. Ha a modell nem illeszthető: állatátlagok változása, Kruskal–Wallis / Spearman.",
               "Hotpad: a 20 s-os pontszám lecenzúrázott adat (20 s elérve, vagy a videó a levétel előtt véget ért), ezért",
-              "Kaplan–Meier görbe és log-rank próba (dózisnál trendpróba), nem az értékek átlaga.",
+              "Kaplan–Meier görbe és log-rank próba (dózisnál trendpróba), nem az értékek átlaga; hatásméret: hazárdhányados 95%-os CI-vel",
+              "(Cox). Ismételt expozíciónál idő×csoport Cox-modell időpontonként saját alapkockázattal, állatonkénti klaszter-robusztus SE-vel.",
               "Egy időponton belüli hotpad-különbség a kiinduló (0. napi) méréskor még nem kezeléshatás, hanem",
               "a csoportok közti kiinduló eltérés.",
               "Minden p-érték együtt korrigálva (Benjamini–Hochberg FDR → q).",
@@ -1107,7 +1499,7 @@ def run_round(cfg: RoundConfig, out_dir: Path, metrics: Optional[list[dict[str, 
         for _, f in figs:
             pdf.savefig(f)
     plt.close("all")
-    return {"runs": len(runs), "hotpad": len(hp), "tests": len(res), "significant_q05": int(len(sig)),
+    return {"runs": len(runs), "hotpad": len(hp), "primary": cfg.primary, "tests": len(res), "significant_q05": int(len(sig)),
             "nominal_p05": int(len(nom)), "validation_videos": int(len(val)), "decisions": int(len(decisions))}
 
 

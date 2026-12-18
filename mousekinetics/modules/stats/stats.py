@@ -52,11 +52,27 @@ def _is_num(v: str) -> bool:
         return False
 
 
+def primary_options() -> list[dict[str, str]]:
+    """Endpoints that can be fixed as the primary one before a run (the engine's ladder measures, the pose-track ones, the hot plate)."""
+    from ..review import kinematics  # noqa: PLC0415
+
+    opts = [("Hibas_Lepes_Db", "Létra: hibaarány (hibás lépések / lépés)"), ("Mancs_Labhiba_Db", "Létra: lábhibák / futás"),
+            ("Teljes_Athaladasi_Ido_mp", "Létra: teljes áthaladási idő"), ("Netto_Mozgasi_Ido_mp", "Létra: nettó mozgási idő"),
+            ("Megallasok_OsszIdeje_mp", "Létra: megállások összideje"), ("Orr_Lenezes_Db", "Létra: orr-lenézések"),
+            ("Atlagsebesseg_cm_mp", "Létra: átlagsebesség")]
+    seen = {c for c, _ in opts}
+    for col, label, _unit, _trans in kinematics.LADDER_POSE_METRICS:
+        if col not in seen:
+            opts.append((col, f"Létra: {label}"))
+    opts.append(("hotpad", "Hotpad: lapon töltött idő (Kaplan–Meier, Cox)"))
+    return [{"value": c, "label": l} for c, l in opts]
+
+
 def default_settings(p: Project) -> dict[str, Any]:
     cols = animal_columns(p)
     names = [c["name"] for c in cols if c["n_values"] >= 2]
     color = "Csoport" if "Csoport" in names else (names[0] if names else "")
-    return {"sessions": [s.key for s in p.sessions], "color": color, "facet": "", "use_review": True, "covariate": "",
+    return {"sessions": [s.key for s in p.sessions], "color": color, "facet": "", "use_review": True, "covariate": "", "primary": "",
             "comparisons": [{"factor": color, "type": "categorical"}] if color else []}
 
 
@@ -80,6 +96,7 @@ def save_settings(p: Project, s: dict[str, Any]) -> dict[str, Any]:
         "facet": s.get("facet") if s.get("facet") in cols else "",
         "use_review": bool(s.get("use_review", True)),
         "covariate": s.get("covariate") if s.get("covariate") in {q["key"] for q in jr.load_quantities(p)} else "",
+        "primary": s.get("primary") if s.get("primary") in {o["value"] for o in primary_options()} else "",
         "comparisons": [{"factor": c["factor"], "type": "numeric" if c.get("type") == "numeric" else "categorical"}
                         for c in s.get("comparisons", []) if c.get("factor") in cols],
     }
@@ -107,6 +124,8 @@ def _read_settings_file(p: Project) -> dict[str, Any]:
 def plan_hash(s: dict[str, Any]) -> str:
     """Fingerprint of everything that decides the analysis (not of the lock record itself)."""
     core = {k: s.get(k) for k in ("sessions", "color", "facet", "use_review", "covariate", "comparisons")}
+    if s.get("primary"):  # added later: plans locked before the primary endpoint existed keep their fingerprint
+        core["primary"] = s["primary"]
     return hashlib.sha256(json.dumps(core, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
@@ -248,7 +267,7 @@ class StatsRunner:
         for c in s["comparisons"]:
             comps.append({"name": c["factor"], "factor": c["factor"], "type": c["type"]})
         job = {"project": str(p.folder), "name": p.name, "sessions": s["sessions"], "color": s["color"], "facet": s["facet"],
-               "use_review": s["use_review"], "comparisons": comps}
+               "use_review": s["use_review"], "comparisons": comps, "primary": s.get("primary", "")}
         if s.get("covariate"):  # journal value of every animal measured closest to each session's date
             q = next(x for x in jr.load_quantities(p) if x["key"] == s["covariate"])
             cov = {}

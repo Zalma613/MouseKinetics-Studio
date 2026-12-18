@@ -321,6 +321,7 @@ def main() -> int:
         hotpad_sources=[{"time": k, "csv": f"hotpad/{k}/hotpad.csv"} for k in sessions],
         animals_csv="allatok.csv", facet=job.get("facet") or None, color=job.get("color") or None,
         color_order=job.get("color_order") or [], comparisons=job.get("comparisons") or [], covariate_cols=cov_cols,
+        primary=job.get("primary") or "",
     )
     from mousekinetics.modules.review import kinematics  # noqa: PLC0415
 

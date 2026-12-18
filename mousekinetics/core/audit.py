@@ -209,6 +209,15 @@ def summary_text(e: dict[str, Any]) -> str:
     return ""
 
 
+def _primary_label(code: str) -> str:
+    try:
+        from ..modules.stats import stats as st_mod  # noqa: PLC0415
+
+        return next((o["label"] for o in st_mod.primary_options() if o["value"] == code), code)
+    except Exception:  # noqa: BLE001 - the code is a fine label
+        return code
+
+
 def methods_text(folder: Path, lang: str = "en") -> str:
     """A methods paragraph from what the log shows was actually done."""
     ev = read(folder)
@@ -252,9 +261,17 @@ def methods_text(folder: Path, lang: str = "en") -> str:
                              + "the reviewer did not see the animal's identity or the measuring session, and the recordings were "
                              "presented in random order.")
         if stats:
-            parts.append("Ladder measures were compared with linear mixed models (measure ~ time × group + (1 | animal), likelihood-ratio "
-                         "test of the interaction); hot-plate latencies, right-censored at the scoring cap, with Kaplan–Meier curves and "
-                         "log-rank tests. All p values were corrected together (Benjamini–Hochberg FDR).")
+            prim = str((stats[-1]["details"] or {}).get("primary") or "")
+            parts.append("Ladder times and speeds were compared with linear mixed models (measure ~ time × group, animal as random intercept, "
+                         "plus a random time slope where the data allowed; likelihood-ratio test of the interaction, with a parametric "
+                         "bootstrap for the primary endpoint in small groups), fault counts with negative-binomial mixed models "
+                         "(offset: log of the number of steps), each with an effect size and 95% confidence interval, and in addition "
+                         "ANCOVA (post-measurement ~ baseline + group). Hot-plate latencies, right-censored at the scoring cap, were "
+                         "shown with Kaplan–Meier curves and compared with log-rank tests and Cox models (hazard ratios; for repeated "
+                         "exposures stratified by exposure, with standard errors clustered by animal). "
+                         + (f"The primary endpoint ({_primary_label(prim)}) was fixed before the run; its tests form their own FDR family. " if prim
+                            else "No primary endpoint was fixed before the run; all results are exploratory. ")
+                         + "All other p values were corrected within their family (Benjamini–Hochberg FDR).")
         return " ".join(parts) or "No analysis has been logged in this project yet."
     parts = []
     if rec:
@@ -275,7 +292,15 @@ def methods_text(folder: Path, lang: str = "en") -> str:
                          + "az átnéző nem látta az állat azonosítóját és a mérési alkalmat, a felvételek véletlen sorrendben követték "
                          "egymást.")
     if stats:
-        parts.append("A létra-mutatókat lineáris kevert modellel hasonlítottuk össze (mutató ~ idő × csoport + (1 | állat), a kölcsönhatás "
-                     "likelihood-arány tesztje); a pontozási felső határnál cenzúrázott hotpad-időket Kaplan–Meier görbével és log-rank "
-                     "próbával. Minden p-értéket együtt korrigáltunk (Benjamini–Hochberg FDR).")
+        prim = str((stats[-1]["details"] or {}).get("primary") or "")
+        parts.append("A létra időit és sebességét lineáris kevert modellel hasonlítottuk össze (mutató ~ idő × csoport, állat véletlen "
+                     "intercepttel, és ahol az adat elbírta, véletlen időmeredekséggel; a kölcsönhatás likelihood-arány tesztje, kis "
+                     "csoportnál az elsődleges végpontra parametrikus bootstrappel), a hibaszámokat negatív binomiális kevert "
+                     "modellel (offset: a lépésszám logaritmusa), mindegyiket hatásmérettel és 95%-os megbízhatósági tartománnyal, "
+                     "emellett ANCOVA-val (utómérés ~ alapérték + csoport). A pontozási felső határnál cenzúrázott hotpad-időket "
+                     "Kaplan–Meier görbével mutattuk be, és log-rank próbával és Cox-modellel hasonlítottuk össze (hazárdhányados; "
+                     "ismételt expozíciónál expozíciónként rétegezve, állatonkénti klaszter-robusztus SE-vel). "
+                     + (f"Az elsődleges végpontot ({_primary_label(prim)}) a futtatás előtt rögzítettük; próbái külön FDR-családot kaptak. " if prim
+                        else "Elsődleges végpontot nem rögzítettünk a futtatás előtt, minden eredmény feltáró jellegű. ")
+                     + "A többi p-értéket családonként korrigáltuk (Benjamini–Hochberg FDR).")
     return " ".join(parts) or "Ebben a projektben még nincs naplózott elemzés."
