@@ -20,13 +20,18 @@ Besides the pooled (event-level) figures, the mean over recordings is given, so 
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import math
 from pathlib import Path
 from typing import Any, Optional
 
+from ...core import audit
 from ...core.animals import included
+from ...core.fsutil import atomic_write_text
 from ...core.project import Project
 from . import validation_sample
+from . import validation_stats as vs
 from .review import load_decisions, load_events, subjects
 
 TARGET_SHARE = 0.10  # at least this share of the recordings of a session should be scored by hand
@@ -119,11 +124,86 @@ def compute(p: Project, test: str = "letra") -> dict[str, Any]:
     out = {"test": test, "target_share": TARGET_SHARE, **_report(scored, totals), "sample": None}
     if sample:
         rows, _drawn = validation_sample.scored_rows(p)
+        ladder_items = [i for i in sample["items"] if i.get("kind", "letra") == "letra"]
         out["sample"] = {"seed": sample.get("seed"), "share": sample.get("share"), "drawn": len(sample["items"]),
                          "window_s": validation_sample.WINDOW_S, **_report(rows, totals),
                          # scored_share above is the share of ALL recordings of a session that were scored blind
-                         "unscored": len(sample["items"]) - len(rows)}
+                         "unscored": len(ladder_items) - len(rows),
+                         "by_category": vs.by_category(rows), "scorers": _scorer_agreement(sample),
+                         "detector_icc": vs.icc21([r.get("n_auto", r["tp"] + r["fp"]) for r in rows], [r.get("n_ref", r["tp"] + r["fn"]) for r in rows]),
+                         "reference": {"two_scorers": sum(1 for r in rows if r.get("two")),
+                                       "one_scorer": sum(1 for r in rows if not r.get("two"))},
+                         "hotpad": _hotpad_agreement(sample),
+                         "engine": audit.engine_version(), "studio": audit.studio_version()}
     return out
+
+
+REPORT_FILE = Path("statisztika") / "validacio_riport.json"
+
+
+def snapshot(p: Project, who: str = "") -> dict[str, Any]:
+    """Freeze the current report next to the statistics, with the engine and program version, and log it.
+
+    The file is what a methods section can cite: it names the engine that was validated, so a later engine version is
+    visibly not the one the figures belong to.
+    """
+    rep = compute(p)
+    smp = rep.get("sample") or {}
+    data = {"saved": dt.datetime.now().isoformat(timespec="seconds"), "engine": audit.engine_version(),
+            "studio": audit.studio_version(), "report": rep}
+    (p.folder / REPORT_FILE).parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(p.folder / REPORT_FILE, json.dumps(data, ensure_ascii=False, indent=2))
+    o = (smp.get("overall") or {}).get("all") or {}
+    audit.log(p.folder, "validacio_riport", {"recordings": smp.get("scored_recordings", 0), "precision": o.get("precision"),
+                                             "recall": o.get("sensitivity"), "f1": o.get("f1"),
+                                             "scorer_f1": (smp.get("scorers") or {}).get("f1")}, who=who)
+    return data
+
+
+def _scorer_agreement(sample: dict[str, Any]) -> dict[str, Any]:
+    """Agreement of the two blind scorers: events both marked (Dice), fault type (kappa), counts per recording (ICC)."""
+    tp = only_a = only_b = 0
+    labels: list[tuple[str, str]] = []
+    ca: list[float] = []
+    cb: list[float] = []
+    for it in sample["items"]:
+        if it.get("kind", "letra") != "letra":
+            continue
+        done = validation_sample.completed(Path(it["folder"]))
+        if len(done) < 2:
+            continue
+        a, b = (done[n]["marks"] for n in list(done)[:2])
+        cons = vs.consensus(a, b, validation_sample.WINDOW_S)
+        tp += len(cons["marks"])
+        only_a += cons["only_a"]
+        only_b += cons["only_b"]
+        labels += cons["labels"]
+        ca.append(len(a))
+        cb.append(len(b))
+    return {"recordings": len(ca), "matched": tp, "only_first": only_a, "only_second": only_b,
+            "f1": vs.dice(tp, only_a, only_b), "type_kappa": vs.cohen_kappa(labels), "count_icc": vs.icc21(ca, cb)}
+
+
+def _hotpad_agreement(sample: dict[str, Any]) -> dict[str, Any]:
+    """Engine latency against the hand-timed one (mean of the scorers who entered one), as a Bland-Altman summary."""
+    eng: list[float] = []
+    man: list[float] = []
+    rows = []
+    for it in sample["items"]:
+        if it.get("kind") != "hotpad":
+            continue
+        lats = [v["latency_s"] for v in validation_sample.completed(Path(it["folder"])).values() if v.get("latency_s") is not None]
+        hs = load_events(Path(it["folder"])).get("hotpad_summary") or {}
+        a = hs.get("animal_time_s")
+        if not lats or a is None:
+            continue
+        m = sum(lats) / len(lats)
+        eng.append(float(a))
+        man.append(m)
+        rows.append({"animal": it["animal"], "session": it["session"], "group": it["group"], "engine_s": round(float(a), 2),
+                     "manual_s": round(m, 2)})
+    return {"drawn": sum(1 for i in sample["items"] if i.get("kind") == "hotpad"), "rows": rows,
+            "bland_altman": vs.bland_altman(eng, man)}
 
 
 def to_csv(report: dict[str, Any]) -> str:

@@ -32,6 +32,15 @@ PACKAGES = {"scipy": "scipy", "pandas": "pandas", "sklearn": "scikit-learn", "jo
 EXTRA_PACKAGES = {"matplotlib": "matplotlib", "statsmodels": "statsmodels", "openpyxl": "openpyxl"}
 
 
+def locked_requirements() -> Optional[Path]:
+    """The pinned package list of this platform (``requirements/elemzes-*.txt``), when there is one."""
+    from . import provenance  # noqa: PLC0415
+
+    name = provenance.lock_name()
+    f = REPO_DIR / "requirements" / name if name else None
+    return f if f is not None and f.is_file() else None
+
+
 @dataclass
 class Engine:
     folder: Path
@@ -134,7 +143,8 @@ class Installer:
         cmd = [python, "-m", "pip", "install", "--disable-pip-version-check"]
         if os.environ.get("MKS_PIP_USER"):  # the macOS app: packages go to the user's folder, not into the signed bundle
             cmd.append("--user")
-        cmd += ["-r", str(REQUIREMENTS_FILE)] if REQUIREMENTS_FILE.is_file() else packages
+        lock = locked_requirements()
+        cmd += ["-r", str(lock or REQUIREMENTS_FILE)] if (lock or REQUIREMENTS_FILE.is_file()) else packages
         with self.lock:
             self.log.append(" ".join(cmd))
         try:

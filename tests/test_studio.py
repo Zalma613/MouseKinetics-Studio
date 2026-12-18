@@ -1896,7 +1896,8 @@ class TestBundledEngine(unittest.TestCase):
         self.assertTrue(set(miss) <= set(engine.PACKAGES.values()))
         self.assertEqual(engine.missing_packages("/nincs/ilyen/python"), list(engine.PACKAGES.values()))
         inst = engine.Installer()
-        with mock.patch.object(engine, "REQUIREMENTS_FILE", self.tmp / "nincs.txt"):
+        with mock.patch.object(engine, "REQUIREMENTS_FILE", self.tmp / "nincs.txt"), \
+                mock.patch.object(engine, "locked_requirements", return_value=None):  # never the real pinned install
             inst.start(sys.executable, ["--version"])  # harmless pip call stands in for an install
             inst.wait(120)
         st = inst.status()
@@ -1975,6 +1976,22 @@ class TestStats(unittest.TestCase):
         self.env.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_primary_endpoint_is_part_of_the_plan(self) -> None:
+        from mousekinetics.modules.stats import stats as st_mod  # noqa: PLC0415
+
+        base = {"sessions": ["t0"], "color": "Csoport", "facet": "", "use_review": True, "covariate": "",
+                "comparisons": [{"factor": "Csoport", "type": "categorical"}]}
+        old = st_mod.plan_hash(base)
+        self.assertEqual(st_mod.plan_hash({**base, "primary": ""}), old)  # plans locked before the primary endpoint existed keep their fingerprint
+        self.assertNotEqual(st_mod.plan_hash({**base, "primary": "Hibas_Lepes_Db"}), old)
+        opts = [o["value"] for o in st_mod.primary_options()]
+        self.assertEqual(opts[0], "Hibas_Lepes_Db")
+        self.assertEqual(opts[-1], "hotpad")
+        r = self.client.put("/api/stats/settings", json={**base, "primary": "nem_letezik"})
+        self.assertEqual(r.json()["settings"]["primary"], "")
+        r = self.client.put("/api/stats/settings", json={**base, "primary": "Hibas_Lepes_Db"})
+        self.assertEqual(r.json()["settings"]["primary"], "Hibas_Lepes_Db")
+
     def test_overview_settings_run_results(self) -> None:
         st = self.client.get("/api/stats").json()
         self.assertEqual([(o["session"], o["letra"], o["hotpad"]) for o in st["overview"]], [("t0", 13, 13), ("t1", 13, 13)])
@@ -1986,7 +2003,11 @@ class TestStats(unittest.TestCase):
         body = {"sessions": ["t0", "t1"], "comparisons": [{"factor": "Csoport", "type": "categorical"}], "color": "Csoport",
                 "facet": "", "use_review": True, "covariate": "testsuly"}
         with mock.patch.object(self.app_mod._STATS_API, "_stats_packages", return_value=[]):
-            r = self.client.post("/api/stats/run", json=body)
+            no_primary = self.client.post("/api/stats/run", json=body)  # the endpoint has to be fixed before the run
+            self.assertEqual(no_primary.status_code, 400)
+            self.assertIn("elsődleges végpont", no_primary.json()["detail"])
+            self.assertIn("hotpad", [o["value"] for o in st["primary_options"]])
+            r = self.client.post("/api/stats/run", json={**body, "primary": "Teljes_Athaladasi_Ido_mp"})
         self.assertEqual(r.status_code, 200, r.text)
         self.app_mod._STATS.wait(240)
         out = self.client.get("/api/stats/status").json()
@@ -1999,6 +2020,11 @@ class TestStats(unittest.TestCase):
         self.assertIn("kovariáns a naplóból", "\n".join(out["runner"]["log"]))
         speed = next(t for t in res["tests"] if t["mutato"].startswith("Teljes"))
         self.assertLess(float(speed["q"]), 0.05)  # the group that slowed down at t1 is found
+        self.assertEqual(res["summary"]["primary"], "Teljes_Athaladasi_Ido_mp")
+        self.assertIn("hatasmeret_szoveg", speed)
+        rec = json.loads((self.root / "statisztika" / "jegyzokonyv.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["primary"], "Teljes_Athaladasi_Ido_mp")  # fixed before the run, in the audit record
+        self.assertIn("teljes áthaladási idő", self.client.get("/api/audit/methods", params={"lang": "hu"}).json()["text"])
         self.assertEqual(res["summary"]["reviewed"], 1)
         # IDs come back as the studio's own, the unusual one through a temporary number
         futas = (self.root / "statisztika" / "letra_futasok.csv").read_text(encoding="utf-8-sig")
@@ -2009,7 +2035,7 @@ class TestStats(unittest.TestCase):
         run1 = next(r for r in a7 if r[head.index("Futas_Sorszam")] == "1")
         self.assertEqual(int(float(run1[head.index("Mancs_Labhiba_Db")])), self.a7_run1 - 1 + 2)  # 1 rejected, 2 added
         st_ev = [e for e in self.client.get("/api/audit").json()["events"] if e["action"] == "statisztika"]
-        self.assertEqual(st_ev[0]["details"]["summary"]["versions"]["stats_engine"], "1.1")
+        self.assertEqual(st_ev[0]["details"]["summary"]["versions"]["stats_engine"], "1.2")
         self.assertTrue((self.root / "statisztika" / "jegyzokonyv.json").is_file())
         pdf = self.client.get("/api/stats/file", params={"name": res["report"]})
         self.assertEqual((pdf.status_code, pdf.headers["content-type"]), (200, "application/pdf"))

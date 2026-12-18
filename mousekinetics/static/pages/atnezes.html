@@ -55,10 +55,11 @@
       </details>
       <details class="sub-fold mb-3" id="foldThreshold">
         <summary>Mancsmélység-küszöb javaslata a döntéseimből</summary>
-        <p class="hint-line mt-2">Gyanús a mancsbelépés, ha a mancs a fok vonala alá a küszöbnél mélyebbre kerül. Az átnézett eseményekből kiszámolható a legjobb küszöb (legalább 5 megerősített és 5 elvetett esemény kell).</p>
-        <div class="table-wrap narrow">
+        <p class="hint-line mt-2">Gyanús a mancsbelépés, ha a mancs a fok vonala alá a küszöbnél mélyebbre kerül. Az átnézett eseményekből kiszámolható a legjobb küszöb (legalább 5 megerősített és 5 elvetett esemény kell). A validációs minta felvételei kimaradnak, és a javaslat mellett azon mért precizitás és recall látszik.</p>
+        <p class="hint-line" id="thrScope"></p>
+        <div class="table-wrap">
           <table class="grid-table" id="tblThreshold">
-            <thead><tr><th scope="col">Egység</th><th scope="col">Megerősített</th><th scope="col">Elvetett</th><th scope="col">Jelenlegi küszöb</th><th scope="col">Javasolt küszöb</th></tr></thead>
+            <thead><tr><th scope="col">Egység</th><th scope="col">Megerősített</th><th scope="col">Elvetett</th><th scope="col">Jelenlegi küszöb</th><th scope="col">Javasolt küszöb</th><th scope="col" title="A küszöböt a többi állaton választjuk, és a kihagyott állatokon mérjük (érzékenység / specificitás).">Keresztvalidáció (állatonként)</th><th scope="col" title="Csak a validációs mintán, a vak pontozók jelöléseivel szemben; a minta sosem hangol.">Validációs minta</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -153,6 +154,7 @@
       <h2 id="hRevSubject">Ellenőrzés</h2>
       <p class="summary-line" id="revSummary"></p>
       <label class="inline-check hidden" id="lblValComplete"><input type="checkbox" id="chkValComplete"> Végignéztem (akkor is, ha nem találtam hibát)</label>
+      <label class="hidden" id="lblValLatency">Kézzel mért latencia (mp, stopper) <input type="number" id="inpValLatency" min="0" max="3599" step="0.1"></label>
       <div class="ai-verdict-bar hidden" id="revAiBar">
         <button class="btn btn-quiet" type="button" id="btnAiVerdict" title="Az AI vision minden nyitott lenyúlásnál megnézi az esemény körüli képkockákat, és javaslatot ad. A döntésedet nem írja felül.">AI-ellenőrzés a nyitott eseményekre</button>
         <button class="btn btn-quiet" type="button" id="btnAiAccept" title="A biztos (75 % feletti) AI-javaslatokat döntésként rögzíti a nyitott eseményeknél; a Visszavonás (Z) visszaveszi.">Biztos javaslatok elfogadása</button>
@@ -339,7 +341,7 @@
       <div class="fold-right"><span class="summary-line" id="valSummary"></span></div>
     </summary>
     <div class="fold-body">
-      <p class="lead">A program alkalmanként és csoportonként véletlenszerűen kijelöli a felvételek legalább 10%-át (a magot a Jegyzőkönyv rögzíti). Ezeket a detektor eseményei nélkül kell pontozni: csak azt jelöld, amit te látsz hibának. A pontozás végén pipáld ki a „Végignéztem” jelölőt, akkor is, ha nem volt hiba. Utána az összevetés ±0,3 s időablakkal, azonos végtaggal történik.</p>
+      <p class="lead">A program alkalmanként és csoportonként véletlenszerűen kijelöli a felvételek legalább 10%-át (a magot a Jegyzőkönyv rögzíti). Ezeket a detektor eseményei nélkül kell pontozni: csak azt jelöld, amit te látsz hibának. A pontozás végén pipáld ki a „Végignéztem” jelölőt, akkor is, ha nem volt hiba. Két független pontozó külön profil néven pontoz; mindenki csak a saját jelöléseit látja. Forrólapnál a stopperrel mért latenciát kell megadni. Utána az összevetés ±0,3 s időablakkal, azonos végtaggal történik.</p>
       <div class="explorer-bar">
         <label>Arány
           <select id="selValShare">
@@ -357,7 +359,13 @@
       <p class="hint-line" id="valReport"></p>
       <div class="table-wrap">
         <table class="grid-table" id="tblValSample">
-          <thead><tr><th scope="col">Állat</th><th scope="col">Alkalom</th><th scope="col">Csoport</th><th scope="col">Jelölés</th><th scope="col">Állapot</th><th scope="col"></th></tr></thead>
+          <thead><tr><th scope="col">Állat</th><th scope="col">Alkalom</th><th scope="col">Csoport</th><th scope="col">Jelölés</th><th scope="col">Állapot</th><th scope="col">Pontozók</th><th scope="col"></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="table-wrap hidden" id="wrapValCat">
+        <table class="grid-table" id="tblValCat">
+          <thead><tr><th scope="col">Hiba típusa</th><th scope="col">TP</th><th scope="col">FP</th><th scope="col">FN</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>

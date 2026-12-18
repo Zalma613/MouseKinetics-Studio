@@ -2,9 +2,29 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.92
+- **Count statistics are modelled as counts (engine MouseAnalyzer v1.6.19–v1.6.24)**: foot faults and nose dips use a negative-binomial mixed model instead of a square-root linear model; the faulty-step rate (faulty steps per step, step count as exposure) is the first ladder measure. Continuous measures get a random time slope where the data allow it, and the primary measure of a small experiment (under 30 animals) its p value from a parametric bootstrap
+- **Effect sizes with 95% confidence intervals** in the statistics table and the PDF report: ratio of rate ratios or time ratios (last vs first session), adjusted difference, hazard ratio
+- **ANCOVA** (post-measurement ~ baseline + group) next to the time × group test, in its own FDR family; hot plate: hazard ratios (Cox) per session and a stratified Cox time × group test with animal-clustered standard errors for repeated exposures
+- **Primary endpoint, fixed before the run**: the Statistics step asks for it (required), it is part of the locked plan and of the audit log, its test gets its own FDR family and opens the report; the methods paragraph describes the new models. Everything else is explicitly exploratory
+
+## v1.10.91
+- **Pinned analysis environment**: `requirements/elemzes-macos-arm64.txt`, `elemzes-windows.txt` and `elemzes-linux-cpu.txt` list the exact version of every analysis package (the same torch and ultralytics on every platform). The one-click install in the Analysis step uses the pinned list on macOS (Apple silicon) and Windows. `tools/lock_requirements.py` rewrites them (a test fails when `requirements-elemzes.txt` changed without it)
+- **The analysis record says what it ran on**: SHA-256 of every model file, the exact torch / torchvision / ultralytics / OpenCV / NumPy versions, the GPU or Apple Metal, and whether the run was deterministic, in `_jegyzokonyv_*.json` and in the log
+- **Deterministic analysis** (on by default, `deterministic_analysis` in the settings): the engine scripts run with fixed seeds, a fixed hash seed and deterministic PyTorch algorithms, so the same video gives the same events
+
+## v1.10.90
+- **The paw-depth threshold is tuned only on the tuning part**: recordings in the validation sample are left out of the suggestion (and of the local model's training), so the validation figures stay an honest check
+- **Cross-validated by animal**: the suggested threshold is chosen on some animals and judged on the held-out ones; the Review shows that sensitivity and specificity next to the suggestion
+- **Precision and recall on the validation sample** are shown for the threshold in use and the suggested one, against the blind scorers' marks (marks the detector never proposed count as missed)
+- **The threshold's source is recorded**: `atnezes_kuszob.json` and the audit log say whether the value is the suggestion (with the tuning, cross-validation and validation figures) or typed in by hand
+
 ## v1.10.89
-- **Foot-fault and nose-dip counts are analysed with a negative-binomial mixed model (engine MouseAnalyzer v1.6.19)** instead of a square-root-transformed linear model. When the step count is known it is the exposure (offset), so the result is about faults per step; until the analysis writes step counts the count per run is modelled and the method column says so
-- **Effect sizes with 95% confidence intervals**: the statistics table and the PDF report now show, next to p and q, the ratio of the rate ratios (last vs first session) with its interval. Small groups can ask for a parametric-bootstrap p in the comparison settings
+- **Two independent blind scorers on the validation sample**: each scorer (own profile name) is shown only their own marks, never the detector's events or the other scorer's. The detector is compared with the marks both scorers made; recordings with one scorer are reported as such
+- **Better event matching**: optimal one-to-one matching in a ±0.3 s window (same limb when both name one) instead of a greedy one; precision, recall and F1 are also given per fault type (fore paw, hind paw, slip, …)
+- **Agreement between scorers**: share of marks both made (F1), Cohen's kappa of the fault type on the marks both made, and ICC(2,1) of the per-recording counts; the detector's counts are compared with the reference the same way
+- **Hot plate in the sample**: the scorer times the latency by hand (stopwatch) without seeing the engine's; the report gives the Bland–Altman bias and 95 % limits of agreement
+- **The report is frozen with the engine version**: every statistics run saves `statisztika/validacio_riport.json` and an audit entry that name the engine and program version the figures belong to
 
 ## v1.10.88
 - **Steps and fault rate per step (new `modules/review/steps.py`)**: the ladder results counted paw dips only, so a slower animal that took more steps could "earn" more faults. From the pose track (needs a millimetre calibration) the program now finds where each paw stands, counts a step between two successive stances of one paw and marks a step faulty when a fault of the same limb (confirmed or not rejected in the Review, plus added ones) falls in it. New run columns `Lepesek_Db`, `Hibas_Lepes_Db` and `Hibaarany_pct` (faulty steps / steps) are available in the statistics explorer, the model runs and the export; the per-limb values and one row per step are written to `egyed_<id>_lepesek.csv` at every statistics run
