@@ -284,6 +284,11 @@
           <select id="selStatFacet"></select>
         </div>
         <div class="field span-2">
+          <label for="selStatPrimary">Elsődleges végpont</label>
+          <select id="selStatPrimary"></select>
+          <p class="hint">Futtatás előtt kötelező, és a jegyzőkönyvbe kerül. Ennek a mutatónak a próbája külön FDR-családot kap (megerősítő); a többi mutató feltáró marad.</p>
+        </div>
+        <div class="field span-2">
           <label for="selStatCov">Kovariáns a Naplóból</label>
           <select id="selStatCov"></select>
           <p class="hint">Alkalmanként a dátumhoz legközelebbi (max. 7 napos) napló-érték; összefüggés a mutatók változásával (Spearman). Az alkalmaknak dátum kell.</p>
@@ -321,7 +326,7 @@
       </div>
       <div class="table-wrap">
         <table class="grid-table" id="tblStatTests">
-          <thead><tr><th scope="col">Teszt</th><th scope="col">Összehasonlítás</th><th scope="col">Mutató</th><th scope="col">Állatok</th><th scope="col">Módszer</th><th scope="col">p</th><th scope="col">q (FDR)</th></tr></thead>
+          <thead><tr><th scope="col">Teszt</th><th scope="col">Összehasonlítás</th><th scope="col">Mutató</th><th scope="col">Állatok</th><th scope="col">Módszer</th><th scope="col">Hatásméret [95% CI]</th><th scope="col">p</th><th scope="col">q (FDR)</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
