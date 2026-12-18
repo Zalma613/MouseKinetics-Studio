@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.96
+- **Frame step from the frame rate**: the analysis now reads about 60 frames per second whatever the camera recorded (30 and 60 fps frame by frame, 120 fps every second frame, 240 fps every fourth) instead of a fixed every-second frame, so event timing and speeds no longer depend on the recording's fps. Bundled engine: MouseAnalyzer v1.6.26.
+
 ## v1.10.95
 - **Count statistics are modelled as counts (engine MouseAnalyzer v1.6.19–v1.6.25)**: foot faults and nose dips use a negative-binomial mixed model instead of a square-root linear model; the faulty-step rate (faulty steps per step, step count as exposure) is the first ladder measure. Continuous measures get a random time slope where the data allow it, and the primary measure of a small experiment (under 30 animals) its p value from a parametric bootstrap
 - **Effect sizes with 95% confidence intervals** in the statistics table and the PDF report: ratio of rate ratios or time ratios (last vs first session), adjusted difference, hazard ratio

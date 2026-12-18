@@ -149,7 +149,7 @@ def main() -> None:
     ap.add_argument("--calib", required=True, help="JSON: video file name -> calibration")
     ap.add_argument("--only", nargs="*", default=None)
     ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--stride", type=int, default=2)
+    ap.add_argument("--stride", type=int, default=0, help="0 = from the frame rate")
     ap.add_argument("--runs", default="3")
     args = ap.parse_args()
 
