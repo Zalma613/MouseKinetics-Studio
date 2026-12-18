@@ -292,7 +292,8 @@ def _write_moving_mm_sidecar(
         if not reg.get("valid") or not reg.get("alpha"):
             return
         lg = _load_engine_module(engine_dir, "ladder_geometry")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - the mm alignment is an extra output
+        log.warning("body position in mm not written: the ladder registration %s could not be used", reg_path, exc_info=True)
         return
 
     # Read START / CEL / HIBA mm anchors from *_letra_hibak.csv if present
@@ -314,7 +315,9 @@ def _write_moving_mm_sidecar(
                         anchors.append((t_s, float(reg["end_gate_x_mm"])))
                     elif kind == "HIBA" and r.get("Pozicio_mm"):
                         anchors.append((t_s, float(str(r["Pozicio_mm"]).replace(",", "."))))
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - the anchors only refine the alignment
+            log.warning("the START/GOAL/fault anchors in %s could not be read: the mm alignment goes without them", events_path,
+                        exc_info=True)
             anchors = []
 
     first = frame_ids[0] if frame_ids else 0
@@ -914,7 +917,8 @@ def _postprocess_tracks(kpts_arr: np.ndarray, smooth: bool = True, high_accuracy
             def _sg5(arr: np.ndarray) -> np.ndarray:
                 w = min(win, len(arr) - 1 + len(arr) % 2)  # odd and not longer than the run
                 return savgol_filter(arr, window_length=w, polyorder=2) if w >= 5 else arr
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - SciPy missing: the same filter as a fixed kernel
+            log.debug("SciPy's Savitzky-Golay filter unavailable, using the 5-point kernel", exc_info=True)
             sg_ker = np.array([-3.0, 12.0, 17.0, 12.0, -3.0], dtype=np.float64) / 35.0
 
             def _sg5(arr: np.ndarray) -> np.ndarray:  # without SciPy: the 5-point kernel at any fps
@@ -967,7 +971,8 @@ def _run_static_ladder(
         mce = _load_engine_module(engine_dir, "moving_camera_engine")
         do_deinterlace = bool(mce.needs_deinterlace(args.video))
         deint_fn = mce.deinterlace_frame
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - tracking can go on, but an interlaced video then keeps its comb artefacts
+        log.warning("deinterlacing is off for %s: the engine's deinterlace check failed", args.video, exc_info=True)
         do_deinterlace = False
         deint_fn = lambda f: f  # noqa: E731
 

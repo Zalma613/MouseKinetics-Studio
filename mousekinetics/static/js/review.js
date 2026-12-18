@@ -142,11 +142,14 @@ function renderReviewSubjects() {
 async function openReview(folder, validation = false) {
   try {
     const url = validation ? "/api/review/validation/subject" : "/api/review/subject";
-    const d = await (await api(`${url}?folder=${encodeURIComponent(folder)}`)).json();
+    const who = validation && $("inpReviewer") ? `&reviewer=${encodeURIComponent($("inpReviewer").value.trim())}` : "";
+    const d = await (await api(`${url}?folder=${encodeURIComponent(folder)}${who}`)).json();
     rv.cur = d;
     if ($("lblValComplete")) {
       $("lblValComplete").classList.toggle("hidden", !d.validation);
       $("chkValComplete").checked = !!d.complete;
+      $("lblValLatency").classList.toggle("hidden", !(d.validation && d.kind === "hotpad"));
+      $("inpValLatency").value = d.latency_s === null || d.latency_s === undefined ? "" : d.latency_s;
     }
     rv.decisions = { ...d.decisions };
     rv.added = d.added.map((a) => ({ ...a }));
@@ -836,7 +839,8 @@ const saveReview = debounce(async () => {
     const d = await (await api(validation ? "/api/review/validation/subject" : "/api/review/subject", {
       method: "PUT",
       body: JSON.stringify(validation
-        ? { folder: rv.cur.folder, marks: rv.added, complete: $("chkValComplete").checked, reviewer }
+        ? { folder: rv.cur.folder, marks: rv.added, complete: $("chkValComplete").checked, reviewer,
+            latency_s: rv.cur.kind === "hotpad" && $("inpValLatency").value !== "" ? Number($("inpValLatency").value) : null }
         : { folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer, blind: rv.blind }),
     })).json();
     if (validation) loadValidationSample();
@@ -995,7 +999,7 @@ function renderThreshold(d) {
   const units = Object.entries(d.units || {});
   if (!units.length) {
     const tr = el("tr");
-    tr.appendChild(el("td", { colSpan: 5, textContent: "Még nincs átnézett mancshiba testhelyzet-adattal." }));
+    tr.appendChild(el("td", { colSpan: 7, textContent: "Még nincs átnézett mancshiba testhelyzet-adattal." }));
     tb.appendChild(tr);
   }
   for (const [unit, r] of units) {
@@ -1004,9 +1008,14 @@ function renderThreshold(d) {
     const sug = r.suggested != null
       ? `${r.suggested} ${unit}${thrRateText(r.suggested_rates)}`
       : `Kevés adat (legalább ${d.min_each} megerősített és ${d.min_each} elvetett kell)`;
-    for (const t of [unit, r.real, r.rejected, cur, sug]) tr.appendChild(el("td", { textContent: String(t) }));
+    const cvTxt = r.cv ? `${Math.round(r.cv.sensitivity * 100)}% / ${Math.round(r.cv.specificity * 100)}% (${r.cv.animals} állat, ${r.cv.folds} részre osztva)` : (r.suggested != null ? "kevés állat a keresztvalidációhoz" : "–");
+    const val = r.validation;
+    const vr = val && val.rates ? val.rates.suggested || val.rates.in_use : null;
+    const valTxt = vr ? `precizitás ${pctTxt(vr.precision)}, recall ${pctTxt(vr.recall)} (${val.recordings} felvétel)` : "nincs pontozott minta";
+    for (const t of [unit, r.real, r.rejected, cur, sug, cvTxt, valTxt]) tr.appendChild(el("td", { textContent: String(t) }));
     tb.appendChild(tr);
   }
+  $("thrScope").textContent = `A javaslat csak a hangoló részből készül (${d.tuning_recordings} felvétel; a validációs minta ${d.validation_left_out} felvétele kimarad).`;
   $("btnThrApply").disabled = !units.some(([, r]) => r.suggested != null && r.suggested !== r.in_use);
 }
 
@@ -1073,6 +1082,7 @@ async function loadAgreement() {
 
 
 /* Validation sample: random recordings scored without the detector's events, then compared with it. */
+const CODE_NAMES = { PAW: "Mancs", FOREPAW: "Mellső láb", HINDPAW: "Hátsó láb", SLIP: "Megcsúszás", DEEP: "Mély lelépés", NOSE: "Orr", TAIL: "Farok" };
 const pctTxt = (v) => (v === null || v === undefined ? "–" : `${Math.round(v * 100)}%`);
 const ciTxt = (v, ci) => (v === null || v === undefined ? "–" : `${pctTxt(v)}${ci ? ` (${pctTxt(ci[0])}–${pctTxt(ci[1])})` : ""}`);
 
@@ -1082,11 +1092,14 @@ async function loadValidationSample() {
     const d = await (await api("/api/review/validation/sample")).json();
     const tbody = $("tblValSample").tBodies[0];
     tbody.innerHTML = "";
-    const done = d.items.filter((x) => x.complete).length;
-    $("valSummary").textContent = d.drawn ? `${done}/${d.items.length} pontozva · mag ${d.seed}` : "még nincs kisorsolva";
+    const done = d.items.filter((x) => x.complete_count >= 2).length;
+    const one = d.items.filter((x) => x.complete_count === 1).length;
+    $("valSummary").textContent = d.drawn ? `${done}/${d.items.length} kétszer, ${one} egyszer pontozva · mag ${d.seed}` : "még nincs kisorsolva";
     for (const it of d.items) {
       const tr = el("tr");
-      for (const text of [it.animal, sessionLabel(it.session), it.group, String(it.marks), it.complete ? "kész" : "vár"]) {
+      const who = (it.scorers || []).map((x) => `${x.name}${x.complete ? " ✓" : ""}`).join(", ") || "–";
+      const state = it.complete_count >= 2 ? "kész (2 pontozó)" : it.complete ? "kész (1 pontozó)" : "vár";
+      for (const text of [`${it.animal}${it.kind === "hotpad" ? " (forrólap)" : ""}`, sessionLabel(it.session), it.group, String(it.marks), state, who]) {
         tr.appendChild(el("td", { textContent: text }));
       }
       const td = el("td");
@@ -1100,9 +1113,30 @@ async function loadValidationSample() {
     const smp = rep.sample;
     if (smp && smp.scored_recordings) {
       const o = smp.overall.all;
-      $("valReport").textContent = `Szenzitivitás ${ciTxt(o.sensitivity, o.sensitivity_ci)} · precizitás ${ciTxt(o.precision, o.precision_ci)} (95% CI) · ${smp.scored_recordings} felvétel, ${o.tp + o.fn} kézi jelölés`;
+      const parts = [`Szenzitivitás (recall) ${ciTxt(o.sensitivity, o.sensitivity_ci)} · precizitás ${ciTxt(o.precision, o.precision_ci)} (95% CI) · F1 ${pctTxt(o.f1)} · ${smp.scored_recordings} felvétel, ${o.tp + o.fn} kézi jelölés`];
+      const sc = smp.scorers;
+      if (sc && sc.recordings) {
+        const k = sc.type_kappa.kappa;
+        const icc = sc.count_icc.icc;
+        parts.push(`Pontozók közt (${sc.recordings} felvétel): egyező jelölés F1 ${pctTxt(sc.f1)}, típus-κ ${k === null ? "–" : k.toFixed(2)}, ICC(2,1) ${icc === null ? "–" : icc.toFixed(2)}`);
+      }
+      const ba = smp.hotpad && smp.hotpad.bland_altman;
+      if (ba && ba.n) parts.push(`Forrólap (motor − stopper, ${ba.n} állat): eltérés ${ba.bias.toFixed(2)} s${ba.loa_low === null ? "" : `, 95% LoA ${ba.loa_low.toFixed(2)}…${ba.loa_high.toFixed(2)} s`}`);
+      parts.push(`Motor ${smp.engine || "?"}`);
+      const rep = $("valReport");
+      rep.textContent = "";
+      for (const t of parts) rep.appendChild(el("div", { textContent: t }));
+      const cb = $("tblValCat").tBodies[0];
+      cb.innerHTML = "";
+      for (const c of smp.by_category || []) {
+        const tr = el("tr");
+        for (const text of [CODE_NAMES[c.category] || c.category, c.tp, c.fp, c.fn, pctTxt(c.precision), pctTxt(c.recall), pctTxt(c.f1)]) tr.appendChild(el("td", { textContent: String(text) }));
+        cb.appendChild(tr);
+      }
+      $("wrapValCat").classList.toggle("hidden", !(smp.by_category || []).length);
     } else {
       $("valReport").textContent = "";
+      $("wrapValCat").classList.add("hidden");
     }
   } catch (_) { /* optional card */ }
 }
@@ -1123,4 +1157,5 @@ function bindValidationSample() {
     });
   }
   if ($("chkValComplete")) $("chkValComplete").addEventListener("change", () => saveReview());
+  if ($("inpValLatency")) $("inpValLatency").addEventListener("input", () => saveReview());
 }

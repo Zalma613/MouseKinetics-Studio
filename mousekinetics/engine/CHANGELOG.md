@@ -2,6 +2,23 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.6.24
+- Statistics: a pre-chosen primary endpoint (`primary` in the round config: a ladder measure column or `hotpad`). Its time x group test is marked `elsodleges` in `statisztika.csv`, forms its own FDR family (`q_csalad = elsődleges`; the other measures are corrected among themselves and are exploratory) and opens the report in a section of its own. Without a choice the report says that nothing is confirmatory. The small-sample bootstrap p applies to the chosen primary measure
+
+## v1.6.23
+- Statistics, hot plate: every per-time group comparison now also reports the hazard ratio with a 95% CI (Cox model; above 1 = the reaction comes sooner) next to the log-rank p
+- With two or more exposure times a stratified Cox model tests the time x group interaction: each exposure time has its own baseline hazard (so learning or tolerance shared by all groups is not read as a treatment effect) and the standard errors are cluster-robust per animal, which takes the place of a frailty term. The group effect at the last exposure is reported as a hazard ratio. A comparison that mixes score caps is still refused
+
+## v1.6.22
+- Statistics: besides the time x group interaction every ladder measure gets an ANCOVA (post-measurement ~ baseline + group, on animal means) for each time point after the baseline, usually the stronger test when a baseline exists. Rows are marked `ANCOVA` in the measure and in `q_csalad` and form their own FDR family; the effect is the adjusted difference (ratio for log-scale and count measures) with a 95% CI. `"ancova": false` in a comparison switches it off, `baseline` names another baseline time
+
+## v1.6.21
+- Statistics, continuous measures (times, speed): the mixed model gets a random time slope per animal when there are at least three time points and the data bear it; otherwise the slope is left out and the method text says why. The effect (last vs first time point) comes from the REML fit with a Wald 95% CI (ratio for log-transformed measures, difference otherwise)
+- Small experiments (fewer than 30 animals): the primary measure's p value comes from a parametric-bootstrap likelihood-ratio test (199 replicates) instead of the chi-square approximation; `bootstrap` in a comparison sets the number for every measure (0 = off). The asymptotic p stays in `p_lrt_chi2`
+
+## v1.6.20
+- Statistics: the primary ladder measure is now the fault rate: faulty steps per step (`Hibas_Lepes_Db` with the step count `Lepesek_Db` as exposure, negative-binomial mixed model), listed first and marked `primary`. Runs without a step count are left out of that rate model and the method text counts them. It is used when the results carry the step columns written by the pose-track analysis; otherwise the earlier foot-fault count is the only fault measure
+
 ## v1.6.19
 - Statistics: ladder counts (foot faults, nose dips) are modelled with a negative-binomial mixed model (random animal intercept, log link) instead of a square-root-transformed linear model. When the step count is available it is the exposure (`offset = log(steps)`), so the result is about the fault rate per step, not the count per run; without it the count per run is modelled and the method text says so. Poisson and logit-binomial families are available for other count metrics
 - Every count comparison reports an effect size with a 95% confidence interval (ratio of the rate ratios, last vs first time point) next to p and q; an optional `bootstrap` setting in a comparison replaces the asymptotic p by a parametric-bootstrap p for small groups

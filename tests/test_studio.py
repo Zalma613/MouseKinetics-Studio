@@ -1896,7 +1896,8 @@ class TestBundledEngine(unittest.TestCase):
         self.assertTrue(set(miss) <= set(engine.PACKAGES.values()))
         self.assertEqual(engine.missing_packages("/nincs/ilyen/python"), list(engine.PACKAGES.values()))
         inst = engine.Installer()
-        with mock.patch.object(engine, "REQUIREMENTS_FILE", self.tmp / "nincs.txt"):
+        with mock.patch.object(engine, "REQUIREMENTS_FILE", self.tmp / "nincs.txt"), \
+                mock.patch.object(engine, "locked_requirements", return_value=None):  # never the real pinned install
             inst.start(sys.executable, ["--version"])  # harmless pip call stands in for an install
             inst.wait(120)
         st = inst.status()
