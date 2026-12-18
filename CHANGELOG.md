@@ -2,10 +2,17 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
-## v1.10.89
+## v1.10.90
 - **Pinned analysis environment**: `requirements/elemzes-macos-arm64.txt`, `elemzes-windows.txt` and `elemzes-linux-cpu.txt` list the exact version of every analysis package (the same torch and ultralytics on every platform). The one-click install in the Analysis step uses the pinned list on macOS (Apple silicon) and Windows. `tools/lock_requirements.py` rewrites them (a test fails when `requirements-elemzes.txt` changed without it)
 - **The analysis record says what it ran on**: SHA-256 of every model file, the exact torch / torchvision / ultralytics / OpenCV / NumPy versions, the GPU or Apple Metal, and whether the run was deterministic, in `_jegyzokonyv_*.json` and in the log
 - **Deterministic analysis** (on by default, `deterministic_analysis` in the settings): the engine scripts run with fixed seeds, a fixed hash seed and deterministic PyTorch algorithms, so the same video gives the same events
+
+## v1.10.89
+- **Two independent blind scorers on the validation sample**: each scorer (own profile name) is shown only their own marks, never the detector's events or the other scorer's. The detector is compared with the marks both scorers made; recordings with one scorer are reported as such
+- **Better event matching**: optimal one-to-one matching in a ±0.3 s window (same limb when both name one) instead of a greedy one; precision, recall and F1 are also given per fault type (fore paw, hind paw, slip, …)
+- **Agreement between scorers**: share of marks both made (F1), Cohen's kappa of the fault type on the marks both made, and ICC(2,1) of the per-recording counts; the detector's counts are compared with the reference the same way
+- **Hot plate in the sample**: the scorer times the latency by hand (stopwatch) without seeing the engine's; the report gives the Bland–Altman bias and 95 % limits of agreement
+- **The report is frozen with the engine version**: every statistics run saves `statisztika/validacio_riport.json` and an audit entry that name the engine and program version the figures belong to
 
 ## v1.10.88
 - **Steps and fault rate per step (new `modules/review/steps.py`)**: the ladder results counted paw dips only, so a slower animal that took more steps could "earn" more faults. From the pose track (needs a millimetre calibration) the program now finds where each paw stands, counts a step between two successive stances of one paw and marks a step faulty when a fault of the same limb (confirmed or not rejected in the Review, plus added ones) falls in it. New run columns `Lepesek_Db`, `Hibas_Lepes_Db` and `Hibaarany_pct` (faulty steps / steps) are available in the statistics explorer, the model runs and the export; the per-limb values and one row per step are written to `egyed_<id>_lepesek.csv` at every statistics run
