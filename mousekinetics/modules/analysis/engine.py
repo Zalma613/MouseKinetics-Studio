@@ -1,6 +1,7 @@
 """The analysis engine: MouseAnalyzer's ladder and hot-plate analyses, bundled in ``mousekinetics/engine``.
 
-The bundled copy is the released MouseAnalyzer, file for file (``tools/sync_engine.py`` refreshes it). Its batch
+The bundled copy is a pinned MouseAnalyzer release, file for file (``tools/sync_engine.py`` refreshes it and checks
+its SHA-256 pin; edit MouseAnalyzer, never this copy). Its batch
 scripts run as separate processes with the same Python as the studio, so they use the GPU exactly as MouseAnalyzer
 does. A different MouseAnalyzer folder can still be set (e.g. a newer development version); that is optional.
 """

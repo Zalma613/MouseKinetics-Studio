@@ -60,7 +60,8 @@ Closing the desktop window stops the program. Light / dark mode is chosen at the
 ## Analysis engine
 
 The ladder and hot-plate analyses are MouseAnalyzer's, bundled in `mousekinetics/engine` (file for file the released
-version, with its models; `python tools/sync_engine.py <MouseAnalyzer checkout>` refreshes it). They run as separate
+version, with its models, pinned by commit and file checksums; `python tools/sync_engine.py <MouseAnalyzer checkout>`
+refreshes it and `--check` verifies it, so engine changes are made in MouseAnalyzer, never in this copy). They run as separate
 processes on the GPU. Their extra packages (PyTorch, Ultralytics, SciPy, …) are listed in `requirements-elemzes.txt`;
 the Elemzés step installs the missing ones with one click. Another MouseAnalyzer folder can be set there as an
 advanced option.
