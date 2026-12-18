@@ -2009,7 +2009,7 @@ class TestStats(unittest.TestCase):
         run1 = next(r for r in a7 if r[head.index("Futas_Sorszam")] == "1")
         self.assertEqual(int(float(run1[head.index("Mancs_Labhiba_Db")])), self.a7_run1 - 1 + 2)  # 1 rejected, 2 added
         st_ev = [e for e in self.client.get("/api/audit").json()["events"] if e["action"] == "statisztika"]
-        self.assertEqual(st_ev[0]["details"]["summary"]["versions"]["stats_engine"], "1.0")
+        self.assertEqual(st_ev[0]["details"]["summary"]["versions"]["stats_engine"], __import__("mousekinetics.engine.stats_engine", fromlist=["x"]).STATS_ENGINE_VERSION)
         self.assertTrue((self.root / "statisztika" / "jegyzokonyv.json").is_file())
         pdf = self.client.get("/api/stats/file", params={"name": res["report"]})
         self.assertEqual((pdf.status_code, pdf.headers["content-type"]), (200, "application/pdf"))
