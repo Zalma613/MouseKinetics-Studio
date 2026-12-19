@@ -793,7 +793,9 @@ class TestRecording(unittest.TestCase):
         fake_ultra = types.ModuleType("ultralytics")
         fake_ultra.YOLO = _FakeYOLO
 
-        with mock.patch.dict("sys.modules", {"ultralytics": fake_ultra}):
+        # own settings folder: the test must not read the model path set on the machine it runs on
+        with mock.patch.dict("sys.modules", {"ultralytics": fake_ultra}), \
+                mock.patch.dict("os.environ", {"MKS_SETTINGS_DIR": str(self.tmp / "settings_live")}):
             la_custom = live_analyzer.LiveAnalyzer(project_root=proj, engine_folder=eng, mode="ladder")
             self.assertTrue(la_custom._ensure_model())
             self.assertEqual(la_custom.status()["error"], "")
