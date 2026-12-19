@@ -68,6 +68,13 @@ class ValidationScore(BaseModel):
     latency_s: Optional[float] = None  # hot plate: the latency timed by hand
 
 
+class AdjudicationReq(BaseModel):
+    folder: str
+    decisions: dict[str, bool] = Field(default_factory=dict)  # mark key -> is a real fault
+    complete: bool = False
+    adjudicator: str = ""
+
+
 class FolderOnly(BaseModel):
     folder: str
 
@@ -184,6 +191,8 @@ class ReviewApi(ApiArea):
         self.route("/api/review/validation/sample", self.validation_sample_draw, "POST")
         self.route("/api/review/validation/subject", self.validation_subject, "GET")
         self.route("/api/review/validation/subject", self.validation_score, "PUT")
+        self.route("/api/review/validation/adjudication", self.validation_adjudication, "GET")
+        self.route("/api/review/validation/adjudication", self.validation_adjudication_save, "PUT")
         self.route("/api/review/subject", self.review_subject, "GET")
         self.route("/api/review/subject", self.review_save, "PUT")
         self.route("/api/review/threshold", self.review_threshold, "GET")
@@ -261,6 +270,21 @@ class ReviewApi(ApiArea):
     def validation_subject(self, folder: str, reviewer: str = "") -> dict[str, Any]:
         try:
             return validation_sample.detail(self.ctx.project(), folder, reviewer)
+        except ValueError as exc:
+            raise self.ctx.bad(exc) from exc
+
+    def validation_adjudication(self, folder: str) -> dict[str, Any]:
+        """The marks only one of the two scorers made (without saying whose) and the adjudicator's verdicts so far."""
+        p = self.ctx.project()
+        if not validation_sample.in_sample(p, folder):
+            raise self.ctx.bad(ValueError("A felvétel nincs a validációs mintában."))
+        f = Path(folder)
+        return {"disagreements": validation_sample.disagreements(f), "adjudication": validation_sample.load_adjudication(f)}
+
+    def validation_adjudication_save(self, req: AdjudicationReq) -> dict[str, Any]:
+        try:
+            return validation_sample.save_adjudication(self.ctx.project(), req.folder, req.decisions, req.complete,
+                                                       audit.who(req.adjudicator))
         except ValueError as exc:
             raise self.ctx.bad(exc) from exc
 

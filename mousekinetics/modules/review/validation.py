@@ -95,6 +95,38 @@ def _report(scored: list[dict[str, Any]], totals: dict[str, int]) -> dict[str, A
             "overall": bucket(scored), "by_session": by_session, "by_group": by_group, "by_session_group": by_cell}
 
 
+def _references(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The detector judged against each possible reference, so the effect of the choice is visible.
+
+    ``intersection`` (only the marks both scorers made) leaves only the clear faults: sensitivity looks too good and
+    precision too low. ``union`` (every mark of either scorer) does the opposite. They bound the true values; the
+    ``adjudicated`` reference (a third person decides the disagreements) is the one to quote when it exists."""
+    two = [r for r in rows if r.get("two")]
+
+    def rep(key: str) -> Optional[dict[str, Any]]:
+        sel = [{**r, **{k: r["by_variant"][key][k] for k in ("tp", "fp", "fn")}} for r in two if key in r.get("by_variant", {})]
+        return _metrics(sel) if sel else None
+
+    inter, union, adj = rep("intersection"), rep("union"), rep("adjudicated")
+    out: dict[str, Any] = {"two_scorer_recordings": len(two), "intersection": inter, "union": union, "adjudicated": adj,
+                           "adjudicated_recordings": (adj or {}).get("recordings", 0),
+                           "needs_adjudication": sum(1 for r in two if "adjudicated" not in r.get("by_variant", {}))}
+    if inter and union:
+        lo = union["sensitivity"]
+        hi = inter["sensitivity"]
+        plo = inter["precision"]
+        phi = union["precision"]
+        out["bounds"] = {"sensitivity": [lo, hi], "precision": [plo, phi]}
+    return out
+
+
+def _by_scorer(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Precision / recall of the detector against each scorer's own marks (every recording that scorer finished)."""
+    names = sorted({n for r in rows for n in r.get("by_scorer", {})})
+    return [{"scorer": n, **_metrics([{**r, **{k: r["by_scorer"][n][k] for k in ("tp", "fp", "fn")}} for r in rows if n in r.get("by_scorer", {})])}
+            for n in names]
+
+
 def compute(p: Project, test: str = "letra") -> dict[str, Any]:
     """Two separate reports: the random validation sample (scored blind, the one to trust) and the other reviewing."""
     _, arows = p.animals()
@@ -130,6 +162,7 @@ def compute(p: Project, test: str = "letra") -> dict[str, Any]:
                          # scored_share above is the share of ALL recordings of a session that were scored blind
                          "unscored": len(ladder_items) - len(rows),
                          "by_category": vs.by_category(rows), "scorers": _scorer_agreement(sample),
+                         "by_scorer": _by_scorer(rows), "references": _references(rows),
                          "detector_icc": vs.icc21([r.get("n_auto", r["tp"] + r["fp"]) for r in rows], [r.get("n_ref", r["tp"] + r["fn"]) for r in rows]),
                          "reference": {"two_scorers": sum(1 for r in rows if r.get("two")),
                                        "one_scorer": sum(1 for r in rows if not r.get("two"))},

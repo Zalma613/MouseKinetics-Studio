@@ -69,6 +69,69 @@ class AgreementTests(unittest.TestCase):
         self.assertAlmostEqual(vs.dice(2, 1, 1), 0.6667, places=3)
 
 
+class ReferenceBoundsTests(unittest.TestCase):
+    """Two scorers who disagree: the detector's figures against intersection, union, each scorer and the adjudicated marks."""
+
+    def _scored(self, tmp):
+        helper = TwoScorerTests()
+        p, folder = helper._setup(tmp)
+        full = {"folder": str(folder), "events": [], "added": [], "runs": [], "summary": {}}
+        with mock.patch.object(vsample, "subject_detail", return_value=dict(full)):
+            vsample.save_score(p, str(folder), [ev(1.0), ev(3.0), ev(5.0)], True, "Anna")
+            vsample.save_score(p, str(folder), [ev(1.0), ev(3.0), ev(7.0)], True, "Bela")
+        return p, folder
+
+    def _rows(self, p):
+        events = {"events": [{"id": str(i), "t": t, "code": "PAW"} for i, t in enumerate((1.0, 3.0, 5.0, 9.0))]}
+        with mock.patch.object(vsample, "load_events", return_value=events):
+            return vsample.scored_rows(p)[0]
+
+    def test_intersection_and_union_bound_sensitivity_and_precision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p, _ = self._scored(tmp)
+            ref = validation._references(self._rows(p))
+            self.assertEqual((ref["intersection"]["sensitivity"], ref["intersection"]["precision"]), (1.0, 0.5))
+            self.assertEqual((ref["union"]["sensitivity"], ref["union"]["precision"]), (0.75, 0.75))
+            self.assertEqual(ref["bounds"], {"sensitivity": [0.75, 1.0], "precision": [0.5, 0.75]})
+            self.assertIsNone(ref["adjudicated"])
+            self.assertEqual(ref["needs_adjudication"], 1)
+
+    def test_each_scorer_is_evaluated_separately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p, _ = self._scored(tmp)
+            by = {r["scorer"]: r for r in validation._by_scorer(self._rows(p))}
+            self.assertEqual((by["Anna"]["sensitivity"], by["Anna"]["precision"]), (1.0, 0.75))
+            self.assertEqual((by["Bela"]["sensitivity"], round(by["Bela"]["precision"], 2)), (0.6667, 0.5))
+
+    def test_adjudicator_decides_blind_and_gives_the_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p, folder = self._scored(tmp)
+            dis = vsample.disagreements(folder)
+            self.assertEqual([m["t"] for m in dis], [5.0, 7.0])
+            self.assertTrue(all("side" not in m and "scorer" not in m for m in dis))  # the adjudicator never learns whose mark it is
+            with self.assertRaises(ValueError):
+                vsample.save_adjudication(p, str(folder), {}, True, "Anna")  # a scorer cannot adjudicate their own recording
+            vsample.save_adjudication(p, str(folder), {dis[0]["key"]: True, dis[1]["key"]: False}, True, "Cili")
+            ref, info = vsample.reference_marks(folder)
+            self.assertEqual([m["t"] for m in ref], [1.0, 3.0, 5.0])
+            self.assertTrue(info["adjudicated"])
+            rep = validation._references(self._rows(p))
+            self.assertEqual((rep["adjudicated"]["sensitivity"], rep["adjudicated"]["precision"]), (1.0, 0.75))
+            self.assertEqual(rep["needs_adjudication"], 0)
+            # a scorer saving again must not wipe the adjudication
+            with mock.patch.object(vsample, "subject_detail", return_value={"folder": str(folder), "events": [], "added": [], "runs": [], "summary": {}}):
+                vsample.save_score(p, str(folder), [ev(1.0), ev(3.0), ev(5.0)], True, "Anna")
+            self.assertTrue(vsample.load_adjudication(folder)["complete"])
+
+    def test_incomplete_adjudication_does_not_change_the_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p, folder = self._scored(tmp)
+            dis = vsample.disagreements(folder)
+            vsample.save_adjudication(p, str(folder), {dis[0]["key"]: True}, True, "Cili")  # one of two decided: not complete
+            self.assertFalse(vsample.load_adjudication(folder)["complete"])
+            self.assertEqual([m["t"] for m in vsample.reference_marks(folder)[0]], [1.0, 3.0])
+
+
 class TwoScorerTests(unittest.TestCase):
     def _setup(self, tmp):
         class P:

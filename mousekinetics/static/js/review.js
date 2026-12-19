@@ -1106,6 +1106,11 @@ async function loadValidationSample() {
       const b = el("button", { type: "button", className: "btn btn-quiet", textContent: "Pontozás" });
       b.addEventListener("click", () => openReview(it.folder, true));
       td.appendChild(b);
+      if (it.complete_count >= 2 && it.kind !== "hotpad") {
+        const adj = el("button", { type: "button", className: "btn btn-quiet", textContent: "Döntnök" });
+        adj.addEventListener("click", () => openAdjudication(it.folder));
+        td.appendChild(adj);
+      }
       tr.appendChild(td);
       tbody.appendChild(tr);
     }
@@ -1119,6 +1124,13 @@ async function loadValidationSample() {
         const k = sc.type_kappa.kappa;
         const icc = sc.count_icc.icc;
         parts.push(`Pontozók közt (${sc.recordings} felvétel): egyező jelölés F1 ${pctTxt(sc.f1)}, típus-κ ${k === null ? "–" : k.toFixed(2)}, ICC(2,1) ${icc === null ? "–" : icc.toFixed(2)}`);
+      }
+      for (const s of smp.by_scorer || []) parts.push(`Pontozó ${s.scorer} jelöléseihez (${s.recordings} felvétel): recall ${ciTxt(s.sensitivity, s.sensitivity_ci)}, precision ${ciTxt(s.precision, s.precision_ci)}`);
+      const rf = smp.references;
+      if (rf && rf.two_scorer_recordings) {
+        if (rf.bounds) parts.push(`Két pontozónál a referencia: közös jelölések (metszet) recall ${pctTxt(rf.bounds.sensitivity[1])} / precision ${pctTxt(rf.bounds.precision[0])}; minden jelölés (unió) recall ${pctTxt(rf.bounds.sensitivity[0])} / precision ${pctTxt(rf.bounds.precision[1])}. A valódi érték e két határ között van.`);
+        if (rf.adjudicated) parts.push(`Döntnökkel (${rf.adjudicated_recordings} felvétel): recall ${ciTxt(rf.adjudicated.sensitivity, rf.adjudicated.sensitivity_ci)}, precision ${ciTxt(rf.adjudicated.precision, rf.adjudicated.precision_ci)}`);
+        if (rf.needs_adjudication) parts.push(`${rf.needs_adjudication} felvételen még nincs döntnöki döntés az eltérésekről.`);
       }
       const ba = smp.hotpad && smp.hotpad.bland_altman;
       if (ba && ba.n) parts.push(`Forrólap (motor − stopper, ${ba.n} állat): eltérés ${ba.bias.toFixed(2)} s${ba.loa_low === null ? "" : `, 95% LoA ${ba.loa_low.toFixed(2)}…${ba.loa_high.toFixed(2)} s`}`);
@@ -1141,7 +1153,41 @@ async function loadValidationSample() {
   } catch (_) { /* optional card */ }
 }
 
+let adjFolder = "";
+
+async function openAdjudication(folder) {
+  adjFolder = folder;
+  const d = await (await api(`/api/review/validation/adjudication?folder=${encodeURIComponent(folder)}`)).json();
+  const box = $("valAdjList");
+  box.innerHTML = "";
+  const decided = (d.adjudication && d.adjudication.decisions) || {};
+  if (!d.disagreements.length) box.appendChild(el("div", { textContent: "Nincs eltérő jelölés: a két pontozó ugyanazt jelölte." }));
+  for (const m of d.disagreements) {
+    const lab = el("label", { className: "check-line" });
+    const cb = el("input", { type: "checkbox" });
+    cb.dataset.key = m.key;
+    cb.checked = decided[m.key] === true;
+    lab.append(cb, ` ${m.t.toFixed(2)} s · ${CODE_NAMES[m.code] || m.code} (${m.run ? `${m.run}. futás` : "futás ?"})`);
+    box.appendChild(lab);
+  }
+  $("wrapValAdj").classList.remove("hidden");
+}
+
+async function saveAdjudication() {
+  const decisions = {};
+  document.querySelectorAll("#valAdjList input[type=checkbox]").forEach((c) => { decisions[c.dataset.key] = c.checked; });
+  try {
+    await api("/api/review/validation/adjudication", { method: "PUT", body: JSON.stringify({
+      folder: adjFolder, decisions, complete: true, adjudicator: ($("inpReviewer") && $("inpReviewer").value.trim()) || "" }) });
+    setStatus("stValAdj", "Mentve.", "ok");
+    loadValidationSample();
+  } catch (err) {
+    setStatus("stValAdj", err.message, "error");
+  }
+}
+
 function bindValidationSample() {
+  if ($("btnValAdjSave")) $("btnValAdjSave").addEventListener("click", saveAdjudication);
   if ($("btnValDraw")) {
     $("btnValDraw").addEventListener("click", async () => {
       const seed = $("inpValSeed").value.trim();
