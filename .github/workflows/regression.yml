@@ -38,7 +38,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
           pip install --no-deps -r requirements/elemzes-linux-cpu.txt
-          pip install opencv-contrib-python-headless
+          # the contrib build of the SAME version as the lock file's opencv-python, so a new OpenCV never changes the result
+          OCV=$(grep -iE '^opencv-python==' requirements/elemzes-linux-cpu.txt | head -1 | cut -d= -f3)
+          pip install --no-deps "opencv-contrib-python-headless==${OCV}"
       - name: Package versions
         run: python mousekinetics/modules/analysis/run_deterministic.py --probe
       - name: Regression on synthetic clips

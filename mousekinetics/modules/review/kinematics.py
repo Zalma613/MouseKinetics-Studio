@@ -383,6 +383,7 @@ def step_metrics(
     from . import steps as st  # noqa: PLC0415
 
     by_limb: dict[str, list[dict[str, Any]]] = {}
+    rung_xs = [(int(r["id"]), float(r["x_mm"])) for r in (cal or {}).get("rungs") or [] if r.get("id") is not None and r.get("x_mm") is not None]
     for code, _label in st.LIMBS:
         k = 3 if code == "FOREPAW" else 6
         xs: list[tuple[float, float]] = []
@@ -403,7 +404,7 @@ def step_metrics(
             seg_d = _resample(ds)
             for sx, sd in zip(seg_x, seg_d, strict=True):
                 samples = [(t, x, d) for (t, x), (_, d) in zip(sx, sd, strict=True)]
-                steps_l += st.build_steps(st.detect_stances(samples), direction)
+                steps_l += st.build_steps(st.detect_stances(samples, rungs=rung_xs or None), direction)
         by_limb[code] = steps_l
     if indices:
         t_lo, t_hi = float(frames[indices[0]][0]), float(frames[indices[-1]][0])

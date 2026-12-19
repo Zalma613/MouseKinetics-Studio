@@ -34,12 +34,16 @@ FAULT_MARGIN_S = 0.12
 
 # Metz-Whishaw-style score of one step. Only what a single (top or oblique) camera can tell is scored:
 # 6 correct placement, 4 correction (the paw touched down, was drawn back and placed again), 2 slight slip,
-# 1 deep slip. The categories that need the body height (0 total miss) or the rung identity (3 replacement,
-# 5 partial placement) are not scored. DEEP_SLIP_MM is a provisional value: tune it on the validation sample
-# (3.1) before relying on the scores.
+# 1 deep slip; with the rung identity of the stances also 3 (replacement on another rung). DEEP_SLIP_MM is a
+# provisional value: tune it on the validation sample (3.1) before relying on the scores.
 DEEP_SLIP_MM = 12.0
-SCORE_LABELS = {6: "helyes letétel", 4: "korrekció", 2: "enyhe megcsúszás", 1: "mély csúszás",
-                0: "teljes kihagyás / nem rendelhető"}
+# Added with the second review list (C4): 3 replacement on another rung (needs the rung identity of the stances, known from the
+# calibration), 5 partial placement (a step flagged ``partial`` by a source that sees the contact surface: a second
+# camera or keypoint; nothing in this module sets it), and 0 also for a body drop: the paw sank BODY_DROP_MM or more below the
+# rung line, which a paw slip cannot do. BODY_DROP_MM is provisional like DEEP_SLIP_MM.
+BODY_DROP_MM = 40.0
+SCORE_LABELS = {6: "helyes letétel", 5: "részleges letétel", 4: "korrekció", 3: "áthelyezés másik fokra",
+                2: "enyhe megcsúszás", 1: "mély csúszás", 0: "teljes kihagyás / testleesés / nem rendelhető"}
 # A fault that fits no step (a deep slip or a miss breaks the chain of stances, so no step exists there) is a faulty step
 # without a placement: it counts as a step and as a faulty step, scores 0 and is counted separately as well.
 UNASSIGNED_POOL = "PAW"
@@ -51,6 +55,7 @@ class Stance:
     t1: float
     x_mm: float
     depth_mm: Optional[float]
+    rung: Optional[int] = None
 
 
 def detect_stances(
@@ -59,6 +64,7 @@ def detect_stances(
     max_lift_mm: float = STANCE_MAX_LIFT_MM,
     min_s: float = STANCE_MIN_S,
     hz: float = HZ,
+    rungs: Optional[list[tuple[int, float]]] = None,
 ) -> list[Stance]:
     """Stances in one continuous, evenly sampled ``[(t, x_mm, depth_mm or None)]`` segment.
 
@@ -71,7 +77,9 @@ def detect_stances(
         if len(cur) >= 2 and (cur[-1][0] - cur[0][0]) + 1.0 / hz >= min_s - 1e-9:
             xs = [c[1] for c in cur]
             ds = [c[2] for c in cur if c[2] is not None]
-            out.append(Stance(cur[0][0], cur[-1][0], sum(xs) / len(xs), max(ds) if ds else None))
+            mx = sum(xs) / len(xs)
+            rid = min(rungs, key=lambda r: abs(r[1] - mx))[0] if rungs else None  # ``rungs``: [(id, x_mm)]
+            out.append(Stance(cur[0][0], cur[-1][0], mx, max(ds) if ds else None, rid))
 
     for j in range(1, len(samples)):
         t, x, d = samples[j]
@@ -98,27 +106,36 @@ def build_steps(
     steps: list[dict[str, Any]] = []
     sign = 1.0 if direction >= 0 else -1.0
     replaced = 0
+    other_rung = False
     for a, b in zip(stances, stances[1:], strict=False):
         adv = (b.x_mm - a.x_mm) * sign
         if min_advance_mm <= adv <= max_advance_mm:
             steps.append({"t0": a.t0, "t1": b.t1, "from_mm": a.x_mm, "to_mm": b.x_mm,
                           "advance_mm": adv, "depth_mm": max([d for d in (a.depth_mm, b.depth_mm) if d is not None], default=None),
-                          "faulty": False, "replaced": replaced})
+                          "faulty": False, "replaced": replaced, "replaced_other_rung": other_rung,
+                          "from_rung": a.rung, "to_rung": b.rung})
             replaced = 0
+            other_rung = False
         elif abs(adv) < min_advance_mm:
             replaced += 1  # put down again at the same place: the previous placement was corrected
+            if a.rung is not None and b.rung is not None and a.rung != b.rung:
+                other_rung = True  # ... on another rung
     return steps
 
 
-def score_step(step: dict[str, Any], deep_mm: float = DEEP_SLIP_MM) -> int:
+def score_step(step: dict[str, Any], deep_mm: float = DEEP_SLIP_MM, body_drop_mm: float = BODY_DROP_MM) -> int:
     """Score of one step (see ``SCORE_LABELS``); faults decide first, then a re-placement."""
-    if step.get("unassigned"):
+    if step.get("unassigned") or step.get("miss"):
         return 0
     depth = step.get("depth_mm")
+    if depth is not None and depth >= body_drop_mm:
+        return 0
     if step.get("faulty"):
         return 1 if (depth is not None and depth >= deep_mm) else 2
     if step.get("replaced"):
-        return 4
+        return 3 if step.get("replaced_other_rung") else 4
+    if step.get("partial"):
+        return 5
     return 6
 
 

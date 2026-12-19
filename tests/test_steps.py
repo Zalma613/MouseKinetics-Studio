@@ -176,7 +176,7 @@ class TestUnassignedFaults(unittest.TestCase):
             p = Path(d) / "x_lepesek.csv"
             steps.write_csv(p, rows)
             text = p.read_text(encoding="utf-8-sig")
-        self.assertIn("2;FOREPAW;3.000;3.000;;;;;igen;0;teljes kihagyás / nem rendelhető", text)
+        self.assertIn("2;FOREPAW;3.000;3.000;;;;;igen;0;teljes kihagyás / testleesés / nem rendelhető", text)
 
     def test_quality_check_warns_when_many_faults_fit_no_step(self) -> None:
         import tempfile
@@ -227,3 +227,33 @@ class StepScoreTest(unittest.TestCase):
         out = steps.build_steps(st, 1.0)
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0]["replaced"], 1)
+
+
+class StepScoreExtendedTest(unittest.TestCase):
+    base = {"faulty": False, "depth_mm": 2.0, "replaced": 0}
+
+    def test_missing_categories(self):
+        b = self.base
+        self.assertEqual(steps.score_step({**b, "depth_mm": 45.0, "faulty": True}), 0)  # body drop beats a slip
+        self.assertEqual(steps.score_step({**b, "miss": True}), 0)
+        self.assertEqual(steps.score_step({**b, "replaced": 1, "replaced_other_rung": True}), 3)
+        self.assertEqual(steps.score_step({**b, "replaced": 1}), 4)
+        self.assertEqual(steps.score_step({**b, "partial": True}), 5)
+        self.assertEqual(steps.score_step({**b, "partial": True, "replaced": 1}), 4)
+        self.assertEqual(sorted(steps.SCORE_LABELS), [0, 1, 2, 3, 4, 5, 6])
+
+    def test_rung_identity_reaches_the_steps(self):
+        rungs = [(1, 100.0), (2, 112.0), (3, 124.0)]
+
+        def stand(t0, x):
+            return steps.Stance(t0, t0 + 0.1, x, 1.0)
+
+        # stance on rung 1, drawn back and put on rung 2 (8 mm on: a re-placement), then a real step to rung 3
+        sts = [steps.Stance(0.0, 0.1, 100.0, 1.0, 1), steps.Stance(0.2, 0.3, 108.0, 1.0, 2), steps.Stance(0.5, 0.6, 150.0, 1.0, 5)]
+        out = steps.build_steps(sts, 1.0)
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0]["replaced_other_rung"])
+        self.assertEqual(steps.score_step(out[0]), 3)
+        samples = [(i / 60.0, 100.0 + (0.5 if i % 2 else 0.0), 0.0) for i in range(12)]
+        self.assertEqual(steps.detect_stances(samples, rungs=rungs)[0].rung, 1)
+        self.assertIsNone(steps.detect_stances(samples)[0].rung)
