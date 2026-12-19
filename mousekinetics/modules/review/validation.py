@@ -20,6 +20,7 @@ Besides the pooled (event-level) figures, the mean over recordings is given, so 
 
 from __future__ import annotations
 
+import re
 import datetime as dt
 import json
 import math
@@ -127,6 +128,25 @@ def _by_scorer(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for n in names]
 
 
+def thresholds_in_use() -> dict[str, Any]:
+    """The step and event-merging limits the analysis ran with. All of them are estimates until they are tuned on the blind
+    validation sample (the report says so); the values come from the code, so a later tuning shows up here by itself."""
+    from . import steps  # noqa: PLC0415
+
+    out: dict[str, Any] = {"MIN_ADVANCE_MM": steps.MIN_ADVANCE_MM, "DEEP_SLIP_MM": steps.DEEP_SLIP_MM,
+                           "BODY_DROP_MM": steps.BODY_DROP_MM, "RUNG_TOL_FRAC": steps.RUNG_TOL_FRAC}
+    try:  # the engine's two event-merging limits are read from its source, not imported (the engine needs its own libraries)
+        text = (Path(__file__).resolve().parents[2] / "engine" / "MouseTracker.py").read_text(encoding="utf-8")
+        for key in ("SAME_LIMB_MERGE_S", "SAME_DIP_DX_REF_PX"):
+            m = re.search(rf"^{key}\s*=\s*([0-9.]+)", text, re.M)
+            if m:
+                out[key] = float(m.group(1))
+    except OSError:
+        pass
+    out["tuned_on_validation_sample"] = False
+    return out
+
+
 def compute(p: Project, test: str = "letra") -> dict[str, Any]:
     """Two separate reports: the random validation sample (scored blind, the one to trust) and the other reviewing."""
     _, arows = p.animals()
@@ -167,6 +187,7 @@ def compute(p: Project, test: str = "letra") -> dict[str, Any]:
                          "reference": {"two_scorers": sum(1 for r in rows if r.get("two")),
                                        "one_scorer": sum(1 for r in rows if not r.get("two"))},
                          "hotpad": _hotpad_agreement(sample),
+                         "thresholds": thresholds_in_use(),
                          "engine": audit.engine_version(), "studio": audit.studio_version()}
     return out
 

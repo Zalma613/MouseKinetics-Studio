@@ -211,3 +211,13 @@ class TwoScorerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThresholdsInUseTests(unittest.TestCase):
+    def test_report_lists_the_limits_and_that_they_are_untuned(self):
+        from mousekinetics.modules.review import validation
+
+        t = validation.thresholds_in_use()
+        for k in ("MIN_ADVANCE_MM", "DEEP_SLIP_MM", "BODY_DROP_MM", "SAME_LIMB_MERGE_S", "SAME_DIP_DX_REF_PX"):
+            self.assertIn(k, t)
+        self.assertFalse(t["tuned_on_validation_sample"])
