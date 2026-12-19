@@ -322,7 +322,7 @@ UNASSIGNED_SHARE_WARN = 0.30
 
 
 def _check_unassigned_faults(subs: list[dict[str, Any]]) -> dict[str, Any]:
-    """Faults that fit no step (``Pont = 0`` rows of ``egyed_*_lepesek.csv``): a high share means the step detection
+    """Faults that fit no step (``Nulla_Ok = nem_rendelt`` rows of ``egyed_*_lepesek.csv``; a body drop does not count): a high share means the step detection
     does not suit that recording, so its fault rate is unreliable."""
     title = "Lépéshez nem rendelhető hibák"
     items: list[str] = []
@@ -336,7 +336,9 @@ def _check_unassigned_faults(subs: list[dict[str, Any]]) -> dict[str, Any]:
                         if (r.get("Hiba") or "").strip() != "igen":
                             continue
                         n += 1
-                        orphan += 1 if (r.get("Pont") or "").strip() == "0" else 0
+                        why = r.get("Nulla_Ok")
+                        # older files have no reason column: every 0 point counted as unassigned, as before
+                        orphan += 1 if ((why or "").strip() == "nem_rendelt" if why is not None else (r.get("Pont") or "").strip() == "0") else 0
             except (OSError, ValueError, csv.Error):
                 continue
         if n == 0:

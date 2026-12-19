@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.107
+- **Why a step scores 0 is now in the step file** (new column `Nulla_Ok`: not assigned to a step / body drop / total miss). The quality check's "faults that fit no step" warning counts only the unassigned ones, so a severely impaired animal with many body drops no longer triggers it. Score 5 (partial placement) is marked "only with a second view": a single camera cannot score it.
+- **Steps follow the rung change when the rungs are known.** With calibrated rungs a step is a move to a further rung, the same rung is a correction, and an earlier rung is a replacement on another rung (score 3); the 12 mm threshold is used only without calibration. Closely spaced rungs no longer turn a real step into a correction, so the step count (the denominator of the fault rate) and the score average are no longer biased low. A stance farther than 35% of the rung gap from its nearest rung belongs to no rung, so noise at the midpoint between two rungs never makes a step or a score 3.
+
 ## v1.10.106
 - **Step score: the missing Metz–Whishaw categories.** Score 0 now also covers a body drop (the paw sank 40 mm or more below the rung line, a provisional limit) and a step flagged as a total miss; score 3 is a re-placement on another rung (the stances now know their rung from the calibration); score 5 (partial placement) is scored when a source that sees the contact surface flags the step, which the single-camera analysis cannot do yet, so it needs the second view. The score labels in the step file follow.
 - The regression check installs the contrib OpenCV build in exactly the version of the lock file, so a newer OpenCV can no longer change its result. (Regression clips with annotated real recordings still cannot live in this public repository; they need to be supplied as a separate, checksummed download.)

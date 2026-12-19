@@ -248,8 +248,8 @@ class StepScoreExtendedTest(unittest.TestCase):
         def stand(t0, x):
             return steps.Stance(t0, t0 + 0.1, x, 1.0)
 
-        # stance on rung 1, drawn back and put on rung 2 (8 mm on: a re-placement), then a real step to rung 3
-        sts = [steps.Stance(0.0, 0.1, 100.0, 1.0, 1), steps.Stance(0.2, 0.3, 108.0, 1.0, 2), steps.Stance(0.5, 0.6, 150.0, 1.0, 5)]
+        # stance on rung 2, drawn back and put on rung 1 (an earlier rung: a replacement on another rung), then a real step
+        sts = [steps.Stance(0.0, 0.1, 112.0, 1.0, 2), steps.Stance(0.2, 0.3, 100.0, 1.0, 1), steps.Stance(0.5, 0.6, 150.0, 1.0, 5)]
         out = steps.build_steps(sts, 1.0)
         self.assertEqual(len(out), 1)
         self.assertTrue(out[0]["replaced_other_rung"])
@@ -257,3 +257,52 @@ class StepScoreExtendedTest(unittest.TestCase):
         samples = [(i / 60.0, 100.0 + (0.5 if i % 2 else 0.0), 0.0) for i in range(12)]
         self.assertEqual(steps.detect_stances(samples, rungs=rungs)[0].rung, 1)
         self.assertIsNone(steps.detect_stances(samples)[0].rung)
+
+
+class ZeroReasonTest(unittest.TestCase):
+    def test_reasons_and_quality_check(self):
+        import tempfile
+        from pathlib import Path
+
+        from mousekinetics.modules.stats import quality_check as qc
+
+        self.assertEqual(steps.zero_reason({"unassigned": True}), "nem_rendelt")
+        self.assertEqual(steps.zero_reason({"depth_mm": 50.0}), "testleeses")
+        self.assertEqual(steps.zero_reason({"miss": True, "depth_mm": 1.0}), "kihagyas")
+        self.assertEqual(steps.zero_reason({"depth_mm": 3.0}), "")
+        base = {"run": 1, "limb": "FOREPAW", "t0": 1.0, "t1": 1.2, "from_mm": 1.0, "to_mm": 2.0, "advance_mm": 1.0,
+                "faulty": True}
+        # every faulty step is a body drop (score 0) but none is unassigned: no warning
+        rows = [{**base, "depth_mm": 50.0, "score": 0}] * 6 + [{**base, "depth_mm": 3.0, "score": 2}] * 4
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "A").mkdir()
+            steps.write_csv(Path(d) / "A" / "egyed_A_lepesek.csv", rows)
+            text = (Path(d) / "A" / "egyed_A_lepesek.csv").read_text(encoding="utf-8-sig")
+            out = qc._check_unassigned_faults([{"folder": str(Path(d) / "A"), "session": "S", "animal": "A"}])
+        self.assertIn("testleeses", text)
+        self.assertEqual(out["severity"], "ok")
+
+
+class RungBasedStepTest(unittest.TestCase):
+    def test_step_to_a_rung_10_mm_further_is_a_step(self):
+        # rungs 10 mm apart: the mm threshold (12) would call this a correction, the rung change makes it a step
+        sts = [steps.Stance(0.0, 0.1, 100.0, 1.0, 1), steps.Stance(0.3, 0.4, 110.0, 1.0, 2)]
+        out = steps.build_steps(sts, 1.0)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(steps.score_step(out[0]), 6)
+        # without rung identity the old mm rule applies
+        sts_nr = [steps.Stance(0.0, 0.1, 100.0, 1.0), steps.Stance(0.3, 0.4, 110.0, 1.0)]
+        self.assertEqual(steps.build_steps(sts_nr, 1.0), [])
+
+    def test_stance_between_two_rungs_has_no_rung_and_no_score_3(self):
+        rungs = [(1, 100.0), (2, 110.0)]
+        self.assertEqual(steps._rung_of(101.0, rungs), 1)
+        self.assertIsNone(steps._rung_of(105.0, rungs))  # the midpoint
+        samples = [(i / 60.0, 105.0 + (0.4 if i % 2 else 0.0), 0.0) for i in range(12)]
+        st = steps.detect_stances(samples, rungs=rungs)
+        self.assertIsNone(st[0].rung)
+        # two stances at the midpoint: unknown rungs, same place -> a correction (4), never a replacement on another rung (3)
+        pair = [steps.Stance(0.0, 0.1, 105.0, 1.0, None), steps.Stance(0.3, 0.4, 105.5, 1.0, None),
+                steps.Stance(0.6, 0.7, 160.0, 1.0, None)]
+        out = steps.build_steps(pair, 1.0)
+        self.assertEqual(steps.score_step(out[0]), 4)
