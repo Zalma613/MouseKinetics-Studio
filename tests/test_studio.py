@@ -1702,6 +1702,25 @@ print("progress 20/20", flush=True)
             staged_csv = (self.tmp / "p" / "statisztika" / "_bemenet" / "letra" / "t0" / "Egyed_2_eredmenyek" / "egyed_2_meresi_adatok.csv").read_text(encoding="utf-8-sig")
             self.assertIn("Gerinc_Szog_fok", staged_csv.splitlines()[0])
 
+            # a video whose scale is the stand-in (tartalek_40): its cm and cm/s values stay out of the statistics unless approved
+            (self.lt / "_kalibracio").mkdir(exist_ok=True)
+            (self.lt / "_kalibracio" / "kalibracio.csv").write_text(
+                "Video;Kalibracio_forras;Skala_forras;FPS_forras;Visszaeses\nA2.avi;mozgo_kamera;tartalek_40;container;igen\n", encoding="utf-8-sig")
+
+            def staged_speed(approve: bool) -> tuple[dict, str]:
+                out = self.tmp / "p" / "statisztika" / ("_bemenet_ok" if approve else "_bemenet_no")
+                info = run_stats.stage({"project": str(self.tmp / "p"), "sessions": ["t0"], "use_review": False,
+                                        "approve_fallback_scale": approve}, {"A1": "1", "A2": "2"}, out)
+                text = (out / "letra" / "t0" / "Egyed_2_eredmenyek" / "egyed_2_meresi_adatok.csv").read_text(encoding="utf-8-sig").splitlines()
+                row = dict(zip(text[0].split(";"), text[1].split(";"), strict=False))
+                return info, row["Atlagsebesseg_cm_mp"]
+
+            info_no, speed_no = staged_speed(False)
+            self.assertEqual(speed_no, "")
+            self.assertEqual(info_no["fallback_scale_videos"], 1)
+            self.assertGreater(info_no["fallback_scale_values_left_out"], 0)
+            self.assertNotEqual(staged_speed(True)[1], "")
+
             ex_job = self.tmp / "ex_job.json"
             ex_job.write_text(_json.dumps({
                 "project": str(self.tmp / "p"),

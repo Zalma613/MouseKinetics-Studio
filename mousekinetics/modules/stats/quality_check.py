@@ -232,7 +232,7 @@ def _check_calibration(p: Project) -> dict[str, Any]:
     )
 
 
-def _check_fallbacks(subs: list[dict[str, Any]]) -> dict[str, Any]:
+def _check_fallbacks(subs: list[dict[str, Any]], approved_scale: bool = False) -> dict[str, Any]:
     """Videos the analysis could not calibrate or time properly: it carried on with a stand-in and marked it."""
     title = "Az elemzés tartalék értékei"
     sessions: dict[Path, tuple[str, str]] = {}
@@ -274,7 +274,12 @@ def _check_fallbacks(subs: list[dict[str, Any]]) -> dict[str, Any]:
                 why.append("ismeretlen képkockasebesség, alapérték (az idők pontatlanok)")
             items.append(f"{sess} · {r.get('Video', '')}: " + "; ".join(why))
     if items:
-        return _pack("fallbacks", "warn", title, f"{len(items)} videó tartalék értékkel készült: a sebesség- és időmutatóik gyanúsak.",
+        scale = any("fix 40 px/cm" in i for i in items)
+        tail = ""
+        if scale:
+            tail = (" A tartalék skálájú videók cm és cm/s értékei jóváhagyás miatt bent maradnak a statisztikában."
+                    if approved_scale else " A tartalék skálájú videók cm és cm/s értékei kimaradnak a statisztikából (jóváhagyni a Statisztika beállításaiban lehet).")
+        return _pack("fallbacks", "warn", title, f"{len(items)} videó tartalék értékkel készült: a sebesség- és időmutatóik gyanúsak." + tail,
                      items=items, goto="elemzes")
     return _pack("fallbacks", "ok", title, f"{checked} kalibrációs jelentésben nincs tartalék érték." if checked else "Nincs tartalék érték jelölve.")
 
@@ -519,7 +524,7 @@ def run_quality_check(p: Project, matrix: Optional[dict[str, Any]]) -> dict[str,
         _check_completeness(p, matrix or {}),
         _check_review(p, subs),
         _check_calibration(p),
-        _check_fallbacks(subs),
+        _check_fallbacks(subs, approved_scale=bool(_settings(p).get("approve_fallback_scale"))),
         _check_unassigned_faults(subs),
         _check_undecided_hotpad(subs, allowed=bool(_settings(p).get("include_undecided_hotpad"))),
         _check_outliers(p, subs),

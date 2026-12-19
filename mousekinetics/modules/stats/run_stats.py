@@ -128,12 +128,17 @@ def trial_of(name: str) -> int:
 
 def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
     from mousekinetics.modules.review import kinematics, pose, review  # noqa: PLC0415
+    from mousekinetics.modules.stats import fallback_scale  # noqa: PLC0415
 
     root = Path(job["project"])
     use_review = bool(job.get("use_review", True))
     info: dict[str, Any] = {"ladder_animals": 0, "hotpad_animals": 0, "reviewed": 0, "adjusted_runs": 0, "pose_cols": []}
     pose_seen: set[str] = set()
     pose_col_names = [c for c, _, _, _ in kinematics.LADDER_POSE_METRICS]
+    scale_cols = [c for c, _, u, _ in kinematics.LADDER_POSE_METRICS if fallback_scale.is_length_or_speed_column(c, u)]
+    approve_fallback = bool(job.get("approve_fallback_scale", False))
+    info["fallback_scale_videos"] = 0
+    info["fallback_scale_values_left_out"] = 0
     for key in job["sessions"]:
         # ladder: Egyed_<animal>[_p<n>]_eredmenyek -> one folder per animal
         src = root / "eredmenyek" / "letra" / key
@@ -143,6 +148,7 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
                 stem = review.subject_stem(f)
                 animal = re.sub(r"_p\d+$", "", stem)
                 by_animal.setdefault(animal, []).append(f)
+        stand_in = fallback_scale.stems(src)
         for animal, folders in by_animal.items():
             if animal not in ids:
                 continue
@@ -181,6 +187,9 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
                     if pc not in run_cols:
                         run_cols.append(pc)
                 last = offset
+                blank = review.subject_stem(folder) in stand_in and not approve_fallback  # scale is the stand-in: no cm values
+                if blank:
+                    info["fallback_scale_videos"] += 1
                 for r in rows:
                     run = int(_num(r.get("Futas_Sorszam")))
                     for col, delta in adj.get(run, {}).items():
@@ -197,6 +206,9 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
                         if val is not None:
                             r[pc] = _fmt(float(val))
                             pose_seen.add(pc)
+                    if blank:
+                        left = fallback_scale.blank_columns(r, [c for c in r if fallback_scale.is_length_or_speed_column(c)] + scale_cols)
+                        info["fallback_scale_values_left_out"] += left
                     last = max(last, run + offset)
                     runs_out.append(r)
                 hib = sorted(p for p in folder.glob("*_letra_hibak.csv") if not p.name.startswith("._"))
@@ -312,6 +324,10 @@ def main() -> int:
     log(f"Adatok előkészítése: {len(animals)} állat, {len(job['sessions'])} mérési alkalom…")
     info = stage(job, ids, stage_dir)
     log(f"  létra: {info['ladder_animals']} állat-alkalom, hotpad: {info['hotpad_animals']} állat-alkalom")
+    if info.get("fallback_scale_videos"):
+        log(f"  tartalék skálájú videó: {info['fallback_scale_videos']} (cm és cm/s értékeik kimaradtak: {info['fallback_scale_values_left_out']} érték)")
+    if job.get("approve_fallback_scale"):
+        log("  FIGYELEM: a tartalék skálájú videók cm és cm/s értékei bent maradtak (kifejezett jóváhagyás)")
     if job.get("include_undecided_hotpad"):
         log("  FIGYELEM: a döntés nélküli hotpad-próbák (reakció nem detektálva) eseményként bent maradnak (kifejezett beállítás)")
     if job.get("use_review", True):

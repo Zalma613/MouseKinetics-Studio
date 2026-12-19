@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.104
+- **Videos with a stand-in scale no longer feed cm and cm/s values into the statistics.** When the analysis could measure the scale of no video it carries on with a fixed 40 px/cm; every length and speed of such a video is then wrong by an unknown factor. The statistics now leave their cm, mm and cm/s values out (counts, times and rates per step are unaffected) and the log and the run record say how many values were left out. A new statistics setting, "approve stand-in scale values", keeps them in on purpose; it is part of the analysis plan and so of the audit log. The quality check says which of the two applies.
+- Bundled engine: MouseAnalyzer v1.6.30. Count models (faults, nose dips, faulty-step rate) use one row per animal and time point with an adaptive-quadrature mixed model checked against glmmTMB; the time x group p value no longer comes out far too liberal when animals change differently from session to session (about 47% false positives in the simulation, now about 7%), and a model that did not converge is shown as a fallback, not as a finding.
+
 ## v1.10.103
 - **Validation with two scorers no longer uses only the shared marks as the reference.** The shared marks (intersection) leave only the clear faults, which flatters the detector's sensitivity. The report now gives the detector's recall and precision for each scorer separately, and against both the intersection (upper bound for recall, lower for precision) and the union of all marks (the opposite), so the true values are bracketed. A third person, the adjudicator, can decide the disagreements blind (the marks come without whose they are, and the adjudicator cannot be one of the scorers); the reference is then the shared marks plus the confirmed ones, and the report adds recall and precision against it. Review > Validation sample has a "Döntnök" button for recordings with two finished scorers.
 
