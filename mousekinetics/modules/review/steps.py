@@ -38,7 +38,11 @@ FAULT_MARGIN_S = 0.12
 # 5 partial placement) are not scored. DEEP_SLIP_MM is a provisional value: tune it on the validation sample
 # (3.1) before relying on the scores.
 DEEP_SLIP_MM = 12.0
-SCORE_LABELS = {6: "helyes letétel", 4: "korrekció", 2: "enyhe megcsúszás", 1: "mély csúszás"}
+SCORE_LABELS = {6: "helyes letétel", 4: "korrekció", 2: "enyhe megcsúszás", 1: "mély csúszás",
+                0: "teljes kihagyás / nem rendelhető"}
+# A fault that fits no step (a deep slip or a miss breaks the chain of stances, so no step exists there) is a faulty step
+# without a placement: it counts as a step and as a faulty step, scores 0 and is counted separately as well.
+UNASSIGNED_POOL = "PAW"
 
 
 @dataclass
@@ -108,6 +112,8 @@ def build_steps(
 
 def score_step(step: dict[str, Any], deep_mm: float = DEEP_SLIP_MM) -> int:
     """Score of one step (see ``SCORE_LABELS``); faults decide first, then a re-placement."""
+    if step.get("unassigned"):
+        return 0
     depth = step.get("depth_mm")
     if step.get("faulty"):
         return 1 if (depth is not None and depth >= deep_mm) else 2
@@ -126,8 +132,11 @@ def mark_faults(
     steps_by_limb: dict[str, list[dict[str, Any]]],
     faults: Iterable[tuple[float, str]],
     margin_s: float = FAULT_MARGIN_S,
+    unassigned_out: Optional[list[tuple[float, str]]] = None,
 ) -> int:
     """Marks the steps that contain a fault; returns how many faults fell in no step.
+
+    The faults that fell in no step are appended to ``unassigned_out`` when it is given (see ``add_unassigned_steps``).
 
     A fault of a known limb (FOREPAW / HINDPAW) is looked for among that limb's steps; any other fault (``PAW``,
     hand-added) among the steps of both limbs. Every fault marks at most one step, the nearest one."""
@@ -144,9 +153,25 @@ def mark_faults(
                         best, best_gap = s, gap
         if best is None:
             unassigned += 1
+            if unassigned_out is not None:
+                unassigned_out.append((t, code))
         else:
             best["faulty"] = True
     return unassigned
+
+
+def add_unassigned_steps(steps_by_limb: dict[str, list[dict[str, Any]]], faults: Iterable[tuple[float, str]]) -> int:
+    """Adds one faulty step without a placement (``unassigned``, no stance) per fault that fell in no step; returns how many.
+
+    A fault of a known limb joins that limb's pool, any other one the ``UNASSIGNED_POOL`` (counted in the totals only)."""
+    n = 0
+    for t, code in faults:
+        key = code if code in dict(LIMBS) else UNASSIGNED_POOL
+        steps_by_limb.setdefault(key, []).append(
+            {"t0": t, "t1": t, "from_mm": None, "to_mm": None, "advance_mm": None, "depth_mm": None,
+             "faulty": True, "replaced": 0, "unassigned": True})
+        n += 1
+    return n
 
 
 def rate_pct(steps: int, faulty: int) -> Optional[float]:
@@ -156,7 +181,6 @@ def rate_pct(steps: int, faulty: int) -> Optional[float]:
 def summarize(steps_by_limb: dict[str, list[dict[str, Any]]]) -> dict[str, Optional[float]]:
     """Counts and the fault rate per limb and overall (column names of the run table)."""
     out: dict[str, Optional[float]] = {}
-    tot = bad = 0
     for code, _label in LIMBS:
         st = steps_by_limb.get(code, [])
         n, f = len(st), sum(1 for s in st if s["faulty"])
@@ -164,8 +188,12 @@ def summarize(steps_by_limb: dict[str, list[dict[str, Any]]]) -> dict[str, Optio
         out[f"Lepesek_Db_{key}"] = float(n)
         out[f"Hibas_Lepes_Db_{key}"] = float(f)
         out[f"Hibaarany_pct_{key}"] = rate_pct(n, f)
-        tot += n
-        bad += f
+        out[f"Lepeshez_Nem_Rendelt_Hiba_Db_{key}"] = float(sum(1 for s in st if s.get("unassigned")))
+    pools = list(steps_by_limb.values())
+    tot = sum(len(p) for p in pools)
+    bad = sum(1 for p in pools for s in p if s["faulty"])
+    orphan = sum(1 for p in pools for s in p if s.get("unassigned"))
+    out["Lepeshez_Nem_Rendelt_Hiba_Db"] = float(orphan)
     scores = [s["score"] for pool in steps_by_limb.values() for s in pool if "score" in s]
     out["Lepes_Pont_Atlag"] = round(sum(scores) / len(scores), 2) if scores else None
     out["Lepes_Pont_Helyes_pct"] = round(100.0 * sum(1 for x in scores if x == 6) / len(scores), 1) if scores else None
@@ -175,6 +203,10 @@ def summarize(steps_by_limb: dict[str, list[dict[str, Any]]]) -> dict[str, Optio
     return out
 
 
+def _mm(row: dict[str, Any], key: str) -> str:
+    return "" if row.get(key) is None else f"{row[key]:.1f}"
+
+
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     """``egyed_<id>_lepesek.csv``: one row per step."""
     cols = ["Futas", "Vegtag", "Kezdet_mp", "Veg_mp", "Honnan_mm", "Hova_mm", "Elorehaladas_mm", "Melyseg_mm", "Hiba", "Pont", "Pont_neve"]
@@ -182,6 +214,6 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         w = csv.writer(fh, delimiter=";")
         w.writerow(cols)
         for r in rows:
-            w.writerow([r["run"], r["limb"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", f"{r['from_mm']:.1f}", f"{r['to_mm']:.1f}",
-                        f"{r['advance_mm']:.1f}", "" if r["depth_mm"] is None else f"{r['depth_mm']:.1f}",
+            w.writerow([r["run"], r["limb"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", _mm(r, "from_mm"), _mm(r, "to_mm"),
+                        _mm(r, "advance_mm"), _mm(r, "depth_mm"),
                         "igen" if r["faulty"] else "nem", r.get("score", ""), SCORE_LABELS.get(r.get("score"), "")])

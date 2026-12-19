@@ -132,6 +132,74 @@ class TestStepMetrics(unittest.TestCase):
         self.assertIn("1;FOREPAW;1.000;1.200;10.0;40.0;30.0;;igen", text)
 
 
+class TestUnassignedFaults(unittest.TestCase):
+    CAL = {"H_img_to_mm": [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]}
+
+    def test_a_fault_between_two_placements_counts_as_a_faulty_step(self) -> None:
+        # two walks with a 1 s gap (the animal stumbled and the chain of placements broke): a fault in the middle of the gap
+        a, b = gait(4), gait(4, t0=gait(4)[-1][0] + 1.0, x0=300.0)
+        frames = frames_for(a + b, a + b)
+        gap_t = a[-1][0] + 0.5
+        probe = kinematics.step_metrics(frames, list(range(len(frames))), self.CAL, 0, [], run=1, rows=[])
+        base_steps, base_faulty = probe["Lepesek_Db"], probe["Hibas_Lepes_Db"]
+        self.assertEqual(base_faulty, 0.0)
+        rows: list[dict] = []
+        m = kinematics.step_metrics(frames, list(range(len(frames))), self.CAL, 0, [(gap_t, "FOREPAW")], run=1, rows=rows)
+        self.assertEqual(m["Lepeshez_Nem_Rendelt_Hiba_Db"], 1.0)
+        self.assertEqual(m["Lepeshez_Nem_Rendelt_Hiba_Db_Mellso"], 1.0)
+        self.assertEqual(m["Lepeshez_Nem_Rendelt_Hiba_Db_Hatso"], 0.0)
+        self.assertEqual(m["Lepesek_Db"], base_steps + 1)
+        self.assertEqual(m["Hibas_Lepes_Db"], 1.0)
+        orphan_rows = [r for r in rows if r.get("unassigned")]
+        self.assertEqual(len(orphan_rows), 1)
+        self.assertEqual(orphan_rows[0]["score"], 0)
+
+    def test_unknown_limb_counts_in_the_totals_only(self) -> None:
+        pools = {"FOREPAW": steps.build_steps(steps.detect_stances(gait(3)), 1.0), "HINDPAW": []}
+        left: list = []
+        steps.mark_faults(pools, [(99.0, "PAW")], unassigned_out=left)
+        steps.add_unassigned_steps(pools, left)
+        steps.score_steps(pools)
+        sm = steps.summarize(pools)
+        self.assertEqual(sm["Lepeshez_Nem_Rendelt_Hiba_Db"], 1.0)
+        self.assertEqual(sm["Lepeshez_Nem_Rendelt_Hiba_Db_Mellso"], 0.0)
+        self.assertEqual(sm["Lepesek_Db"], 4.0)
+        self.assertEqual(sm["Hibas_Lepes_Db"], 1.0)
+
+    def test_csv_row_without_placement(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        rows = [{"run": 2, "limb": "FOREPAW", "t0": 3.0, "t1": 3.0, "from_mm": None, "to_mm": None, "advance_mm": None,
+                 "depth_mm": None, "faulty": True, "unassigned": True, "score": 0}]
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "x_lepesek.csv"
+            steps.write_csv(p, rows)
+            text = p.read_text(encoding="utf-8-sig")
+        self.assertIn("2;FOREPAW;3.000;3.000;;;;;igen;0;teljes kihagyás / nem rendelhető", text)
+
+    def test_quality_check_warns_when_many_faults_fit_no_step(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mousekinetics.modules.stats import quality_check as qc
+
+        def rows(n_orphan: int, n_placed: int) -> list[dict]:
+            base = {"run": 1, "limb": "FOREPAW", "t0": 1.0, "t1": 1.2, "from_mm": 1.0, "to_mm": 2.0, "advance_mm": 1.0,
+                    "depth_mm": None, "faulty": True, "score": 2}
+            return [{**base, "unassigned": True, "score": 0}] * n_orphan + [base] * n_placed
+
+        with tempfile.TemporaryDirectory() as d:
+            for name, o, p in (("A", 4, 6), ("B", 2, 8)):
+                (Path(d) / name).mkdir()
+                steps.write_csv(Path(d) / name / f"egyed_{name}_lepesek.csv", rows(o, p))
+            subs = [{"folder": str(Path(d) / n), "session": "S", "animal": n} for n in "AB"]
+            out = qc._check_unassigned_faults(subs)
+        self.assertEqual(out["severity"], "warn")
+        self.assertEqual(len(out["items"]), 1)
+        self.assertIn("A", out["items"][0])
+
+
 if __name__ == "__main__":
     unittest.main()
 

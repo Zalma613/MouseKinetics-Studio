@@ -12,6 +12,7 @@ from ...core.animals import included
 from ...core.project import CALIB_DIR, Project
 from ..journal import journal as jr
 from ..review import review, validation
+from ..review.steps import STANCE_FILE_SUFFIX as STEP_FILE_SUFFIX
 
 MAX_ITEMS = 12
 MAX_RMS_MM = 2.5
@@ -278,6 +279,40 @@ def _check_fallbacks(subs: list[dict[str, Any]]) -> dict[str, Any]:
     return _pack("fallbacks", "ok", title, f"{checked} kalibrációs jelentésben nincs tartalék érték." if checked else "Nincs tartalék érték jelölve.")
 
 
+UNASSIGNED_SHARE_WARN = 0.30
+
+
+def _check_unassigned_faults(subs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Faults that fit no step (``Pont = 0`` rows of ``egyed_*_lepesek.csv``): a high share means the step detection
+    does not suit that recording, so its fault rate is unreliable."""
+    title = "Lépéshez nem rendelhető hibák"
+    items: list[str] = []
+    checked = 0
+    for s in subs:
+        n = orphan = 0
+        for f in Path(s["folder"]).glob(f"egyed_*{STEP_FILE_SUFFIX}"):
+            try:
+                with f.open(encoding="utf-8-sig", newline="") as fh:
+                    for r in csv.DictReader(fh, delimiter=";"):
+                        if (r.get("Hiba") or "").strip() != "igen":
+                            continue
+                        n += 1
+                        orphan += 1 if (r.get("Pont") or "").strip() == "0" else 0
+            except (OSError, ValueError, csv.Error):
+                continue
+        if n == 0:
+            continue
+        checked += 1
+        if orphan / n > UNASSIGNED_SHARE_WARN:
+            items.append(f"{s['session']} · {s['animal']}: {orphan} / {n} hiba nem rendelhető lépéshez ({100 * orphan / n:.0f}%)")
+    if items:
+        return _pack("unassigned_faults", "warn", title,
+                     f"{len(items)} felvételen a hibák több mint {int(UNASSIGNED_SHARE_WARN * 100)}%-a nem esik lépésbe: "
+                     "a lépésdetektálás küszöbei nem illenek ezekre a felvételekre.", items=items, goto="elemzes")
+    return _pack("unassigned_faults", "ok", title,
+                 f"{checked} felvételen a lépéshez nem rendelhető hibák aránya rendben." if checked else "Nincs lépésadat.")
+
+
 def _tukey_high(
     pairs: list[tuple[dict[str, Any], float]],
     min_gap: float,
@@ -445,6 +480,7 @@ def run_quality_check(p: Project, matrix: Optional[dict[str, Any]]) -> dict[str,
         _check_review(p, subs),
         _check_calibration(p),
         _check_fallbacks(subs),
+        _check_unassigned_faults(subs),
         _check_outliers(p, subs),
         _check_journal(p),
         _check_validation(p),

@@ -36,6 +36,7 @@ LADDER_POSE_METRICS: list[tuple[str, str, str, str]] = [
     ("Poz_Sebesseg_cm_mp", "Pose-based mean speed", "cm/s", "none"),
     ("Lepesek_Db", "Steps counted", "", "none"),
     ("Hibas_Lepes_Db", "Faulty steps", "", "none"),
+    ("Lepeshez_Nem_Rendelt_Hiba_Db", "Faults that fit no step (counted as faulty steps)", "", "none"),
     ("Hibaarany_pct", "Fault rate (faulty steps)", "%", "none"),
     ("Lepes_Pont_Atlag", "Mean step score (Metz-Whishaw style, 6 = correct)", "", "none"),
     ("Lepes_Pont_Helyes_pct", "Correctly placed steps", "%", "none"),
@@ -406,7 +407,9 @@ def step_metrics(
         by_limb[code] = steps_l
     if indices:
         t_lo, t_hi = float(frames[indices[0]][0]), float(frames[indices[-1]][0])
-        st.mark_faults(by_limb, [(t, c) for t, c in faults if t_lo - 0.1 <= t <= t_hi + 0.1])
+        orphans: list[tuple[float, str]] = []
+        st.mark_faults(by_limb, [(t, c) for t, c in faults if t_lo - 0.1 <= t <= t_hi + 0.1], unassigned_out=orphans)
+        st.add_unassigned_steps(by_limb, orphans)
     st.score_steps(by_limb)
     if rows is not None:
         for code, steps_l in by_limb.items():
