@@ -203,6 +203,10 @@ def summarize(steps_by_limb: dict[str, list[dict[str, Any]]]) -> dict[str, Optio
     return out
 
 
+def _mm(row: dict[str, Any], key: str) -> str:
+    return "" if row.get(key) is None else f"{row[key]:.1f}"
+
+
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     """``egyed_<id>_lepesek.csv``: one row per step."""
     cols = ["Futas", "Vegtag", "Kezdet_mp", "Veg_mp", "Honnan_mm", "Hova_mm", "Elorehaladas_mm", "Melyseg_mm", "Hiba", "Pont", "Pont_neve"]
@@ -210,9 +214,6 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         w = csv.writer(fh, delimiter=";")
         w.writerow(cols)
         for r in rows:
-            def mm(key: str) -> str:
-                return "" if r.get(key) is None else f"{r[key]:.1f}"
-
-            w.writerow([r["run"], r["limb"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", mm("from_mm"), mm("to_mm"),
-                        mm("advance_mm"), mm("depth_mm"),
+            w.writerow([r["run"], r["limb"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", _mm(r, "from_mm"), _mm(r, "to_mm"),
+                        _mm(r, "advance_mm"), _mm(r, "depth_mm"),
                         "igen" if r["faulty"] else "nem", r.get("score", ""), SCORE_LABELS.get(r.get("score"), "")])
