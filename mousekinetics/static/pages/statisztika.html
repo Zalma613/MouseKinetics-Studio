@@ -298,6 +298,7 @@
         <legend>Átnézés</legend>
         <label><input type="checkbox" id="chkStatReview" checked> Az Átnézés döntései számítanak (az elvetett események kimaradnak, a hozzáadottak lábhibaként számítanak)</label>
         <label><input type="checkbox" id="chkStatUndecided"> A döntés nélküli hotpad-próbák (a reakciót nem találta a program, kézi végpont nincs) eseményként bent maradnak. Alapból kimaradnak, és a riport megadja a számukat.</label>
+        <label><input type="checkbox" id="chkStatFallbackScale"> A tartalék skálájú videók (a skála nem mérhető, fix 40 px/cm) cm és cm/s értékei bent maradnak. Alapból kimaradnak, mert a hosszok és sebességek megbízhatatlanok; a jóváhagyás a jegyzőkönyvbe kerül.</label>
       </fieldset>
       <div class="actions">
         <button class="btn btn-primary" type="button" id="btnStatRun">Statisztika futtatása</button>

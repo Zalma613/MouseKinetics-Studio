@@ -1085,7 +1085,7 @@ function statSettings() {
   const comparisons = [...document.querySelectorAll("#tblStatComps tbody tr")]
     .filter((tr) => tr.querySelector("input").checked)
     .map((tr) => ({ factor: tr.dataset.col, type: tr.querySelector("select").value }));
-  return { sessions, comparisons, color: $("selStatColor").value, facet: $("selStatFacet").value, use_review: $("chkStatReview").checked, include_undecided_hotpad: $("chkStatUndecided").checked,
+  return { sessions, comparisons, color: $("selStatColor").value, facet: $("selStatFacet").value, use_review: $("chkStatReview").checked, include_undecided_hotpad: $("chkStatUndecided").checked, approve_fallback_scale: $("chkStatFallbackScale").checked,
     covariate: $("selStatCov").value, primary: $("selStatPrimary").value };
 }
 
@@ -1187,6 +1187,7 @@ function renderStats() {
   $("selStatFacet").value = s.facet || "";
   $("chkStatReview").checked = s.use_review !== false;
   $("chkStatUndecided").checked = !!s.include_undecided_hotpad;
+  $("chkStatFallbackScale").checked = !!s.approve_fallback_scale;
   fillSelect($("selStatCov"), [{ value: "", label: "Nincs" }, ...(d.quantities || []).map((q) => ({ value: q.key, label: q.unit ? `${q.name} (${q.unit})` : q.name }))]);
   $("selStatCov").value = s.covariate || "";
   fillSelect($("selStatPrimary"), [{ value: "", label: "— válassz —" }, ...(d.primary_options || [])]);

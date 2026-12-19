@@ -73,7 +73,7 @@ def default_settings(p: Project) -> dict[str, Any]:
     names = [c["name"] for c in cols if c["n_values"] >= 2]
     color = "Csoport" if "Csoport" in names else (names[0] if names else "")
     return {"sessions": [s.key for s in p.sessions], "color": color, "facet": "", "use_review": True, "covariate": "", "primary": "",
-            "include_undecided_hotpad": False,
+            "include_undecided_hotpad": False, "approve_fallback_scale": False,
             "comparisons": [{"factor": color, "type": "categorical"}] if color else []}
 
 
@@ -97,6 +97,7 @@ def save_settings(p: Project, s: dict[str, Any]) -> dict[str, Any]:
         "facet": s.get("facet") if s.get("facet") in cols else "",
         "use_review": bool(s.get("use_review", True)),
         "include_undecided_hotpad": bool(s.get("include_undecided_hotpad", False)),
+        "approve_fallback_scale": bool(s.get("approve_fallback_scale", False)),
         "covariate": s.get("covariate") if s.get("covariate") in {q["key"] for q in jr.load_quantities(p)} else "",
         "primary": s.get("primary") if s.get("primary") in {o["value"] for o in primary_options()} else "",
         "comparisons": [{"factor": c["factor"], "type": "numeric" if c.get("type") == "numeric" else "categorical"}
@@ -128,6 +129,8 @@ def plan_hash(s: dict[str, Any]) -> str:
     core = {k: s.get(k) for k in ("sessions", "color", "facet", "use_review", "covariate", "comparisons")}
     if s.get("include_undecided_hotpad"):  # the default (left out) keeps the fingerprint of plans locked before the setting existed
         core["include_undecided_hotpad"] = True
+    if s.get("approve_fallback_scale"):  # same: the default (cm values of stand-in-scale videos left out) keeps old fingerprints
+        core["approve_fallback_scale"] = True
     if s.get("primary"):  # added later: plans locked before the primary endpoint existed keep their fingerprint
         core["primary"] = s["primary"]
     return hashlib.sha256(json.dumps(core, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
@@ -272,7 +275,8 @@ class StatsRunner:
             comps.append({"name": c["factor"], "factor": c["factor"], "type": c["type"]})
         job = {"project": str(p.folder), "name": p.name, "sessions": s["sessions"], "color": s["color"], "facet": s["facet"],
                "use_review": s["use_review"], "comparisons": comps, "primary": s.get("primary", ""),
-               "include_undecided_hotpad": bool(s.get("include_undecided_hotpad", False))}
+               "include_undecided_hotpad": bool(s.get("include_undecided_hotpad", False)),
+               "approve_fallback_scale": bool(s.get("approve_fallback_scale", False))}
         if s.get("covariate"):  # journal value of every animal measured closest to each session's date
             q = next(x for x in jr.load_quantities(p) if x["key"] == s["covariate"])
             cov = {}

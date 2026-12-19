@@ -30,6 +30,7 @@ class StatsSettings(BaseModel):
     covariate: str = ""
     primary: str = ""
     include_undecided_hotpad: bool = False
+    approve_fallback_scale: bool = False
     comparisons: list[dict[str, str]] = Field(default_factory=list)
 
 

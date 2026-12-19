@@ -42,6 +42,27 @@ class TestFallbackCheck(unittest.TestCase):
         self.assertIn("40 px/cm", text)
         self.assertNotIn("a.mp4", text)
 
+    def test_the_check_says_what_happens_to_the_cm_values(self) -> None:
+        subs = [self._sub("A1")]
+        cal = self.tmp / "letra" / "t0" / "_kalibracio"
+        cal.mkdir()
+        (cal / "kalibracio.csv").write_text(CAL, encoding="utf-8")
+        self.assertIn("kimaradnak", quality_check._check_fallbacks(subs)["summary"])
+        self.assertIn("bent maradnak", quality_check._check_fallbacks(subs, approved_scale=True)["summary"])
+
+    def test_stand_in_scale_videos_are_found_by_name(self) -> None:
+        from mousekinetics.modules.stats import fallback_scale
+
+        cal = self.tmp / "letra" / "t0" / "_kalibracio"
+        cal.mkdir(parents=True)
+        (cal / "kalibracio.csv").write_text(CAL, encoding="utf-8")
+        self.assertEqual(fallback_scale.stems(self.tmp / "letra" / "t0"), {"c"})
+        row = {"Atlagsebesseg_cm_mp": "12,5", "Teljes_Athaladasi_Ido_mp": "3,1", "Max_Mancs_Melyseg_mm": "4.0", "Mancs_Labhiba_Db": "2"}
+        cols = [c for c in row if fallback_scale.is_length_or_speed_column(c)]
+        self.assertEqual(sorted(cols), ["Atlagsebesseg_cm_mp", "Max_Mancs_Melyseg_mm"])
+        self.assertEqual(fallback_scale.blank_columns(row, cols), 2)
+        self.assertEqual((row["Atlagsebesseg_cm_mp"], row["Teljes_Athaladasi_Ido_mp"], row["Mancs_Labhiba_Db"]), ("", "3,1", "2"))
+
     def test_clean_report_is_ok(self) -> None:
         subs = [self._sub("A1")]
         cal = self.tmp / "letra" / "t0" / "_kalibracio"
