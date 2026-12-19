@@ -167,6 +167,13 @@ function readMarkers() {
   return out;
 }
 
+/* Saves the marker table; the fit always works from the saved places, never from the unsaved table. */
+async function saveMarkers() {
+  const body = { markers: readMarkers(), marker_size_mm: Number(String($("inpMarkerSize").value).replace(",", ".")), dictionary: $("selCalDict").value };
+  renderCalib(await (await api("/api/calib/setup", { method: "PUT", body: JSON.stringify(body) })).json());
+  refreshFrame();
+}
+
 const refreshFrame = debounce(async () => {
   if (!cal.video) return;
   const t = Number($("rngTime").value);
@@ -392,8 +399,9 @@ async function layNext() {
     for (const m of r.markers) tb.appendChild(markerRow(m));
     layStop();
     const warn = r.max_mm > 3 || !r.rigid;
-    setStatus("stLayout", `A markerek helye kitöltve (a távolságok eltérése átlag ${fmtNum(r.rms_mm, 1)} mm, legfeljebb ${fmtNum(r.max_mm, 1)} mm).` +
-      `${warn ? " Valamelyik távolság valószínűleg elírás: nézd át, vagy mérd újra." : ""} Nyomd meg a Markerek mentése gombot; a Bemérés pontossága megmutatja, jó-e.`, warn ? "error" : "ok");
+    await saveMarkers();
+    setStatus("stLayout", `A markerek helye kitöltve és elmentve (a távolságok eltérése átlag ${fmtNum(r.rms_mm, 1)} mm, legfeljebb ${fmtNum(r.max_mm, 1)} mm).` +
+      `${warn ? " Valamelyik távolság valószínűleg elírás: nézd át, vagy mérd újra." : ""} A Bemérés pontossága megmutatja, jó-e.`, warn ? "error" : "ok");
   } catch (err) {
     setStatus("stLayout", err.message, "error");
   }

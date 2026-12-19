@@ -94,10 +94,8 @@ function bind() {
   });
   $("btnSaveMarkers").addEventListener("click", async () => {
     try {
-      const body = { markers: readMarkers(), marker_size_mm: Number(String($("inpMarkerSize").value).replace(",", ".")), dictionary: $("selCalDict").value };
-      renderCalib(await (await api("/api/calib/setup", { method: "PUT", body: JSON.stringify(body) })).json());
+      await saveMarkers();
       setStatus("stMarkers", "Markerek mentve.", "ok");
-      refreshFrame();
     } catch (err) {
       setStatus("stMarkers", err.message, "error");
     }

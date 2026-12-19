@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.100
+- **Calibration: marker places are saved right after the distances are filled in.** Before, the fit kept working from the previously saved (default) places until "Save markers" was pressed, so a correct layout still showed a large "inaccurate fit" error and blocked saving the calibration. Now the filled-in places are saved and the fit is refreshed at once.
+
 ## v1.10.99
 - Bundled engine: MouseAnalyzer v1.6.28. The moving-camera dip merge distances follow the video's px/cm and the quality filter's grey-level limits follow the recording's brightness (unchanged at the usual scale and exposure).
 
