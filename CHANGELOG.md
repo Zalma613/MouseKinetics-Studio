@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.108
+- **The statistics' mixed models are checked against glmmTMB inside the Studio's own tests too.** The reference results (coefficients, standard errors, variance, likelihood; the animal x time test's likelihood-ratio statistic, chi-square p and a 300-replicate bootstrap p) and the false-positive simulation (no group effect, animals that change differently from time point to time point) now run with every Studio test run, so an engine sync cannot silently break them. The primary measure's p value is the parametric bootstrap below 60 animals (was 30), and the method text says which p is reported. Bundled engine: MouseAnalyzer v1.6.33.
+
 ## v1.10.107
 - **Why a step scores 0 is now in the step file** (new column `Nulla_Ok`: not assigned to a step / body drop / total miss). The quality check's "faults that fit no step" warning counts only the unassigned ones, so a severely impaired animal with many body drops no longer triggers it. Score 5 (partial placement) is marked "only with a second view": a single camera cannot score it.
 - **Steps follow the rung change when the rungs are known.** With calibrated rungs a step is a move to a further rung, the same rung is a correction, and an earlier rung is a replacement on another rung (score 3); the 12 mm threshold is used only without calibration. Closely spaced rungs no longer turn a real step into a correction, so the step count (the denominator of the fault rate) and the score average are no longer biased low. A stance farther than 35% of the rung gap from its nearest rung belongs to no rung, so noise at the midpoint between two rungs never makes a step or a score 3.
