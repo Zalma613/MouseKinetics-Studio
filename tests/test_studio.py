@@ -1170,7 +1170,7 @@ class TestReview(unittest.TestCase):
         r = self.client.put("/api/review/subject", json={
             "folder": subs["A1"]["folder"], "decisions": {ids[0]: "ok", ids[1]: "no", "bogus": "ok"},
             "added": [{"t": 1.8, "run": 1, "code": "DEEP"}], "types": {ids[0]: "SLIP"}, "reviewer": "ZM"}).json()
-        self.assertEqual(r["summary"], {"found": 2, "confirmed": 1, "rejected": 1, "added": 1, "open": 0})
+        self.assertEqual(r["summary"], {"found": 2, "confirmed": 1, "rejected": 1, "added": 1, "open": 0, "filtered": 0, "restored": 0})
         self.assertNotIn("bogus", r["decisions"])
         self.assertEqual(r["events"][0]["code"], "SLIP")
         self.assertEqual(r["types"].get(ids[0]), "SLIP")

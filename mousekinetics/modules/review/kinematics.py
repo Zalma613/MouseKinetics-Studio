@@ -590,6 +590,9 @@ def kept_faults(folder: Path, events_data: Optional[dict[str, Any]]) -> list[tup
     for e in (events_data or {}).get("events") or []:
         if e.get("code") in ("PAW", "FOREPAW", "HINDPAW") and dec["decisions"].get(e["id"]) != "no":
             out.append((float(e["t"]), str(e["code"])))
+    for e in (events_data or {}).get("filtered") or []:  # excluded by the quality filter, restored by the reviewer
+        if e.get("code") in ("PAW", "FOREPAW", "HINDPAW") and dec["decisions"].get(e["id"]) == "ok":
+            out.append((float(e["t"]), str(e["code"])))
     for x in dec.get("added") or []:
         if x.get("t") is not None:
             out.append((float(x["t"]), str(x.get("code") or "PAW")))

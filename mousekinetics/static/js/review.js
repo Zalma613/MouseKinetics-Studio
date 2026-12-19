@@ -304,9 +304,31 @@ async function acceptAiVerdicts() {
   }
 }
 
+function renderFiltered() {
+  const list = (rv.cur && rv.cur.filtered) || [];
+  const box = $("lstFiltered");
+  $("wrapFiltered").hidden = !list.length;
+  box.innerHTML = "";
+  for (const e of list) {
+    const restored = rv.decisions[e.id] === "ok";
+    const li = el("li", { className: restored ? "" : "filtered-grey" });
+    li.style.opacity = restored ? "1" : "0.55";
+    li.append(el("span", { textContent: `${e.run}. futás · ${fmtT(e.t)} · ${e.label}${e.reason ? ` · ${e.reason}` : ""} ` }));
+    const b = el("button", { type: "button", className: "mini", textContent: restored ? "Újra kizár" : "Visszaállít" });
+    b.addEventListener("click", () => {
+      pushUndo();
+      if (restored) delete rv.decisions[e.id]; else rv.decisions[e.id] = "ok";
+      renderReview();
+    });
+    li.appendChild(b);
+    box.appendChild(li);
+  }
+}
+
 function renderReview() {
   const d = rv.cur;
   renderAiBar();
+  renderFiltered();
   const evs = reviewEvents();
   const ok = evs.filter((e) => rv.decisions[e.id] === "ok").length;
   const no = evs.filter((e) => rv.decisions[e.id] === "no").length;

@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.105
+- **The quality filter's exclusions are no longer silent.** Every candidate the filter excludes or reclassifies is written to a trace (`_minosegszures.csv`, with the reason) and stays in the fault file as an excluded row. The review shows them in a separate, greyed list ("Minőségszűrő által kizárt jelöltek") with a restore button; a restored candidate counts in the faults, the nose/paw counts and the statistics, an unrestored one never does. Bundled engine: MouseAnalyzer v1.6.32.
+
 ## v1.10.104
 - **Videos with a stand-in scale no longer feed cm and cm/s values into the statistics.** When the analysis could measure the scale of no video it carries on with a fixed 40 px/cm; every length and speed of such a video is then wrong by an unknown factor. The statistics now leave their cm, mm and cm/s values out (counts, times and rates per step are unaffected) and the log and the run record say how many values were left out. A new statistics setting, "approve stand-in scale values", keeps them in on purpose; it is part of the analysis plan and so of the audit log. The quality check says which of the two applies.
 - Bundled engine: MouseAnalyzer v1.6.30. Count models (faults, nose dips, faulty-step rate) use one row per animal and time point with an adaptive-quadrature mixed model checked against glmmTMB; the time x group p value no longer comes out far too liberal when animals change differently from session to session (about 47% false positives in the simulation, now about 7%), and a model that did not converge is shown as a fallback, not as a finding.

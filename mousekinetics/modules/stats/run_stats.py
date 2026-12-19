@@ -118,6 +118,19 @@ def review_adjust(folder: Path) -> tuple[dict[int, dict[str, float]], set[str], 
         a = adj.setdefault(int(x["run"]), {})
         a["Mancs_Labhiba_Db"] = a.get("Mancs_Labhiba_Db", 0) + 1
         a["Melynyulasok_Szama"] = a.get("Melynyulasok_Szama", 0) + 1
+    for e in ev.get("filtered") or []:  # a candidate the quality filter excluded counts only when the reviewer restored it
+        if dec["decisions"].get(e["id"]) != "ok":
+            continue
+        a = adj.setdefault(e["run"], {})
+        a["Melynyulasok_Szama"] = a.get("Melynyulasok_Szama", 0) + 1
+        if e["code"] in PAW:
+            a["Mancs_Labhiba_Db"] = a.get("Mancs_Labhiba_Db", 0) + 1
+        if e["code"] == "FOREPAW":
+            a["Mellso_Labhiba_Db"] = a.get("Mellso_Labhiba_Db", 0) + 1
+        if e["code"] == "HINDPAW":
+            a["Hatso_Labhiba_Db"] = a.get("Hatso_Labhiba_Db", 0) + 1
+        if e["code"] == "NOSE":
+            a["Orr_Lenezes_Db"] = a.get("Orr_Lenezes_Db", 0) + 1
     return adj, rejected, True
 
 
@@ -215,8 +228,14 @@ def stage(job: dict, ids: dict[str, str], stage_dir: Path) -> dict[str, object]:
                 if hib:
                     cols, rows = read_rows(hib[0])
                     ev_cols = ev_cols or cols
+                    restored = {k for k, v in review.load_decisions(folder)["decisions"].items() if v == "ok"} if use_review else set()
                     for r in rows:
                         run = int(_num(r.get("Futas")))
+                        if (r.get("Esemeny") or "").upper() == "KIZART":
+                            rid = review.event_id(run, _num(r.get("Video_Ido_mp")), (r.get("Tipus_Kod") or "").upper())
+                            if rid not in restored:
+                                continue  # excluded by the quality filter and not restored: never counted
+                            r["Esemeny"] = "HIBA"
                         if (r.get("Esemeny") or "").upper() == "HIBA":
                             rid = review.event_id(run, _num(r.get("Video_Ido_mp")), (r.get("Tipus_Kod") or "").upper())
                             if rid in rejected:
