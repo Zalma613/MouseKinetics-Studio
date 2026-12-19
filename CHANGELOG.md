@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.106
+- **Step score: the missing Metz–Whishaw categories.** Score 0 now also covers a body drop (the paw sank 40 mm or more below the rung line, a provisional limit) and a step flagged as a total miss; score 3 is a re-placement on another rung (the stances now know their rung from the calibration); score 5 (partial placement) is scored when a source that sees the contact surface flags the step, which the single-camera analysis cannot do yet, so it needs the second view. The score labels in the step file follow.
+
 ## v1.10.105
 - **The quality filter's exclusions are no longer silent.** Every candidate the filter excludes or reclassifies is written to a trace (`_minosegszures.csv`, with the reason) and stays in the fault file as an excluded row. The review shows them in a separate, greyed list ("Minőségszűrő által kizárt jelöltek") with a restore button; a restored candidate counts in the faults, the nose/paw counts and the statistics, an unrestored one never does. Bundled engine: MouseAnalyzer v1.6.32.
 
