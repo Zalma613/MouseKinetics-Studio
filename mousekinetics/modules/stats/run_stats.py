@@ -312,6 +312,8 @@ def main() -> int:
     log(f"Adatok előkészítése: {len(animals)} állat, {len(job['sessions'])} mérési alkalom…")
     info = stage(job, ids, stage_dir)
     log(f"  létra: {info['ladder_animals']} állat-alkalom, hotpad: {info['hotpad_animals']} állat-alkalom")
+    if job.get("include_undecided_hotpad"):
+        log("  FIGYELEM: a döntés nélküli hotpad-próbák (reakció nem detektálva) eseményként bent maradnak (kifejezett beállítás)")
     if job.get("use_review", True):
         log(f"  átnézett eredménymappák: {info['reviewed']}, az átnézés miatt módosult futások: {info['adjusted_runs']}")
     sessions = job["sessions"]
@@ -321,7 +323,7 @@ def main() -> int:
         hotpad_sources=[{"time": k, "csv": f"hotpad/{k}/hotpad.csv"} for k in sessions],
         animals_csv="allatok.csv", facet=job.get("facet") or None, color=job.get("color") or None,
         color_order=job.get("color_order") or [], comparisons=job.get("comparisons") or [], covariate_cols=cov_cols,
-        primary=job.get("primary") or "",
+        primary=job.get("primary") or "", include_undecided_hotpad=bool(job.get("include_undecided_hotpad", False)),
     )
     from mousekinetics.modules.review import kinematics  # noqa: PLC0415
 

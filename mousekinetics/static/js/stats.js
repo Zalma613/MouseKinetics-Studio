@@ -340,7 +340,9 @@ async function runCountModel(kind) {
     const url = kind === "surv" ? "/api/stats/survival-model" : "/api/stats/count-model";
     const d = await (await api(`${url}?factors=${encodeURIComponent(factors)}&use_review=${useRev ? 1 : 0}`)).json();
     if (!d.ready) {
-      note.textContent = d.reason === "no_statsmodels" ? "A modellhez a statsmodels csomag kell (Elemzés → csomagok)." : "Nincs elég adat a modellhez.";
+      note.textContent = d.reason === "no_statsmodels" ? "A modellhez a statsmodels csomag kell (Elemzés → csomagok)."
+        : d.reason === "mixed_caps" ? `A hotpad-próbák eltérő pontozási plafonnal (${(d.caps || []).join(", ")} s) készültek, ezeket nem lehet összehasonlítani.`
+        : "Nincs elég adat a modellhez.";
       return;
     }
     if (d.error) {
@@ -357,8 +359,8 @@ async function runCountModel(kind) {
       tb.appendChild(tr);
     }
     const extra = kind === "surv"
-      ? ` ${d.n_animals} állat, ${d.n_events} esemény, ${d.n_censored} cenzorált; kimaradt ismételt mérés: ${d.dropped_measurements}.`
-      : ` ${d.n_runs} futás, ${d.n_animals} állat (${d.runs_per_animal} futás/állat); offset: ${d.exposure === "steps" ? "becsült lépésszám" : "áthaladási idő"}.`;
+      ? ` ${d.n_animals} állat, ${d.n_events} esemény, ${d.n_censored} cenzorált (plafon: ${d.cap_s} s); kimaradt ismételt mérés: ${d.dropped_measurements}; döntés nélküli próba kizárva: ${d.excluded_undecided}.`
+      : ` ${d.n_runs} futás, ${d.n_animals} állat (${d.runs_per_animal} futás/állat); offset: ${d.exposure_note}. ${d.model_note}`;
     note.textContent = `${d.model}: ${d.formula}.${extra}`;
   } catch (_) {
     note.textContent = "A modell nem futott le.";
@@ -1083,7 +1085,7 @@ function statSettings() {
   const comparisons = [...document.querySelectorAll("#tblStatComps tbody tr")]
     .filter((tr) => tr.querySelector("input").checked)
     .map((tr) => ({ factor: tr.dataset.col, type: tr.querySelector("select").value }));
-  return { sessions, comparisons, color: $("selStatColor").value, facet: $("selStatFacet").value, use_review: $("chkStatReview").checked,
+  return { sessions, comparisons, color: $("selStatColor").value, facet: $("selStatFacet").value, use_review: $("chkStatReview").checked, include_undecided_hotpad: $("chkStatUndecided").checked,
     covariate: $("selStatCov").value, primary: $("selStatPrimary").value };
 }
 
@@ -1184,6 +1186,7 @@ function renderStats() {
   $("selStatColor").value = s.color || "";
   $("selStatFacet").value = s.facet || "";
   $("chkStatReview").checked = s.use_review !== false;
+  $("chkStatUndecided").checked = !!s.include_undecided_hotpad;
   fillSelect($("selStatCov"), [{ value: "", label: "Nincs" }, ...(d.quantities || []).map((q) => ({ value: q.key, label: q.unit ? `${q.name} (${q.unit})` : q.name }))]);
   $("selStatCov").value = s.covariate || "";
   fillSelect($("selStatPrimary"), [{ value: "", label: "— válassz —" }, ...(d.primary_options || [])]);

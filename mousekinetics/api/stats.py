@@ -29,6 +29,7 @@ class StatsSettings(BaseModel):
     use_review: bool = True
     covariate: str = ""
     primary: str = ""
+    include_undecided_hotpad: bool = False
     comparisons: list[dict[str, str]] = Field(default_factory=list)
 
 
@@ -124,7 +125,9 @@ class StatsApi(ApiArea):
 
     def stats_survival_model(self, factors: str = "Csoport", use_review: bool = True) -> dict[str, Any]:
         """Hot-plate latency as a time to an event (censored at the cap): Cox model, robust by animal."""
-        return st_cs.fit_survival(self.ctx.project(), [f.strip() for f in factors.split(",")], use_review=use_review)
+        p = self.ctx.project()
+        return st_cs.fit_survival(p, [f.strip() for f in factors.split(",")], use_review=use_review,
+                                  include_undecided=bool(st_mod.load_settings(p).get("include_undecided_hotpad")))
 
     def stats_explore_csv(
         self,

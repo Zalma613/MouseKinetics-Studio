@@ -279,6 +279,40 @@ def _check_fallbacks(subs: list[dict[str, Any]]) -> dict[str, Any]:
     return _pack("fallbacks", "ok", title, f"{checked} kalibrációs jelentésben nincs tartalék érték." if checked else "Nincs tartalék érték jelölve.")
 
 
+UNDECIDED_MARK = "reakció nem detektálva"  # source text of a hot plate trial that needs a manual endpoint
+
+
+def _check_undecided_hotpad(subs: list[dict[str, Any]], allowed: bool = False) -> dict[str, Any]:
+    """Hot plate trials where no reaction was found and nobody chose an endpoint: the value is only the removal time.
+
+    Without a decision the statistics leave them out; that is an error until each is decided (or the plan says explicitly
+    that they stay in as events, then it is a warning)."""
+    title = "Döntésre váró hotpad-próbák"
+    items: list[str] = []
+    checked = 0
+    for s in subs:
+        if s.get("kind") != "hotpad":
+            continue
+        for f in Path(s["folder"]).glob("*_hotpad_osszesito.csv"):
+            try:
+                with f.open(encoding="utf-8-sig", newline="") as fh:
+                    rows = list(csv.DictReader(fh, delimiter=";"))
+            except (OSError, ValueError, csv.Error):
+                continue
+            checked += 1
+            if any(UNDECIDED_MARK in (r.get("Allat_Ideje_Forras") or "") for r in rows):
+                items.append(f"{s['session']} · {s['animal']}: nincs észlelt reakció, kézi végpontot kell választani")
+    if items:
+        if allowed:
+            return _pack("undecided_hotpad", "warn", title,
+                         f"{len(items)} hotpad-próbában nincs döntés; kifejezett beállítás miatt eseményként (a levétel idejénél) bent maradnak.",
+                         items=items, goto="atnezes")
+        return _pack("undecided_hotpad", "error", title,
+                     f"{len(items)} hotpad-próba kézi döntésre vár (nincs észlelt reakció). Döntés nélkül a statisztika kihagyja őket.",
+                     items=items, goto="atnezes")
+    return _pack("undecided_hotpad", "ok", title, f"{checked} hotpad-próba között nincs döntésre váró." if checked else "Nincs hotpad-próba.")
+
+
 UNASSIGNED_SHARE_WARN = 0.30
 
 
@@ -471,6 +505,12 @@ def _check_validation(p: Project) -> dict[str, Any]:
     return _pack("validation", "ok", title, f"{rep['scored_recordings']} kézzel pontozott felvétel, alkalmanként elegendő egyezés.")
 
 
+def _settings(p: Project) -> dict[str, Any]:
+    from . import stats  # noqa: PLC0415
+
+    return stats.load_settings(p)
+
+
 def run_quality_check(p: Project, matrix: Optional[dict[str, Any]]) -> dict[str, Any]:
     """Run all pre-statistics checks on the open project and summarize severities."""
     subs = review.subjects(p)
@@ -481,6 +521,7 @@ def run_quality_check(p: Project, matrix: Optional[dict[str, Any]]) -> dict[str,
         _check_calibration(p),
         _check_fallbacks(subs),
         _check_unassigned_faults(subs),
+        _check_undecided_hotpad(subs, allowed=bool(_settings(p).get("include_undecided_hotpad"))),
         _check_outliers(p, subs),
         _check_journal(p),
         _check_validation(p),

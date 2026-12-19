@@ -1,7 +1,7 @@
 {
   "name": "MouseAnalyzer",
-  "version": "v1.6.28",
-  "commit": "f33ae65cdce3ae54edc92beba5a57090e70d8a5b",
+  "version": "v1.6.29",
+  "commit": "a0ff59025f9f066e73e1fa987419a67189a9c7eb",
   "tag": "",
   "files": [
     "MouseTracker.py",
@@ -25,7 +25,7 @@
     "hotpad_engine.py": "404b64b7d3f397d7ba71b196d2e18ed1fc3c42ec7a87af967cce674c78fd59ac",
     "moving_camera_engine.py": "c7bc6b414bf4cde191452ce0023afcfcee2b4407fe5683c7a76c7aaa6ec3af26",
     "ladder_geometry.py": "ecbfd570c5b719c0d86d8b8aed28924d0c9200b6d5c01939c795af9ab8c6116e",
-    "stats_engine.py": "a6f175ad3f461ed7b9cd0a859b999ae0a19137812c0f530a19f87a55c2e87890",
+    "stats_engine.py": "e44c005e76454bb4df0d04e262019757c1216407c5c3391d4b57e51a02822bba",
     "scripts/batch_analyze.py": "a8a550b75cd80a5f4b3fb741d52e9ce1573bd89131e350b5e278c3112b89e9c0",
     "scripts/analyze_hotpad_batch.py": "e795f49be5972385ca186fe642f7606827dfa055441a1c7fb4c18e4150d073ed",
     "scripts/statisztika_jelentes.py": "e45e16681e1ba5018e9e0508bf2a5703742972b9f544f371652555ff6fa2727b",
@@ -35,6 +35,6 @@
     "assets/hotpad_behavior_clf.joblib": "ec674a69a0e5fbdc819a63415fe93bfdd1e1fe0fe69e1e13d1a91063a3f15252",
     "assets/hotpad_behavior_clf.npz": "cb350455b2ba06a162b721eaa4da62cd00ac774bf7a61e630d5a3c1a29a6e30e",
     "LICENSE": "647eceab521c2f2795a68372fca7b4545779d27b983b521700b21161a272d6be",
-    "CHANGELOG.md": "c0f2a6632dbd246a8b77e633238fe58f29497ddce89c9c1ba871116082f80403"
+    "CHANGELOG.md": "d972229657187e691b5c83ece6652159afeac08de839b67250dbdd837b91b306"
   }
 }

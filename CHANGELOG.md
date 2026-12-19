@@ -2,6 +2,10 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.102
+- **The Statistics explorer follows the main report's hot plate rules.** The Cox model no longer uses a fixed 20 s cap: the cap comes from each row's own score cap, "video ended" and maximum rows are censored (not events), and rows scored with different caps are refused. The count model's offset is the counted step number (`Lepesek_Db`) first; the cadence x time estimate is used only when there is no counted step, and the result says which. The explorer's result is labelled as a GEE (population-average) model, while the main report uses a mixed model (GLMM). Bundled engine: MouseAnalyzer v1.6.29 (the censoring rule is shared).
+- **Hot plate trials without a detected reaction are no longer silently counted as events.** When the engine finds no nociceptive reaction before the removal and nobody chose an endpoint, the statistics leave the trial out and the report counts them; the quality check shows an error listing the animals with a link to Review. A new statistics setting (and plan field, recorded in the audit log and the run record) keeps them in as events on purpose. After a manual endpoint the trial enters as usual.
+
 ## v1.10.101
 - **Faults that fit no step are no longer lost from the fault rate.** A deep slip or a total miss breaks the chain of placements, so no step exists there and the fault used to vanish from `Hibas_Lepes_Db` and `Hibaarany_pct`, which biased the primary endpoint downwards exactly for the worst runs. Such a fault is now a faulty step without a placement: it raises the step count and the faulty-step count by one, scores 0 in `egyed_<id>_lepesek.csv` ("teljes kihagyás / nem rendelhető") and is counted in the new `Lepeshez_Nem_Rendelt_Hiba_Db` (per limb and total). The statistics quality check warns when more than 30% of an animal's faults fit no step (the step thresholds do not suit that recording).
 
