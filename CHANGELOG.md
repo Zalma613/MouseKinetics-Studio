@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.109
+- **The validation report states which limits the analysis used, and that they are not tuned yet.** Minimum step advance, deep-slip depth, body-drop depth, rung tolerance and the two event-merging limits of the engine are listed in the report with `tuned_on_validation_sample = false`. They stay estimates until two people have scored the blind validation sample; there is no recorded sample to tune them on yet, so no value was changed.
+
 ## v1.10.108
 - **The statistics' mixed models are checked against glmmTMB inside the Studio's own tests too.** The reference results (coefficients, standard errors, variance, likelihood; the animal x time test's likelihood-ratio statistic, chi-square p and a 300-replicate bootstrap p) and the false-positive simulation (no group effect, animals that change differently from time point to time point) now run with every Studio test run, so an engine sync cannot silently break them. The primary measure's p value is the parametric bootstrap below 60 animals (was 30), and the method text says which p is reported. Bundled engine: MouseAnalyzer v1.6.33.
 
