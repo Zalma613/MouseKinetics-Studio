@@ -125,6 +125,7 @@ def load_events(folder: Path) -> dict[str, Any]:
         return {"kind": "hotpad", "video_name": video_name, "runs": runs, "events": events, "hotpad_summary": hotpad_summary}
 
     hib = _one(folder, "_letra_hibak.csv")
+    filtered: list[dict[str, Any]] = []
     if hib:
         starts: dict[int, float] = {}
         for r in _read_csv(hib):
@@ -138,6 +139,13 @@ def load_events(folder: Path) -> dict[str, Any]:
                 starts[run] = t
             elif kind == "CEL":
                 runs.append({"run": run, "start": starts.get(run, t), "end": t, "label": f"{run}. futás"})
+            elif kind == "KIZART":
+                # a candidate the engine's quality filter excluded: kept visible, never counted unless restored
+                code = (r.get("Tipus_Kod") or "").upper()
+                filtered.append({"id": event_id(run, t, code), "run": run, "t": t, "code": code,
+                                 "label": r.get("Tipus") or CODE_LABELS.get(code, code),
+                                 "conf": _num(r.get("Megbizhatosag")), "reason": r.get("Szures_Ok") or "",
+                                 "pos_mm": _num(r.get("Pozicio_mm"))})
             elif kind == "HIBA":
                 code = (r.get("Tipus_Kod") or "").upper()
                 rung = _num(r.get("Letrafok_ID"))
@@ -163,7 +171,9 @@ def load_events(folder: Path) -> dict[str, Any]:
                                "label": CODE_LABELS.get(code, code), "conf": None, "rung": None, "pos_mm": None})
     runs.sort(key=lambda x: x["run"])
     events.sort(key=lambda e: e["t"])
-    return {"kind": "letra", "video_name": video_name, "runs": runs, "events": events, "hotpad_summary": None}
+    filtered.sort(key=lambda e: e["t"])
+    return {"kind": "letra", "video_name": video_name, "runs": runs, "events": events, "hotpad_summary": None,
+            "filtered": filtered}
 
 
 def load_decisions(folder: Path) -> dict[str, Any]:
@@ -230,7 +240,9 @@ def summarize(ev: dict[str, Any], dec: dict[str, Any]) -> dict[str, Any]:
     ids = [e["id"] for e in ev["events"]]
     ok = sum(1 for i in ids if d.get(i) == "ok")
     no = sum(1 for i in ids if d.get(i) == "no")
-    return {"found": len(ids), "confirmed": ok, "rejected": no, "added": len(dec["added"]), "open": len(ids) - ok - no}
+    restored = sum(1 for e in ev.get("filtered") or [] if d.get(e["id"]) == "ok")
+    return {"found": len(ids), "confirmed": ok, "rejected": no, "added": len(dec["added"]), "open": len(ids) - ok - no,
+            "filtered": len(ev.get("filtered") or []), "restored": restored}
 
 
 def subjects(p: Project) -> list[dict[str, Any]]:
@@ -328,7 +340,7 @@ def save_decisions(
     """``blind``: the reviewer did not see the animal's ID and session (blind review mode); kept once set."""
     f = subject_folder(p, folder)
     ev = load_events(f)
-    known = {e["id"] for e in ev["events"]}
+    known = {e["id"] for e in ev["events"]} | {e["id"] for e in ev.get("filtered") or []}
     clean = {k: v for k, v in decisions.items() if k in known and v in ("ok", "no")}
     clean_types = {
         k: str(v).upper()[:20]

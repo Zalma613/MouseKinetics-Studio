@@ -116,10 +116,13 @@ def write_positions(res: dict, cal: dict, rungs: list[dict], writer_fn) -> None:
     runs = []
     for r in res.get("runs", []):
         dips = []
-        for k, d in enumerate([d for d in r.get("dips", []) if d.get("valid", True)], 1):
+        k = 0
+        for d in r.get("dips", []):  # excluded candidates stay in the file as KIZART rows, they are not numbered
+            if d.get("valid", True):
+                k += 1
             x_mm, y_mm = project(H_at(cal, d.get("sec")), straighten(cal, [[float(d["x"]), float(d["y"])]]))[0]
             rid, dist = nearest_rung(rungs, float(x_mm))
-            dips.append({**d, "fault_num": k, "x_mm": f"{x_mm:.1f}", "y_mm": round(float(y_mm), 1), "rung_id": rid,
+            dips.append({**d, "fault_num": k if d.get("valid", True) else "", "x_mm": f"{x_mm:.1f}", "y_mm": round(float(y_mm), 1), "rung_id": rid,
                          "dist_to_rung_mm": dist})
         runs.append({**r, "dips": dips, "timing_source": "kalibrált kapuk"})
     out = res["output_dir"]
@@ -230,7 +233,7 @@ def main() -> None:
     app.pending_results.sort(key=lambda r: ba.subject_key(r["video_name"]))
     results = list(app.pending_results)
     ba.write_calibration_report(results, out_dir)
-    ba.quality_filter(results)
+    ba.quality_filter(results, out_dir)
     app._export_worker()  # clears pending_results; ``results`` keeps them
     app.hybrid_locator.stop()
     root.destroy()
