@@ -2,6 +2,9 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.101
+- **Faults that fit no step are no longer lost from the fault rate.** A deep slip or a total miss breaks the chain of placements, so no step exists there and the fault used to vanish from `Hibas_Lepes_Db` and `Hibaarany_pct`, which biased the primary endpoint downwards exactly for the worst runs. Such a fault is now a faulty step without a placement: it raises the step count and the faulty-step count by one, scores 0 in `egyed_<id>_lepesek.csv` ("teljes kihagyás / nem rendelhető") and is counted in the new `Lepeshez_Nem_Rendelt_Hiba_Db` (per limb and total). The statistics quality check warns when more than 30% of an animal's faults fit no step (the step thresholds do not suit that recording).
+
 ## v1.10.100
 - **Calibration: marker places are saved right after the distances are filled in.** Before, the fit kept working from the previously saved (default) places until "Save markers" was pressed, so a correct layout still showed a large "inaccurate fit" error and blocked saving the calibration. Now the filled-in places are saved and the fit is refreshed at once.
 
