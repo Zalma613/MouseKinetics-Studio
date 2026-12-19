@@ -363,6 +363,13 @@
           <tbody></tbody>
         </table>
       </div>
+      <div class="hidden" id="wrapValAdj">
+        <h3>Döntnök: az eltérő jelölések</h3>
+        <p class="hint-line">Csak azokat a jelöléseket látod, amelyet a két pontozó közül csak az egyik tett (nem tudod, melyik). Pipáld ki, ami valódi hiba. A neved ne egyezzen a két pontozóéval (Ki nézte át mező).</p>
+        <div id="valAdjList"></div>
+        <button class="btn" type="button" id="btnValAdjSave">Döntések mentése</button>
+        <span class="status" id="stValAdj" role="status"></span>
+      </div>
       <div class="table-wrap hidden" id="wrapValCat">
         <table class="grid-table" id="tblValCat">
           <thead><tr><th scope="col">Hiba típusa</th><th scope="col">TP</th><th scope="col">FP</th><th scope="col">FN</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead>

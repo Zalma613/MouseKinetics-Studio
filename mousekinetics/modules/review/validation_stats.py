@@ -129,7 +129,13 @@ def consensus(a: list[dict[str, Any]], b: list[dict[str, Any]], window: float) -
                        "run": int(a[i].get("run") or b[j].get("run") or 0)})
     only_a = len(a) - len(pairs)
     only_b = len(b) - len(pairs)
-    return {"marks": agreed, "labels": labels, "only_a": only_a, "only_b": only_b}
+    used_a = {i for i, _ in pairs}
+    used_b = {j for _, j in pairs}
+    # the marks only one scorer made, in time order and without saying whose they are (for a blind third scorer)
+    unmatched = sorted(({"t": float(m["t"]), "code": str(m.get("code") or "PAW"), "run": int(m.get("run") or 0), "side": side}
+                        for side, marks, used in (("a", a, used_a), ("b", b, used_b))
+                        for k, m in enumerate(marks) if k not in used), key=lambda m: (m["t"], m["side"]))
+    return {"marks": agreed, "labels": labels, "only_a": only_a, "only_b": only_b, "unmatched": unmatched}
 
 
 def cohen_kappa(labels: list[tuple[str, str]]) -> dict[str, Any]:
