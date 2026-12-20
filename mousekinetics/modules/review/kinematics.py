@@ -40,6 +40,7 @@ LADDER_POSE_METRICS: list[tuple[str, str, str, str]] = [
     ("Hibaarany_pct", "Fault rate (faulty steps)", "%", "none"),
     ("Lepes_Pont_Atlag", "Mean step score (Metz-Whishaw style, 6 = correct)", "", "none"),
     ("Lepes_Pont_Helyes_pct", "Correctly placed steps", "%", "none"),
+    ("Lepes_Fok_Szabaly_pct", "Steps counted by the rung rule (the rest by the mm limit)", "%", "none"),
 ]
 
 HOTPAD_POSE_METRICS: list[tuple[str, str, str, str]] = [

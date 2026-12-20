@@ -74,6 +74,25 @@ class GuideTests(unittest.TestCase):
             self.assertEqual(len(validation_guide.guide(p, "Cili")["adjudicate"]), 1)
             self.assertEqual(validation_guide.guide(p, "Anna")["adjudicate"], [])  # Anna may not decide her own dispute
 
+    def test_third_person_gets_the_recordings_with_fewer_than_two_scorers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p = FakeProject(root)
+            items = _sample(root, ("A1", "A2", "A3", "A4"))
+            for it in items:
+                _score(root, it["folder"], "Anna", [])
+            for it in items[:2]:
+                _score(root, it["folder"], "Bela", [])
+            g = validation_guide.guide(p, "Cili")
+            self.assertEqual([t["folder"] for t in g["mine_todo"]], [items[2]["folder"], items[3]["folder"]])
+            self.assertEqual((g["mine_done"], g["assigned"]), (0, 2))
+            self.assertEqual(g["current"], "score")
+            _score(root, items[2]["folder"], "Cili", [])
+            _score(root, items[3]["folder"], "Cili", [])
+            g = validation_guide.guide(p, "Cili")
+            self.assertEqual((g["mine_done"], len(g["mine_todo"]), g["assigned"]), (2, 0, 2))
+            self.assertNotIn("Ehhez nem kell", g["steps"][2]["text"])
+
 
 class AiScorerTests(unittest.TestCase):
     def _run(self, tmp, replies):
@@ -106,6 +125,46 @@ class AiScorerTests(unittest.TestCase):
             self.assertEqual(validation_sample.load_scores(folder), {})  # not one of the human scorers
             # the prompt never carries names
             self.assertNotIn("A1", json.dumps(calls[0]["messages"][0]["content"][0]["text"]))
+
+    def test_a_video_over_the_sheet_limit_is_flagged_and_left_out_of_the_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(validation_ai, "MAX_SHEETS", 1):
+                root, folder, rec, calls = self._run(tmp, [{"faults": [{"frame": 2, "limb": "FOREPAW", "confidence": 0.9}]}])
+            self.assertEqual(len(calls), 1)
+            self.assertTrue(rec["truncated"])
+            self.assertLess(rec["watched_s"], rec["video_s"])
+            _score(root, str(folder), "Anna", [{"t": 0.25, "code": "FOREPAW"}])
+            sample = json.loads((root / "statisztika" / "validacio_minta.json").read_text())
+            ai = validation._ai_scorer(sample)
+            self.assertEqual((ai["recordings"], ai["truncated"]), (0, 1))
+
+    def test_a_short_video_is_watched_to_the_end_and_the_sampling_is_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _root, _folder, rec, _calls = self._run(tmp, [{"faults": []}])
+            self.assertFalse(rec["truncated"])
+            self.assertGreaterEqual(rec["watched_s"], rec["video_s"] - 0.5)
+            self.assertIn("kép/s", rec["sampling"])
+
+    def test_unknown_limb_and_specific_limb_on_a_shared_frame_are_one_fault(self):
+        merged = validation_ai.merge_marks([{"t": 1.0, "run": 0, "code": "PAW"}, {"t": 1.1, "run": 0, "code": "FOREPAW"},
+                                            {"t": 5.0, "run": 0, "code": "HINDPAW"}])
+        self.assertEqual([(m["t"], m["code"]) for m in merged], [(1.0, "FOREPAW"), (5.0, "HINDPAW")])
+        both = validation_ai.merge_marks([{"t": 1.0, "run": 0, "code": "FOREPAW"}, {"t": 1.1, "run": 0, "code": "HINDPAW"}])
+        self.assertEqual(len(both), 2)  # two different known limbs are two faults
+
+    def test_runs_are_sampled_denser_and_read_in_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with mock.patch.object(validation_ai.review, "load_events", return_value={"runs": [{"start": 4.0, "end": 6.0}]}):
+                segs = validation_ai._segments(folder, 10.0)
+            self.assertEqual(segs, [(0.0, 3.5, validation_ai.FPS), (3.5, 6.5, validation_ai.RUN_FPS), (6.5, 10.0, validation_ai.FPS)])
+            video = folder / "v.mp4"
+            _video(video, seconds=2)
+            cap = cv2.VideoCapture(str(video))
+            frames = validation_ai._read_frames(cap, [0.1, 0.2, 0.5], 30.0, False)
+            cap.release()
+            grey = [int(f[0, 0, 0]) for f in frames]
+            self.assertTrue(grey[0] < grey[1] < grey[2])  # in order (frame i has grey level i, up to the codec)
 
     def test_remote_provider_needs_consent(self):
         with tempfile.TemporaryDirectory() as tmp:

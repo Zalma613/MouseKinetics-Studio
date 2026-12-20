@@ -306,3 +306,35 @@ class RungBasedStepTest(unittest.TestCase):
                 steps.Stance(0.6, 0.7, 160.0, 1.0, None)]
         out = steps.build_steps(pair, 1.0)
         self.assertEqual(steps.score_step(out[0]), 4)
+
+
+class BodyDropIsFaultyTest(unittest.TestCase):
+    def test_deep_step_without_engine_fault_counts_as_faulty_and_scores_zero(self):
+        deep = {"t0": 0.0, "t1": 0.2, "depth_mm": 45.0, "faulty": False, "replaced": 0}
+        ok = {"t0": 0.5, "t1": 0.7, "depth_mm": 1.0, "faulty": False, "replaced": 0}
+        by = {"FOREPAW": [deep, ok]}
+        steps.score_steps(by)
+        self.assertTrue(deep["faulty"])
+        self.assertEqual(deep["score"], 0)
+        sm = steps.summarize(by)
+        self.assertEqual(sm["Hibas_Lepes_Db"], 1.0)
+        self.assertEqual(sm["Hibas_Lepes_Db_Mellso"], 1.0)
+        self.assertEqual(sm["Hibaarany_pct"], 50.0)
+
+
+class RuleColumnTest(unittest.TestCase):
+    def test_steps_record_the_rule_and_the_summary_gives_the_share(self):
+        with_rungs = steps.build_steps([steps.Stance(0.0, 0.1, 100.0, 1.0, 1), steps.Stance(0.3, 0.4, 110.0, 1.0, 2)], 1.0)
+        by_mm = steps.build_steps([steps.Stance(0.0, 0.1, 100.0, 1.0), steps.Stance(0.3, 0.4, 130.0, 1.0)], 1.0)
+        self.assertEqual((with_rungs[0]["rule"], by_mm[0]["rule"]), ("fok", "mm"))
+        by = {"FOREPAW": with_rungs + by_mm + by_mm}
+        steps.score_steps(by)
+        self.assertAlmostEqual(steps.summarize(by)["Lepes_Fok_Szabaly_pct"], 33.3, places=1)
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x_lepesek.csv"
+            steps.write_csv(path, [{"run": 1, "limb": "FOREPAW", **s} for s in with_rungs + by_mm])
+            lines = path.read_text(encoding="utf-8-sig").splitlines()
+        self.assertTrue(lines[0].endswith("Szabaly"))
+        self.assertEqual([ln.split(";")[-1] for ln in lines[1:]], ["fok", "mm"])

@@ -1159,7 +1159,8 @@ async function loadValidationSample() {
       }
       const ba = smp.hotpad && smp.hotpad.bland_altman;
       if (ba && ba.n) parts.push(`Forrólap (motor − stopper, ${ba.n} állat): eltérés ${ba.bias.toFixed(2)} s${ba.loa_low === null ? "" : `, 95% LoA ${ba.loa_low.toFixed(2)}…${ba.loa_high.toFixed(2)} s`}`);
-      if (smp.ai) parts.push(`AI-pontozó (${smp.ai.model}, ${smp.ai.recordings} felvétel) az emberi referenciához képest: recall ${ciTxt(smp.ai.recall, smp.ai.sensitivity_ci)}, precision ${ciTxt(smp.ai.precision, smp.ai.precision_ci)}, F1 ${pctTxt(smp.ai.f1)}`);
+      if (smp.ai && smp.ai.recordings) parts.push(`AI-pontozó (${smp.ai.model}, ${smp.ai.recordings} felvétel; mintavétel: ${smp.ai.sampling || "ismeretlen"}) az emberi referenciához képest: recall ${ciTxt(smp.ai.recall, smp.ai.sensitivity_ci)}, precision ${ciTxt(smp.ai.precision, smp.ai.precision_ci)}, F1 ${pctTxt(smp.ai.f1)}`);
+      if (smp.ai && smp.ai.truncated) parts.push(`AI-pontozó: ${smp.ai.truncated} felvételt kihagytunk, mert a hosszuk miatt nem nézte végig.`);
       parts.push(`Motor ${smp.engine || "?"}`);
       const rep = $("valReport");
       rep.textContent = "";
@@ -1282,7 +1283,7 @@ function valGuideAction(g) {
       return { headline: "Ki fog pontozni? Válaszd ki a profilodat, a pontozás a nevedhez kötődik.", label: "Profil kiválasztása", run: () => openProfileDialog() };
     case "score": {
       const next = g.mine_todo[0];
-      return { headline: `${g.reviewer}, még ${g.mine_todo.length} videó vár rád (${g.mine_done}/${g.total} kész).`, label: `Következő videó: ${next.label}`, run: () => openReview(next.folder, true) };
+      return { headline: `${g.reviewer}, még ${g.mine_todo.length} videó vár rád (${g.mine_done}/${g.assigned == null ? g.total : g.assigned} kész).`, label: `Következő videó: ${next.label}`, run: () => openReview(next.folder, true) };
     }
     case "second":
       return { headline: `A te részed kész. Most egy MÁSIK embernek kell ugyanezt megcsinálnia a saját profiljával (eddig: ${g.humans.join(", ") || "senki"}).`, label: "Profil váltása", run: () => openProfileDialog() };
@@ -1313,6 +1314,7 @@ async function runAiAll() {
   if (!g || !g.ai_todo.length) return;
   let consent = false;
   let done = 0;
+  let cut = 0;
   $("btnValAiAll").disabled = true;
   try {
     for (const it of g.ai_todo) {
@@ -1324,8 +1326,9 @@ async function runAiAll() {
         res = await (await api("/api/review/validation/ai", { method: "POST", body: JSON.stringify({ folder: it.folder, confirm_upload: true }) })).json();
       }
       done += 1;
+      if (res.truncated) cut += 1;
     }
-    setStatus("stValAi", `Kész: az AI ${done} videót végignézett.`, "ok");
+    setStatus("stValAi", cut ? `Kész: ${done - cut} videót végignézett, ${cut} túl hosszú volt, ezeket a riport kihagyja.` : `Kész: az AI ${done} videót végignézett.`, cut ? "warn" : "ok");
   } catch (err) {
     setStatus("stValAi", err.message, "error");
   } finally {

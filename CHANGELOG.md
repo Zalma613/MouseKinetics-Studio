@@ -2,6 +2,15 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.111
+- **A third scorer gets the recordings that still have fewer than two scorers.** The scoring guide used to decide once for the whole sample: when two people had scored anywhere, a third person was told there was nothing to score, even if half of the recordings had only one scorer. It now decides per recording, and the "x / y done" counter counts only what is assigned to that person.
+- **The AI scorer's results are honest about what it watched.** It watches the whole video (the engine's runs only decide where it looks more closely), and a video too long for the sheet limit is stored as truncated and left out of the report instead of counting unwatched faults against the AI. An unknown-limb mark and a specific-limb mark on a shared frame are now one fault.
+- **The AI scorer samples fast slips properly**: 12 frames a second inside the engine's runs (4 elsewhere), frames cropped to the ladder strip, and read in sequence instead of by jumping (jumps are not exact on MTS/H.264 files). The report prints the sampling next to the AI row.
+- **A body drop is a faulty step.** A step that sinks 40 mm or more now counts in the faulty-step columns as well as scoring 0, so the mean score and the fault rate no longer disagree.
+- **Which rule made each step is recorded.** The step table has a `Szabaly` column (`fok` = rung change, `mm` = distance limit) and the run summary gives the share counted by the rung rule (`Lepes_Fok_Szabaly_pct`), so a run mixing the two rules is visible.
+- The English interface now covers the guided scoring (step titles, states, buttons, messages), with a test over every state of the guide.
+- The false-positive test of the mixed model runs 200 simulations with a 10% limit (500 with `MKS_FULL_TYPE1=1`). The measured rate with 8 animals per group is about 9%, slightly above the nominal 5%.
+
 ## v1.10.110
 - **Guided scoring of the validation sample**: the card now opens with a short checklist (draw the sample, choose your profile, score the videos, a second person scores, decide the differences, report) and one button that does the next step. It says how many videos are left for the person at the keyboard and opens the next one; after the last "I watched it all" tick it offers the next video. A third person is guided to the adjudication instead of the scoring
 - **The AI can score the sample too**: "Let the AI watch the remaining videos" sends each sampled ladder video, as numbered contact sheets without the detector's events, names or groups, to the configured vision model (with the usual consent for remote services). Its marks are kept apart and never join the human reference; the report shows how well they match the humans, i.e. whether the AI could stand in for a scorer
