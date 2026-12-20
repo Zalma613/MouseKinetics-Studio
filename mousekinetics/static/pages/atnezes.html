@@ -153,7 +153,11 @@
     <div>
       <h2 id="hRevSubject">Ellenőrzés</h2>
       <p class="summary-line" id="revSummary"></p>
+      <div class="val-score-help hidden" id="valScoreHelp">
+        <strong>Vak pontozás</strong>: a program jelöléseit nem látod. 1) Játszd le a videót. 2) Minden hibánál állj meg, és nyomj S-t (vagy a Hozzáadás gombot): a jelölés az aktuális időpontra kerül. 3) A végén pipáld ki a „Végignéztem” jelölőt, akkor is, ha nem volt hiba.
+      </div>
       <label class="inline-check hidden" id="lblValComplete"><input type="checkbox" id="chkValComplete"> Végignéztem (akkor is, ha nem találtam hibát)</label>
+      <button class="btn hidden" type="button" id="btnValNextVideo">Kész, következő videó</button>
       <label class="hidden" id="lblValLatency">Kézzel mért latencia (mp, stopper) <input type="number" id="inpValLatency" min="0" max="3599" step="0.1"></label>
       <div class="ai-verdict-bar hidden" id="revAiBar">
         <button class="btn btn-quiet" type="button" id="btnAiVerdict" title="Az AI vision minden nyitott lenyúlásnál megnézi az esemény körüli képkockákat, és javaslatot ad. A döntésedet nem írja felül.">AI-ellenőrzés a nyitott eseményekre</button>
@@ -346,7 +350,22 @@
       <div class="fold-right"><span class="summary-line" id="valSummary"></span></div>
     </summary>
     <div class="fold-body">
-      <p class="lead">A program alkalmanként és csoportonként véletlenszerűen kijelöli a felvételek legalább 10%-át (a magot a Jegyzőkönyv rögzíti). Ezeket a detektor eseményei nélkül kell pontozni: csak azt jelöld, amit te látsz hibának. A pontozás végén pipáld ki a „Végignéztem” jelölőt, akkor is, ha nem volt hiba. Két független pontozó külön profil néven pontoz; mindenki csak a saját jelöléseit látja. Forrólapnál a stopperrel mért latenciát kell megadni. Utána az összevetés ±0,3 s időablakkal, azonos végtaggal történik.</p>
+      <div class="val-guide" id="valGuide">
+        <p class="val-guide-now" id="valGuideNow" role="status"></p>
+        <div class="val-guide-actions">
+          <button class="btn" type="button" id="btnValGuideGo">Kezdés</button>
+          <button class="btn btn-quiet hidden" type="button" id="btnValAiAll">AI végignézi a hátralévő videókat</button>
+          <span class="status" id="stValAi" role="status"></span>
+        </div>
+        <ol class="val-steps" id="valSteps"></ol>
+      </div>
+      <details class="sub-fold">
+        <summary>Hogyan működik, és mi a cél?</summary>
+        <p class="lead">A program alkalmanként és csoportonként véletlenszerűen kijelöli a felvételek legalább 10%-át (a magot a Jegyzőkönyv rögzíti). Ezeket a detektor eseményei nélkül kell pontozni: csak azt jelöld, amit te látsz hibának. A pontozás végén pipáld ki a „Végignéztem” jelölőt, akkor is, ha nem volt hiba. Két független pontozó külön profil néven pontoz; mindenki csak a saját jelöléseit látja. Forrólapnál a stopperrel mért latenciát kell megadni. Utána az összevetés ±0,3 s időablakkal, azonos végtaggal történik.</p>
+      </details>
+      <details class="sub-fold" id="foldValAdvanced">
+        <summary>A minta beállításai</summary>
+
       <div class="explorer-bar">
         <label>Arány
           <select id="selValShare">
@@ -361,6 +380,7 @@
         <button class="btn" type="button" id="btnValDraw">Minta kisorsolása</button>
         <span class="status" id="stValSample" role="status"></span>
       </div>
+      </details>
       <p class="hint-line" id="valReport"></p>
       <div class="table-wrap">
         <table class="grid-table" id="tblValSample">

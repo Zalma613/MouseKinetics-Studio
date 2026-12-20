@@ -187,6 +187,7 @@ def compute(p: Project, test: str = "letra") -> dict[str, Any]:
                          "reference": {"two_scorers": sum(1 for r in rows if r.get("two")),
                                        "one_scorer": sum(1 for r in rows if not r.get("two"))},
                          "hotpad": _hotpad_agreement(sample),
+                         "ai": _ai_scorer(sample),
                          "thresholds": thresholds_in_use(),
                          "engine": audit.engine_version(), "studio": audit.studio_version()}
     return out
@@ -212,6 +213,28 @@ def snapshot(p: Project, who: str = "") -> dict[str, Any]:
                                              "recall": o.get("sensitivity"), "f1": o.get("f1"),
                                              "scorer_f1": (smp.get("scorers") or {}).get("f1")}, who=who)
     return data
+
+
+def _ai_scorer(sample: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """How well the AI scorer's marks match the human reference (the AI is never part of that reference)."""
+    from . import validation_ai  # noqa: PLC0415
+
+    rows = []
+    model = ""
+    for it in sample["items"]:
+        if it.get("kind", "letra") != "letra":
+            continue
+        rec = validation_ai.load(Path(it["folder"]))
+        ref, _info = validation_sample.reference_marks(Path(it["folder"]))
+        if rec is None or ref is None:
+            continue
+        model = rec.get("model", model)
+        rows.append(vs.counts(rec["marks"], ref, validation_sample.WINDOW_S))
+    if not rows:
+        return None
+    m = _metrics(rows)
+    return {"recordings": len(rows), "model": model, "precision": m["precision"], "recall": m["sensitivity"], "f1": m["f1"],
+            "tp": m["tp"], "fp": m["fp"], "fn": m["fn"], "precision_ci": m["precision_ci"], "sensitivity_ci": m["sensitivity_ci"]}
 
 
 def _scorer_agreement(sample: dict[str, Any]) -> dict[str, Any]:
