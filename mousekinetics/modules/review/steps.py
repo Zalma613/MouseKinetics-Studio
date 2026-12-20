@@ -29,6 +29,7 @@ STANCE_MIN_S = 0.04
 # Two successive stances of one paw make a step when the paw advanced between MIN and MAX mm in the travel direction.
 MIN_ADVANCE_MM = 12.0
 MAX_ADVANCE_MM = 110.0
+# (Listed among the limits to tune on the validation sample; the run table shows how many steps used the rung rule.)
 # A stance belongs to a rung only when it is within this share of the gap to the neighbouring rung of that rung's x:
 # near the midpoint between two rungs the rung is unknown (None), so noise there neither makes a step nor a replacement.
 RUNG_TOL_FRAC = 0.35
@@ -138,7 +139,7 @@ def build_steps(
             steps.append({"t0": a.t0, "t1": b.t1, "from_mm": a.x_mm, "to_mm": b.x_mm,
                           "advance_mm": adv, "depth_mm": max([d for d in (a.depth_mm, b.depth_mm) if d is not None], default=None),
                           "faulty": False, "replaced": replaced, "replaced_other_rung": other_rung,
-                          "from_rung": a.rung, "to_rung": b.rung})
+                          "from_rung": a.rung, "to_rung": b.rung, "rule": "fok" if known else "mm"})
             replaced = 0
             other_rung = False
         elif is_same:
@@ -150,7 +151,8 @@ def build_steps(
 
 
 def score_step(step: dict[str, Any], deep_mm: float = DEEP_SLIP_MM, body_drop_mm: float = BODY_DROP_MM) -> int:
-    """Score of one step (see ``SCORE_LABELS``); faults decide first, then a re-placement."""
+    """Score of one step (see ``SCORE_LABELS``); faults decide first, then a re-placement. A body drop is also a fault
+    (``score_steps`` marks it faulty), so a score of 0 and the fault columns agree."""
     if step.get("unassigned") or step.get("miss"):
         return 0
     depth = step.get("depth_mm")
@@ -178,10 +180,14 @@ def zero_reason(step: dict[str, Any], body_drop_mm: float = BODY_DROP_MM) -> str
     return ""
 
 
-def score_steps(steps_by_limb: dict[str, list[dict[str, Any]]], deep_mm: float = DEEP_SLIP_MM) -> None:
+def score_steps(steps_by_limb: dict[str, list[dict[str, Any]]], deep_mm: float = DEEP_SLIP_MM,
+                body_drop_mm: float = BODY_DROP_MM) -> None:
     for pool in steps_by_limb.values():
         for s in pool:
-            s["score"] = score_step(s, deep_mm)
+            depth = s.get("depth_mm")
+            if depth is not None and depth >= body_drop_mm:
+                s["faulty"] = True  # a sink of 40 mm or more is surely a fault, whether or not the engine saw a dip
+            s["score"] = score_step(s, deep_mm, body_drop_mm)
 
 
 def mark_faults(
@@ -253,6 +259,8 @@ def summarize(steps_by_limb: dict[str, list[dict[str, Any]]]) -> dict[str, Optio
     scores = [s["score"] for pool in steps_by_limb.values() for s in pool if "score" in s]
     out["Lepes_Pont_Atlag"] = round(sum(scores) / len(scores), 2) if scores else None
     out["Lepes_Pont_Helyes_pct"] = round(100.0 * sum(1 for x in scores if x == 6) / len(scores), 1) if scores else None
+    rules = [s["rule"] for p in pools for s in p if s.get("rule")]
+    out["Lepes_Fok_Szabaly_pct"] = round(100.0 * sum(1 for r in rules if r == "fok") / len(rules), 1) if rules else None
     out["Lepesek_Db"] = float(tot)
     out["Hibas_Lepes_Db"] = float(bad)
     out["Hibaarany_pct"] = rate_pct(tot, bad)
@@ -265,7 +273,7 @@ def _mm(row: dict[str, Any], key: str) -> str:
 
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     """``egyed_<id>_lepesek.csv``: one row per step."""
-    cols = ["Futas", "Vegtag", "Kezdet_mp", "Veg_mp", "Honnan_mm", "Hova_mm", "Elorehaladas_mm", "Melyseg_mm", "Hiba", "Pont", "Pont_neve", "Nulla_Ok"]
+    cols = ["Futas", "Vegtag", "Kezdet_mp", "Veg_mp", "Honnan_mm", "Hova_mm", "Elorehaladas_mm", "Melyseg_mm", "Hiba", "Pont", "Pont_neve", "Nulla_Ok", "Szabaly"]
     with path.open("w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow(cols)
@@ -273,4 +281,4 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
             w.writerow([r["run"], r["limb"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", _mm(r, "from_mm"), _mm(r, "to_mm"),
                         _mm(r, "advance_mm"), _mm(r, "depth_mm"),
                         "igen" if r["faulty"] else "nem", r.get("score", ""), SCORE_LABELS.get(r.get("score"), ""),
-                        zero_reason(r) if r.get("score") == 0 else ""])
+                        zero_reason(r) if r.get("score") == 0 else "", r.get("rule", "")])

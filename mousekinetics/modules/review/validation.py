@@ -221,6 +221,8 @@ def _ai_scorer(sample: dict[str, Any]) -> Optional[dict[str, Any]]:
 
     rows = []
     model = ""
+    sampling = ""
+    truncated = 0
     for it in sample["items"]:
         if it.get("kind", "letra") != "letra":
             continue
@@ -228,12 +230,16 @@ def _ai_scorer(sample: dict[str, Any]) -> Optional[dict[str, Any]]:
         ref, _info = validation_sample.reference_marks(Path(it["folder"]))
         if rec is None or ref is None:
             continue
+        if rec.get("truncated"):
+            truncated += 1  # only part of the video was watched: not comparable with the whole-video human reference
+            continue
         model = rec.get("model", model)
+        sampling = rec.get("sampling", sampling)
         rows.append(vs.counts(rec["marks"], ref, validation_sample.WINDOW_S))
     if not rows:
-        return None
+        return {"recordings": 0, "truncated": truncated, "sampling": sampling} if truncated else None
     m = _metrics(rows)
-    return {"recordings": len(rows), "model": model, "precision": m["precision"], "recall": m["sensitivity"], "f1": m["f1"],
+    return {"recordings": len(rows), "model": model, "sampling": sampling, "truncated": truncated, "precision": m["precision"], "recall": m["sensitivity"], "f1": m["f1"],
             "tp": m["tp"], "fp": m["fp"], "fn": m["fn"], "precision_ci": m["precision_ci"], "sensitivity_ci": m["sensitivity_ci"]}
 
 

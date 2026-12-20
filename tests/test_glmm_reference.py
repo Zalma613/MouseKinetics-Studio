@@ -3,6 +3,7 @@ of the animal x time interaction test: these tests live here too, so they run af
 from __future__ import annotations
 
 import json
+import os
 import unittest
 from pathlib import Path
 
@@ -59,11 +60,17 @@ class InteractionAgainstGlmmTmbTests(unittest.TestCase):
 
 
 class TypeOneErrorTests(unittest.TestCase):
+    # 200 simulations, and at most 10% false positives: the upper 95% limit of a true 5% rate over 200 runs is about 9%, so a
+    # rate of 11% or more is caught (the old limit of 13% over 120 runs let such a rate through). MKS_FULL_TYPE1=1 runs 500.
+    N_SIM = 500 if os.environ.get("MKS_FULL_TYPE1") else 200
+    MAX_RATE = 0.11 if os.environ.get("MKS_FULL_TYPE1") else 0.10
+
     def test_animals_with_their_own_time_effects_and_no_group_effect(self) -> None:
-        """Run-level rows gave about 47% false positives here; the animal x time rows keep it near 5% (full run: 7.3%)."""
+        """Run-level rows gave about 47% false positives here; the animal x time rows keep it low. Measured with 8 animals per
+        group (500 runs, another seed): 8.8%, a little above the nominal 5% (so the test is slightly liberal at this size)."""
         se = engine()
         rng = np.random.default_rng(1)
-        n_sim, rej = 120, 0
+        n_sim, rej = self.N_SIM, 0
         for _ in range(n_sim):
             rows = []
             for grp in (0, 1):
@@ -77,7 +84,7 @@ class TypeOneErrorTests(unittest.TestCase):
                                          "Hib": rng.poisson(rng.gamma(4.0, st * 0.1 * np.exp(ia + at) / 4.0)), "Lep": st})
             g = se.glmm_interaction_test(pd.DataFrame(rows), {"col": "Hib", "family": "nb", "offset_col": "Lep"}, False)
             rej += g["p"] < 0.05
-        self.assertLessEqual(rej / n_sim, 0.13)
+        self.assertLessEqual(rej / n_sim, self.MAX_RATE, f"{rej} of {n_sim} false positives")
 
 
 if __name__ == "__main__":

@@ -294,7 +294,7 @@ class ReviewApi(ApiArea):
             raise self.ctx.bad(exc) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"AI hiba: {exc}") from exc
-        return {"marks": len(rec["marks"]), "model": rec["model"], "sheets": rec["sheets"]}
+        return {"marks": len(rec["marks"]), "model": rec["model"], "sheets": rec["sheets"], "truncated": bool(rec.get("truncated"))}
 
     def validation_subject(self, folder: str, reviewer: str = "") -> dict[str, Any]:
         try:

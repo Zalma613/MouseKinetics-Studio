@@ -27,11 +27,11 @@ def guide(p: Project, reviewer: str) -> dict[str, Any]:
     scores = {i["folder"]: validation_sample.load_scores(Path(i["folder"])) for i in items}
     done_by = {i["folder"]: {n for n, v in scores[i["folder"]].items() if v["complete"]} for i in items}
     humans = sorted({n for names in done_by.values() for n in names})
+    # per recording: this person scores what they have not done yet and fewer than two people have finished
+    mine_done = sum(1 for i in items if reviewer and reviewer in done_by[i["folder"]])
     mine_todo = [{"folder": i["folder"], "label": _label(i), "kind": i.get("kind", "letra")}
-                 for i in items if reviewer and reviewer not in done_by[i["folder"]]]
-    if reviewer and reviewer not in humans and len(humans) >= HUMANS_NEEDED:
-        mine_todo = []  # two people already scored: a third person is the adjudicator, not a scorer
-    mine_done = len(items) - len(mine_todo) if reviewer else 0
+                 for i in items if reviewer and reviewer not in done_by[i["folder"]] and len(done_by[i["folder"]]) < HUMANS_NEEDED]
+    assigned = mine_done + len(mine_todo)
     # recordings two people finished whose differing marks nobody has decided yet (and the viewer is not one of the two)
     adj = []
     for i in items:
@@ -59,8 +59,9 @@ def guide(p: Project, reviewer: str) -> dict[str, Any]:
                   "Válassz profilt (bal alul: „Choose a profile”). Ez a neved a pontozásban.")},
         {"key": "score", "title": "Videók pontozása",
          "state": "done" if items and reviewer and not mine_todo else ("todo" if items and reviewer else "wait"),
-         "text": (f"{mine_done} / {len(items)} kész. Következő: {mine_todo[0]['label']}." if mine_todo else
-                  ("Mind a(z) %d videót végigpontoztad." % len(items) if items and reviewer and reviewer in humans else
+         "text": (f"{mine_done} / {assigned} kész. Következő: {mine_todo[0]['label']}." if mine_todo else
+                  ("Mind a(z) %d videót végigpontoztad." % len(items) if items and reviewer and mine_done == len(items) else
+                   "Minden rád eső videót végigpontoztál (%d db)." % mine_done if items and reviewer and mine_done else
                    "Ehhez nem kell pontoznod: már ketten pontoztak." if items and reviewer else "")),
          "detail": "Játszd le a videót, és minden hibánál jelöld meg (S billentyű az aktuális időpontnál). A végén pipáld ki a „Végignéztem” jelölőt, akkor is, ha nem volt hiba. Forrólapnál add meg a stopperrel mért latenciát."},
         {"key": "second", "title": "Második pontozó",
@@ -84,7 +85,7 @@ def guide(p: Project, reviewer: str) -> dict[str, Any]:
     order = ["draw", "me", "score", "second", "adjudicate", "report"]
     current = next((s["key"] for k in order for s in steps if s["key"] == k and s["state"] == "todo"), "report")
     return {"steps": steps, "current": current, "reviewer": reviewer, "humans": humans, "total": len(items),
-            "mine_done": mine_done, "mine_todo": mine_todo, "adjudicate": adj_for_me, "adjudicate_all": len(adj),
+            "mine_done": mine_done, "assigned": assigned, "mine_todo": mine_todo, "adjudicate": adj_for_me, "adjudicate_all": len(adj),
             "ai_todo": [{"folder": i["folder"], "label": _label(i)} for i in ai_todo], "ai_ready": ai_ready}
 
 
