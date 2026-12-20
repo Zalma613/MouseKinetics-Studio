@@ -19,6 +19,8 @@ from ..modules.analysis import hotpad_beep
 from ..modules.review import (
     agreement,
     validation,
+    validation_ai,
+    validation_guide,
     validation_sample,
     ai_verdict,
     local_model,
@@ -73,6 +75,11 @@ class AdjudicationReq(BaseModel):
     decisions: dict[str, bool] = Field(default_factory=dict)  # mark key -> is a real fault
     complete: bool = False
     adjudicator: str = ""
+
+
+class ValidationAIReq(BaseModel):
+    folder: str
+    confirm_upload: bool = False
 
 
 class FolderOnly(BaseModel):
@@ -189,6 +196,8 @@ class ReviewApi(ApiArea):
         self.route("/api/review/validation.csv", self.review_validation_csv, "GET")
         self.route("/api/review/validation/sample", self.validation_sample_get, "GET")
         self.route("/api/review/validation/sample", self.validation_sample_draw, "POST")
+        self.route("/api/review/validation/guide", self.validation_guide_get, "GET")
+        self.route("/api/review/validation/ai", self.validation_ai_score, "POST")
         self.route("/api/review/validation/subject", self.validation_subject, "GET")
         self.route("/api/review/validation/subject", self.validation_score, "PUT")
         self.route("/api/review/validation/adjudication", self.validation_adjudication, "GET")
@@ -266,6 +275,26 @@ class ReviewApi(ApiArea):
         p = self.ctx.project()
         validation_sample.draw(p, req.share, req.seed, audit.who(req.who))
         return self.validation_sample_get()
+
+    def validation_guide_get(self, reviewer: str = "") -> dict[str, Any]:
+        return validation_guide.guide(self.ctx.project(), audit.who(reviewer))
+
+    def validation_ai_score(self, req: ValidationAIReq) -> dict[str, Any]:
+        p = self.ctx.project()
+        if not validation_sample.in_sample(p, req.folder):
+            raise self.ctx.bad(ValueError("A felvétel nincs a validációs mintában."))
+        d = self._review_detail(p, req.folder)
+        if not d["video"]:
+            raise HTTPException(status_code=404, detail="A videó nem található")
+        try:
+            rec = validation_ai.score_recording(p, Path(d["folder"]), Path(d["video"]), confirm_upload=req.confirm_upload)
+        except validation_ai.ConsentRequired as exc:
+            return {"needs_consent": True, "message": str(exc)}
+        except ValueError as exc:
+            raise self.ctx.bad(exc) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"AI hiba: {exc}") from exc
+        return {"marks": len(rec["marks"]), "model": rec["model"], "sheets": rec["sheets"]}
 
     def validation_subject(self, folder: str, reviewer: str = "") -> dict[str, Any]:
         try:

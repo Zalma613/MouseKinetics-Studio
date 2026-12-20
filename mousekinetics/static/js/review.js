@@ -147,6 +147,8 @@ async function openReview(folder, validation = false) {
     rv.cur = d;
     if ($("lblValComplete")) {
       $("lblValComplete").classList.toggle("hidden", !d.validation);
+      if ($("valScoreHelp")) $("valScoreHelp").classList.toggle("hidden", !d.validation);
+      if ($("btnValNextVideo")) $("btnValNextVideo").classList.add("hidden");
       $("chkValComplete").checked = !!d.complete;
       $("lblValLatency").classList.toggle("hidden", !(d.validation && d.kind === "hotpad"));
       $("inpValLatency").value = d.latency_s === null || d.latency_s === undefined ? "" : d.latency_s;
@@ -865,7 +867,7 @@ const saveReview = debounce(async () => {
             latency_s: rv.cur.kind === "hotpad" && $("inpValLatency").value !== "" ? Number($("inpValLatency").value) : null }
         : { folder: rv.cur.folder, decisions: rv.decisions, added: rv.added, types: rv.types, reviewer, blind: rv.blind }),
     })).json();
-    if (validation) loadValidationSample();
+    if (validation) { loadValidationSample(); offerNextVideo(d); }
     const row = rv.subjects.find((x) => x.folder === d.folder);
     if (row && !validation) Object.assign(row, d.summary);
     renderReviewSubjects();
@@ -1110,6 +1112,7 @@ const ciTxt = (v, ci) => (v === null || v === undefined ? "–" : `${pctTxt(v)}$
 
 async function loadValidationSample() {
   if (!$("secValSample")) return;
+  loadValGuide();
   try {
     const d = await (await api("/api/review/validation/sample")).json();
     const tbody = $("tblValSample").tBodies[0];
@@ -1156,6 +1159,7 @@ async function loadValidationSample() {
       }
       const ba = smp.hotpad && smp.hotpad.bland_altman;
       if (ba && ba.n) parts.push(`Forrólap (motor − stopper, ${ba.n} állat): eltérés ${ba.bias.toFixed(2)} s${ba.loa_low === null ? "" : `, 95% LoA ${ba.loa_low.toFixed(2)}…${ba.loa_high.toFixed(2)} s`}`);
+      if (smp.ai) parts.push(`AI-pontozó (${smp.ai.model}, ${smp.ai.recordings} felvétel) az emberi referenciához képest: recall ${ciTxt(smp.ai.recall, smp.ai.sensitivity_ci)}, precision ${ciTxt(smp.ai.precision, smp.ai.precision_ci)}, F1 ${pctTxt(smp.ai.f1)}`);
       parts.push(`Motor ${smp.engine || "?"}`);
       const rep = $("valReport");
       rep.textContent = "";
@@ -1209,6 +1213,7 @@ async function saveAdjudication() {
 }
 
 function bindValidationSample() {
+  if ($("btnValAiAll")) $("btnValAiAll").addEventListener("click", runAiAll);
   if ($("btnValAdjSave")) $("btnValAdjSave").addEventListener("click", saveAdjudication);
   if ($("btnValDraw")) {
     $("btnValDraw").addEventListener("click", async () => {
@@ -1226,4 +1231,105 @@ function bindValidationSample() {
   }
   if ($("chkValComplete")) $("chkValComplete").addEventListener("change", () => saveReview());
   if ($("inpValLatency")) $("inpValLatency").addEventListener("input", () => saveReview());
+}
+
+
+/* Guided scoring: one panel says what to do now, one button does it. */
+let valGuide = null;
+const VAL_MARK = { done: "✓", todo: "▶", wait: "○", opt: "+" };
+
+async function loadValGuide() {
+  if (!$("valGuide")) return;
+  const who = ($("inpReviewer") && $("inpReviewer").value.trim()) || "";
+  try {
+    valGuide = await (await api(`/api/review/validation/guide?reviewer=${encodeURIComponent(who)}`)).json();
+  } catch (_) { return; }
+  const g = valGuide;
+  const ol = $("valSteps");
+  ol.innerHTML = "";
+  for (const st of g.steps) {
+    const li = el("li", { className: `val-${st.state}${st.key === g.current ? " val-current" : ""}` });
+    li.appendChild(el("span", { className: "val-mark", textContent: VAL_MARK[st.state] || "○" }));
+    const box = el("div");
+    box.appendChild(el("div", { className: "val-step-title", textContent: st.title }));
+    if (st.text) box.appendChild(el("div", { className: "val-step-text", textContent: st.text }));
+    if (st.key === g.current && st.detail) box.appendChild(el("div", { className: "val-step-text", textContent: st.detail }));
+    li.appendChild(box);
+    ol.appendChild(li);
+  }
+  const go = $("btnValGuideGo");
+  const act = valGuideAction(g);
+  $("valGuideNow").textContent = act.headline;
+  go.textContent = act.label;
+  go.classList.toggle("hidden", !act.run);
+  go.onclick = act.run;
+  const ai = $("btnValAiAll");
+  ai.classList.toggle("hidden", !(g.total && g.ai_todo.length));
+  ai.disabled = !g.ai_ready;
+  ai.title = g.ai_ready ? "" : "Előbb állítsd be az AI API-kulcsot a Beállításokban.";
+}
+
+function valGuideAction(g) {
+  switch (g.current) {
+    case "draw":
+      return { headline: "1. lépés: sorsold ki a pontozandó felvételeket.", label: "Minta kisorsolása (10%)", run: async () => {
+        try {
+          await api("/api/review/validation/sample", { method: "POST", body: JSON.stringify({ share: 0.1, who: ($("inpReviewer") && $("inpReviewer").value.trim()) || "" }) });
+          loadValidationSample();
+        } catch (err) { setStatus("stValSample", err.message, "error"); }
+      } };
+    case "me":
+      return { headline: "Ki fog pontozni? Válaszd ki a profilodat, a pontozás a nevedhez kötődik.", label: "Profil kiválasztása", run: () => openProfileDialog() };
+    case "score": {
+      const next = g.mine_todo[0];
+      return { headline: `${g.reviewer}, még ${g.mine_todo.length} videó vár rád (${g.mine_done}/${g.total} kész).`, label: `Következő videó: ${next.label}`, run: () => openReview(next.folder, true) };
+    }
+    case "second":
+      return { headline: `A te részed kész. Most egy MÁSIK embernek kell ugyanezt megcsinálnia a saját profiljával (eddig: ${g.humans.join(", ") || "senki"}).`, label: "Profil váltása", run: () => openProfileDialog() };
+    case "adjudicate": {
+      const a = g.adjudicate[0];
+      if (!a) return { headline: `${g.adjudicate_all} felvételen eltér a két pontozó. Az eltéréseket egy harmadik embernek kell eldöntenie (nem annak, aki pontozott).`, label: "Profil váltása", run: () => openProfileDialog() };
+      return { headline: `Döntnöki lépés: ${g.adjudicate.length} felvételen eltér a két pontozó jelölése.`, label: `Eltérések eldöntése: ${a.label}`, run: () => { openAdjudication(a.folder); $("wrapValAdj").scrollIntoView({ behavior: "smooth" }); } };
+    }
+    default:
+      return { headline: "Kész: a pontozás lezárult, a riport lent látható.", label: "", run: null };
+  }
+}
+
+function offerNextVideo(d) {
+  const b = $("btnValNextVideo");
+  if (!b) return;
+  loadValGuide().then(() => {
+    const todo = (valGuide && valGuide.mine_todo) || [];
+    const next = todo.find((x) => x.folder !== d.folder);
+    b.classList.toggle("hidden", !(d.complete && next));
+    b.textContent = next ? `Kész, következő videó: ${next.label}` : "Kész, következő videó";
+    b.onclick = () => openReview(next.folder, true);
+  });
+}
+
+async function runAiAll() {
+  const g = valGuide;
+  if (!g || !g.ai_todo.length) return;
+  let consent = false;
+  let done = 0;
+  $("btnValAiAll").disabled = true;
+  try {
+    for (const it of g.ai_todo) {
+      setStatus("stValAi", `AI pontoz: ${done}/${g.ai_todo.length} (${it.label}), ez videónként percekig tarthat…`, "");
+      let res = await (await api("/api/review/validation/ai", { method: "POST", body: JSON.stringify({ folder: it.folder, confirm_upload: consent }) })).json();
+      if (res.needs_consent) {
+        if (!(await confirmDialog(`${res.message}\n\nFolytassam?`, { ok: "Küldés" }))) { setStatus("stValAi", "Megszakítva, semmi sem lett elküldve.", ""); return; }
+        consent = true;
+        res = await (await api("/api/review/validation/ai", { method: "POST", body: JSON.stringify({ folder: it.folder, confirm_upload: true }) })).json();
+      }
+      done += 1;
+    }
+    setStatus("stValAi", `Kész: az AI ${done} videót végignézett.`, "ok");
+  } catch (err) {
+    setStatus("stValAi", err.message, "error");
+  } finally {
+    await loadValGuide();
+    loadValidationSample();
+  }
 }

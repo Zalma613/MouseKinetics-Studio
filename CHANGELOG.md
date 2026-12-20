@@ -2,6 +2,11 @@
 
 Feature-level summary of each release. Experimental data, recordings and results are never part of this repository.
 
+## v1.10.110
+- **Guided scoring of the validation sample**: the card now opens with a short checklist (draw the sample, choose your profile, score the videos, a second person scores, decide the differences, report) and one button that does the next step. It says how many videos are left for the person at the keyboard and opens the next one; after the last "I watched it all" tick it offers the next video. A third person is guided to the adjudication instead of the scoring
+- **The AI can score the sample too**: "Let the AI watch the remaining videos" sends each sampled ladder video, as numbered contact sheets without the detector's events, names or groups, to the configured vision model (with the usual consent for remote services). Its marks are kept apart and never join the human reference; the report shows how well they match the humans, i.e. whether the AI could stand in for a scorer
+- The scoring view shows a three-step reminder (play, mark each fault with S, tick "I watched it all")
+
 ## v1.10.109
 - **The validation report states which limits the analysis used, and that they are not tuned yet.** Minimum step advance, deep-slip depth, body-drop depth, rung tolerance and the two event-merging limits of the engine are listed in the report with `tuned_on_validation_sample = false`. They stay estimates until two people have scored the blind validation sample; there is no recorded sample to tune them on yet, so no value was changed.
 

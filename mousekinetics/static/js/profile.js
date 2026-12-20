@@ -20,6 +20,7 @@ function applyProfiles(r) {
   $("lblProfile").textContent = profile.active || "Profil választása";
   $("btnProfile").title = profile.active ? `Aktív profil: ${profile.active}` : "Nincs profil kiválasztva";
   if ($("lstProfiles")) renderProfileList();
+  if (typeof loadValGuide === "function") loadValGuide(); // the scoring guide follows whoever is active
 }
 
 async function loadProfiles() {

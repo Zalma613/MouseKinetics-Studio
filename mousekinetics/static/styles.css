@@ -6401,3 +6401,18 @@ a:focus-visible,
 }
 .jr-quick-say { display: grid; gap: var(--s2); }
 .jr-migrate-date { display: flex; gap: var(--s2); flex-wrap: wrap; }
+
+/* Guided scoring of the validation sample */
+.val-guide { border: 1px solid var(--line, #d7dde3); border-radius: 12px; padding: 14px 16px; margin: 0 0 12px; background: var(--surface-2, #f6f8fa); }
+.val-guide-now { font-size: 1.05rem; font-weight: 600; margin: 0 0 10px; }
+.val-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.val-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.val-steps li { display: grid; grid-template-columns: 1.6rem 1fr; gap: 6px; font-size: 0.92rem; }
+.val-steps .val-mark { font-weight: 700; text-align: center; }
+.val-steps .val-step-title { font-weight: 600; }
+.val-steps .val-step-text { color: var(--muted, #5b6672); }
+.val-steps li.val-done .val-mark { color: var(--ok, #1a7f4b); }
+.val-steps li.val-todo .val-mark { color: var(--accent, #0f766e); }
+.val-steps li.val-wait { opacity: 0.6; }
+.val-steps li.val-current .val-step-title { text-decoration: underline; }
+.val-score-help { border-left: 4px solid var(--accent, #0f766e); padding: 8px 12px; margin: 8px 0; background: var(--surface-2, #f6f8fa); border-radius: 6px; font-size: 0.92rem; }
